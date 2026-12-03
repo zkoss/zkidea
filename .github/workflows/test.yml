@@ -24,6 +24,13 @@ jobs:
 
       - uses: gradle/actions/setup-gradle@v4
 
+      # ZulPreviewLauncherSeamTest runs this same command and skips silently when it fails;
+      # running it here first surfaces the error and warms ~/.m2 for the test.
+      - name: Resolve manual-test's ZK classpath
+        run: |
+          which mvn && mvn -v
+          mvn -B -f manual-test/pom.xml dependency:build-classpath -Dmdep.outputFile=/dev/null
+
       - name: Run plugin tests
         run: ./gradlew --no-daemon :test
 
