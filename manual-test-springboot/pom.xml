@@ -19,7 +19,7 @@
 
     <properties>
         <!-- Same jakarta ZK as manual-test, so the plugin resolves the same ZK 10 jars. -->
-        <zk.version>10.1.0-jakarta</zk.version>
+        <zk.version>10.1.0-jakarta-Eval</zk.version>
         <spring.boot.version>3.2.7</spring.boot.version>
         <maven.compiler.source>17</maven.compiler.source>
         <maven.compiler.target>17</maven.compiler.target>

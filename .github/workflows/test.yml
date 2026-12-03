@@ -1,0 +1,52 @@
+name: Test
+
+# Runs the plugin's unit tests on every push to master and every pull request.
+# Only the plugin's own suite (`:test`): the zk-preview-launcher tests spawn mvn
+# subprocesses and Playwright browsers, and stay a local pre-tag gate (see
+# release-launcher.yml). The plugin suite still builds the launcher jar, and
+# ZulPreviewLauncherSeamTest resolves manual-test's ZK classpath with mvn, which
+# ubuntu-latest ships.
+on:
+  push:
+    branches: [ master ]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      # ZulPreviewLauncherSeamTest runs this same command and skips silently when it fails;
+      # running it here first surfaces the error and warms ~/.m2 for the test.
+      - name: Resolve manual-test's ZK classpath
+        run: |
+          which mvn && mvn -v
+          mvn -B -f manual-test/pom.xml dependency:build-classpath -Dmdep.outputFile=/dev/null
+
+      - name: Run plugin tests
+        run: ./gradlew --no-daemon :test
+
+      # Gradle does not print test counts. Print them, and fail on any skipped test:
+      # ZulPreviewLauncherSeamTest skips itself when it cannot resolve manual-test's
+      # ZK jars, which would otherwise leave the run green without testing the seam.
+      - name: Summarize test counts
+        if: always()
+        run: |
+          cat build/test-results/test/*.xml | grep -o '<testsuite [^>]*>' \
+            | sed -E 's/.*tests="([0-9]+)" skipped="([0-9]+)" failures="([0-9]+)" errors="([0-9]+)".*/\1 \2 \3 \4/' \
+            | awk '{t+=$1; s+=$2; f+=$3; e+=$4} END {print "tests=" t " skipped=" s " failures=" f " errors=" e; if (s > 0) exit 1}'
+
+      - name: Upload test report
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-report
+          path: build/reports/tests/test
