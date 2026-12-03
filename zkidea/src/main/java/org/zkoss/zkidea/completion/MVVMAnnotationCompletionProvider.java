@@ -24,6 +24,8 @@ import com.intellij.psi.PsiFile;
 import com.intellij.psi.xml.XmlAttribute;
 import com.intellij.psi.xml.XmlAttributeValue;
 import com.intellij.psi.xml.XmlFile;
+import com.intellij.psi.xml.XmlTag;
+import org.zkoss.zkidea.lang.ZulSchemaProvider;
 import org.zkoss.zkidea.dom.ZulDomUtil;
 
 /**
@@ -45,7 +47,11 @@ public class MVVMAnnotationCompletionProvider extends CompletionContributor {
 					PsiElement xmlText = element.getParent();
 					if (xmlText instanceof XmlAttributeValue) {
 						// result.stopHere();
-						final String name = ((XmlAttribute) xmlText.getParent()).getName();
+						final XmlAttribute attribute = (XmlAttribute) xmlText.getParent();
+						if (!isZulAttribute(attribute)) {
+							return;
+						}
+						final String name = attribute.getName();
 						final String value = element.getText();
 						String query =  value.replace(CompletionUtilCore.DUMMY_IDENTIFIER, "");
 						String[] strings = query.split(" ");
@@ -56,7 +62,6 @@ public class MVVMAnnotationCompletionProvider extends CompletionContributor {
 						CompletionResultSet completionResultSet = result.withPrefixMatcher(query);
 
 						// TODO: support idspace resolver.
-						// TODO: should ignore different namespace
 						// get annotation value
 						String annotVal = "";
 						int end = value.indexOf(CompletionUtilCore.DUMMY_IDENTIFIER);
@@ -98,6 +103,21 @@ public class MVVMAnnotationCompletionProvider extends CompletionContributor {
 			}
 		}
 	}
+	/**
+	 * Returns {@code true} when the attribute belongs to a ZUL tag and is itself not
+	 * namespace-prefixed. MVVM annotations are meaningless on tags of other namespaces
+	 * (e.g. native, foreign) and on prefixed attributes such as {@code w:} or {@code ca:}.
+	 * A tag without any {@code xmlns} has an empty namespace, which is how most ZUL files look.
+	 */
+	private static boolean isZulAttribute(XmlAttribute attribute) {
+		if (!attribute.getNamespacePrefix().isEmpty()) {
+			return false;
+		}
+		XmlTag tag = attribute.getParent();
+		String namespace = tag == null ? "" : tag.getNamespace();
+		return namespace.isEmpty() || ZulSchemaProvider.ZUL_SCHEMA_URL.equals(namespace);
+	}
+
 	/**
 	 * Returns {@code true} when {@code annotVal} (the attribute-value text before the
 	 * cursor) has more open parentheses than close parentheses, i.e. the cursor is
