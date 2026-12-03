@@ -1,3 +1,7 @@
-rootProject.name = 'zkidea'
+// The root only aggregates. It is not named 'zkidea' so it does not clash with the plugin
+// subproject, whose name must stay 'zkidea': it is the plugin's install folder name
+// (zkidea/build.gradle packs the launcher jar into "${project.name}/lib").
+rootProject.name = 'zkidea-build'
 
+include 'zkidea'
 include 'zk-preview-launcher'
