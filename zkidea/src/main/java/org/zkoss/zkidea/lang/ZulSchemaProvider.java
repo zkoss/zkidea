@@ -53,6 +53,15 @@ public class ZulSchemaProvider implements StandardResourceProvider {
 	// shadow schema
 	public static final String SHADOW_SCHEMA_URL = "http://www.zkoss.org/2015/shadow";
 
+	// shorthand and full forms of the native, client, client/attribute and xhtml namespaces
+	// (the full xhtml URL is already known to IntelliJ)
+	private static final String[] SCHEMALESS_NAMESPACES = {
+			"native", NATIVE_SCHEMA_URL,
+			"client", CLIENT_SCHEMA_URL,
+			"client/attribute", CLIENT_ATTRIBUTE_SCHEMA_URL,
+			"xhtml",
+	};
+
 	public void registerResources(ResourceRegistrar registrar) {
 
 		var path = "/" + ZUL_PROJECT_SCHEMA_PATH;
@@ -60,6 +69,12 @@ public class ZulSchemaProvider implements StandardResourceProvider {
 		registrar.addStdResource("zul", path, getClass());
 		registrar.addStdResource(ZUL_SCHEMA_URL, path, getClass());
 		registrar.addStdResource(ZUL_PROJECT_SCHEMA_URL, path, getClass());
+
+		// Namespaces ZK accepts but has no schema for: ignore them so IntelliJ does not
+		// report "URI is not registered" (issue #79).
+		for (String url : SCHEMALESS_NAMESPACES) {
+			registrar.addIgnoredResource(url);
+		}
 
 //		registrar.addStdResource("xml", ExternalResourceManagerEx.STANDARD_SCHEMAS + "XMLSchema.xsd", ExternalResourceManagerEx.class);
 //		registrar.addStdResource(XML_SCHEMA_URL, ExternalResourceManagerEx.STANDARD_SCHEMAS + "XMLSchema.xsd", ExternalResourceManagerEx.class);
