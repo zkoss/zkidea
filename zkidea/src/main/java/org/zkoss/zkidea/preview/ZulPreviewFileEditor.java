@@ -36,6 +36,8 @@ import java.awt.BorderLayout;
 import java.awt.CardLayout;
 import java.awt.FlowLayout;
 import java.awt.event.ActionListener;
+import java.awt.event.HierarchyEvent;
+import java.awt.event.HierarchyListener;
 import java.beans.PropertyChangeListener;
 import java.beans.PropertyChangeSupport;
 import java.util.List;
@@ -127,7 +129,26 @@ final class ZulPreviewFileEditor extends UserDataHolderBase implements FileEdito
         MergingUpdateQueue refreshQueue = new MergingUpdateQueue(
                 "ZulPreviewRefresh", 300, true, null, this, null, Alarm.ThreadToUse.POOLED_THREAD);
         installRefreshListener(refreshQueue);
-        startPreview();
+        startPreviewWhenFirstShown();
+    }
+
+    /**
+     * The split editor builds this half for every opened {@code .zul} file, even when the user
+     * chose "Editor only" or the tab sits in the background -- so starting the helper JVM from the
+     * constructor ran it for users who never look at a preview (issue #73). It starts the first
+     * time the pane is actually showing instead.
+     */
+    private void startPreviewWhenFirstShown() {
+        component.addHierarchyListener(new HierarchyListener() {
+            @Override
+            public void hierarchyChanged(HierarchyEvent event) {
+                boolean showingChanged = (event.getChangeFlags() & HierarchyEvent.SHOWING_CHANGED) != 0;
+                if (showingChanged && event.getComponent().isShowing()) {
+                    component.removeHierarchyListener(this);
+                    startPreview();
+                }
+            }
+        });
     }
 
     private void startPreview() {
