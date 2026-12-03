@@ -29,6 +29,8 @@ This project uses Gradle with the IntelliJ Plugin development plugin.
 ### Development Setup
 
 - Java 17 compatibility (source and target)
+- Run Gradle on JDK 17. If the machine's default JDK is older, select 17 for the command (e.g. `withjdk.sh 17 ./gradlew test`)
+- While a sandbox IDE from `runIde` is open, add `-x buildSearchableOptions` to builds that would otherwise run it (`build`, `buildPlugin`)
 - IntelliJ Platform version 2023.3
 - Supports IntelliJ versions 233.2 to 251.*
 - Dependencies: Maven plugin, Java plugin, JSoup library
@@ -90,6 +92,8 @@ Tests use JUnit 5 with Mockito for mocking. The test structure mirrors the main 
 ## Required Reading
 
 Before working on any feature, bug fix, or investigation, **always read [feature_overview.md](doc/feature_overview.md) and [data_binding_navigation_completion.md](doc/data_binding_navigation_completion.md) first**. They map every feature to its implementation classes and explain how each subsystem works. This is essential context for understanding the codebase.
+
+Also read [tasks/lessons.md](tasks/lessons.md) before changing or verifying preview, launcher or test-fixture code. It records mistakes already made in this repo and the rule each one taught (e.g. a green headless suite does not prove the IDE integration works).
 
 ## Development Notes
 
