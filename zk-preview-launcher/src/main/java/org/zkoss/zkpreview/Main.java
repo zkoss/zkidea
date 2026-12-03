@@ -1,6 +1,9 @@
 package org.zkoss.zkpreview;
 
 import java.io.File;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.ArrayList;
@@ -12,7 +15,7 @@ import java.util.concurrent.CountDownLatch;
 
 /**
  * CLI: {@code java -jar zk-preview-launcher.jar --classpath <os-separated ZK jars>
- * --webapp <docroot dir> --port <port> [--isolation on|off] [--controller-timeout <seconds>]}
+ * (or {@code --classpath-file <file, one entry per line>}) --webapp <docroot dir> --port <port> [--isolation on|off] [--controller-timeout <seconds>]}
  * (port 0 = ephemeral). Prints the actual bound port to stdout as {@code PREVIEW_PORT=<n>}
  * (machine-parsable) then blocks until the process is killed.
  *
@@ -27,15 +30,11 @@ public final class Main {
 
     public static void main(String[] args) throws Exception {
         Map<String, String> opts = parseArgs(args);
-        String classpathArg = require(opts, "classpath");
         String webappArg = require(opts, "webapp");
         int port = Integer.parseInt(opts.getOrDefault("port", "0"));
         ControllerPolicy controllerPolicy = controllerPolicy(opts);
 
-        List<File> zkJars = new ArrayList<>();
-        for (String entry : classpathArg.split(File.pathSeparator)) {
-            if (!entry.isBlank()) zkJars.add(new File(entry.trim()));
-        }
+        List<File> zkJars = classpathEntries(opts);
         Path webappDir = Paths.get(webappArg);
 
         // Detected here as well as inside the factory so the report can name it; it is a single
@@ -54,6 +53,23 @@ public final class Main {
             shutdown.countDown();
         }));
         shutdown.await();
+    }
+
+    /**
+     * The render classpath, from {@code --classpath-file <file>} (one entry per line) or else an
+     * inline {@code --classpath <os-separated entries>}. The file form exists because a large
+     * project's classpath overflows the Windows 32767-character command-line limit (issue #75).
+     */
+    static List<File> classpathEntries(Map<String, String> opts) throws IOException {
+        String classpathFile = opts.get("classpath-file");
+        List<String> rawEntries = classpathFile != null
+                ? Files.readAllLines(Paths.get(classpathFile), StandardCharsets.UTF_8)
+                : List.of(require(opts, "classpath").split(File.pathSeparator));
+        List<File> entries = new ArrayList<>();
+        for (String entry : rawEntries) {
+            if (!entry.isBlank()) entries.add(new File(entry.trim()));
+        }
+        return entries;
     }
 
     /**
@@ -156,7 +172,7 @@ public final class Main {
         String v = opts.get(key);
         if (v == null) {
             throw new IllegalArgumentException("Missing required --" + key
-                    + " argument. Usage: --classpath <cp> --webapp <dir> --port <n>"
+                    + " argument. Usage: (--classpath <cp> | --classpath-file <file>) --webapp <dir> --port <n>"
                     + " [--isolation on|off] [--controller-timeout <seconds>]");
         }
         return v;

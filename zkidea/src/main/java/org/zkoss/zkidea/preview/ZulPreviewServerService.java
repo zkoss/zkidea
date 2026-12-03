@@ -25,6 +25,9 @@ import org.jetbrains.concurrency.Promise;
 import org.jetbrains.jps.model.java.JavaResourceRootType;
 
 import java.io.File;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.ArrayList;
@@ -153,22 +156,61 @@ public final class ZulPreviewServerService implements Disposable {
     }
 
     private ManagedPreviewServer startServer(PreviewTarget target) {
+        Path classpathFile;
+        try {
+            classpathFile = writeClasspathFile(target.launcherClasspath);
+        } catch (IOException e) {
+            return ManagedPreviewServer.failed(e);
+        }
         // Build the command line INSIDE the guarded supplier: resolveLauncherJar() throws when the
         // plugin installation directory can't be located, and resolveJavaExecutable() also touches
         // platform lookups. Any throw here must become a failed server (surfaced as an error+Report
         // card), never an escape that leaves the pane stuck on "loading" forever (U2).
-        return startGuarded(() -> {
-            List<String> parameters = new ArrayList<>(List.of("-jar", resolveLauncherJar().toString(),
-                    "--classpath", joinClasspath(target.launcherClasspath),
-                    "--webapp", target.docroot.toString(),
-                    "--port", "0"));
-            parameters.addAll(reportArguments("ZKIdea " + PreviewIssueReporter.pluginVersion(),
-                    PreviewIssueReporter.ideDescription(),
-                    target.buildSystem, target.layout, target.zkJarSummary));
+        ManagedPreviewServer server = startGuarded(() -> {
+            List<String> parameters = launcherParameters(resolveLauncherJar(), classpathFile,
+                    target.docroot, reportArguments("ZKIdea " + PreviewIssueReporter.pluginVersion(),
+                            PreviewIssueReporter.ideDescription(),
+                            target.buildSystem, target.layout, target.zkJarSummary));
             return new GeneralCommandLine()
                     .withExePath(resolveJavaExecutable())
                     .withParameters(parameters);
         });
+        // The launcher reads the file before it reports its port, so the file is spent once the
+        // port future completes -- normally or because the launch failed.
+        server.portFuture().whenComplete((port, failure) -> deleteQuietly(classpathFile));
+        return server;
+    }
+
+    /**
+     * The helper JVM's command line. The classpath travels in a file, not inline: a Gradle WAR
+     * webapp resolves hundreds of jars and Windows rejects a command line over 32767 characters
+     * ("CreateProcess error=206", issue #75). A JVM {@code @argfile} cannot carry it because the
+     * launcher reads it as an application argument, which the JVM does not expand.
+     */
+    static List<String> launcherParameters(Path launcherJar, Path classpathFile, Path docroot,
+                                           List<String> reportArguments) {
+        List<String> parameters = new ArrayList<>(List.of("-jar", launcherJar.toString(),
+                "--classpath-file", classpathFile.toString(),
+                "--webapp", docroot.toString(),
+                "--port", "0"));
+        parameters.addAll(reportArguments);
+        return parameters;
+    }
+
+    /** One absolute path per line, so spaces and backslashes need no quoting. */
+    static Path writeClasspathFile(List<File> classpath) throws IOException {
+        Path file = Files.createTempFile("zkidea-preview-classpath-", ".txt");
+        Files.write(file, classpath.stream().map(File::getAbsolutePath).collect(Collectors.toList()),
+                StandardCharsets.UTF_8);
+        return file;
+    }
+
+    private static void deleteQuietly(Path file) {
+        try {
+            Files.deleteIfExists(file);
+        } catch (IOException e) {
+            LOG.warn("Could not delete the launcher classpath file " + file, e);
+        }
     }
 
     /**
@@ -384,10 +426,6 @@ public final class ZulPreviewServerService implements Disposable {
                     "Could not locate the '" + PLUGIN_ID + "' plugin installation directory");
         }
         return libDir.resolve(LAUNCHER_JAR_NAME);
-    }
-
-    private static String joinClasspath(List<File> jars) {
-        return jars.stream().map(File::getAbsolutePath).collect(Collectors.joining(File.pathSeparator));
     }
 
     /** Package-visible for {@code ResolveFailureDeliveryTest} (R2-CRIT3): the error card must name the root cause. */
