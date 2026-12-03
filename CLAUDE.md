@@ -10,6 +10,13 @@ ZKIdea is an IntelliJ IDEA plugin for the ZK Framework, providing enhanced devel
 
 This project uses Gradle with the IntelliJ Plugin development plugin.
 
+### Repository Layout
+
+- `zkidea/` - The IntelliJ plugin (Gradle subproject `:zkidea`; its name is the plugin's install folder name, so keep it)
+- `zk-preview-launcher/` - Standalone ZUL rendering core bundled into the plugin (Gradle subproject `:zk-preview-launcher`)
+- `manual-test/`, `manual-test-springboot/` - Standalone Maven apps used as fixtures for manual and seam tests (not part of the Gradle build)
+- The root only aggregates (`settings.gradle`); run the commands below from it. A task name without a project prefix runs in every subproject that has it (`./gradlew test` runs both suites).
+
 ### Common Commands
 
 - `./gradlew build` - Build the plugin
@@ -76,9 +83,9 @@ Tests use JUnit 5 with Mockito for mocking. The test structure mirrors the main 
 
 ### Key Files
 
-- `src/main/resources/org/zkoss/zkidea/lang/resources/zul.xsd` - ZUL schema definition
-- `src/main/resources/org/zkoss/zkidea/lang/resources/archetype-catalog.xml` - Maven archetypes catalog
-- `src/main/resources/META-INF/plugin.xml` - Plugin configuration
+- `zkidea/src/main/resources/org/zkoss/zkidea/lang/resources/zul.xsd` - ZUL schema definition
+- `zkidea/src/main/resources/org/zkoss/zkidea/lang/resources/archetype-catalog.xml` - Maven archetypes catalog
+- `zkidea/src/main/resources/META-INF/plugin.xml` - Plugin configuration
 
 ## Required Reading
 

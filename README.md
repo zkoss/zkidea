@@ -3,7 +3,7 @@ ZK IntelliJ IDEA Plugin
 [plugin page on Jetbrains marketplace](https://plugins.jetbrains.com/plugin/7855-zk)
 
 ## Supported IntelliJ Version
-See `patchPluginXml` in [build.gradle](build.gradle) for detail.
+See `patchPluginXml` in [zkidea/build.gradle](zkidea/build.gradle) for detail.
 
 ## Features
 
@@ -115,11 +115,11 @@ of which directory it landed in.
 ## 1. Version Updates
 Update the version in three locations. All three must agree with each other **and** with the
 `v<version>` tag created in step 3:
-- `build.gradle` - Update the `version` property
+- `zkidea/build.gradle` - Update the `version` property
 - `zk-preview-launcher/build.gradle` - Update the `version` property. The launcher release
   workflow refuses to publish when this disagrees with the tag, so a missed bump here fails
   the release after the tag is already pushed.
-- `src/main/resources/META-INF/plugin.xml` - Add new version entry to `<change-notes>`
+- `zkidea/src/main/resources/META-INF/plugin.xml` - Add new version entry to `<change-notes>`
 
 ## 2. Testing and Validation
 ```bash
@@ -131,7 +131,7 @@ Update the version in three locations. All three must agree with each other **an
 
 # Check API compatibility against real IDE builds.
 # Required every release: `untilBuild` has no upper bound, so this is the only gate
-# that catches API breakage in newer IDEs. Target builds are set in build.gradle.
+# that catches API breakage in newer IDEs. Target builds are set in zkidea/build.gradle.
 ./gradlew runPluginVerifier
 
 # Test locally in IDE

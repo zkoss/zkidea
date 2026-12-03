@@ -26,7 +26,7 @@ Treats `.zul` files as XML with ZK-specific enhancements: code completion for ZK
 | `ZulFileTypeRegistrar` | `project/ZulFileTypeRegistrar.java` | `ProjectActivity` that runs on startup. Works around IntelliJ bug [IJPL-39443](https://youtrack.jetbrains.com/issue/IJPL-39443) where the `*.zul → XML` file type association is lost after plugin reinstall. Checks and restores the association if missing. |
 
 ### Key resource
-- `src/main/resources/org/zkoss/zkidea/lang/resources/zul.xsd` — The ZUL schema definition (auto-updated from remote on startup).
+- `zkidea/src/main/resources/org/zkoss/zkidea/lang/resources/zul.xsd` — The ZUL schema definition (auto-updated from remote on startup).
 
 ### How it works
 1. `plugin.xml` registers `<fileType name="XML" extensions="zul"/>`, telling IntelliJ to treat `.zul` as XML.
@@ -52,8 +52,8 @@ Provides code completion and validation for `zk.xml` and `lang-addon.xml` config
 | `ZulDomUtil` | `dom/ZulDomUtil.java` | `isZkConfigFile()` matches files named `zk.xml`. `isLangAddonFile()` matches files named `lang-addon.xml`. |
 
 ### Key resources
-- `src/main/resources/org/zkoss/zkidea/lang/resources/zk.xsd`
-- `src/main/resources/org/zkoss/zkidea/lang/resources/lang-addon.xsd`
+- `zkidea/src/main/resources/org/zkoss/zkidea/lang/resources/zk.xsd`
+- `zkidea/src/main/resources/org/zkoss/zkidea/lang/resources/lang-addon.xsd`
 
 ### How it works
 1. `plugin.xml` registers `<fileType name="XML" patterns="zk.xml"/>` and `<fileType name="XML" patterns="lang-addon.xml"/>`.
@@ -135,7 +135,7 @@ Provides ZK Maven archetype templates in IntelliJ's "New Project" wizard, enabli
 | `ZKPathManager` | `project/ZKPathManager.java` | Utility. Provides paths for plugin temp storage (`getPluginTempPath()`) and resource extraction (`getPluginResourcePath()`). Resources are stored under `<IntelliJ plugins dir>/zkidea/classes/`. |
 
 ### Key resource
-- `src/main/resources/org/zkoss/zkidea/lang/resources/archetype-catalog.xml` — Bundled archetype catalog (updated from remote on startup).
+- `zkidea/src/main/resources/org/zkoss/zkidea/lang/resources/archetype-catalog.xml` — Bundled archetype catalog (updated from remote on startup).
 
 ### How it works
 1. `plugin.xml` registers `ZKMavenArchetypesProvider` under `org.jetbrains.idea.maven` extension namespace.
@@ -222,7 +222,7 @@ project's own ZK jars directly (not a bundled copy) via a small standalone "rend
 core" module (`zk-preview-launcher`) that has zero IntelliJ dependencies and is
 independently runnable as a CLI.
 
-### Key classes — plugin side (`preview` package, `src/main/java/org/zkoss/zkidea/preview/`)
+### Key classes — plugin side (`preview` package, `zkidea/src/main/java/org/zkoss/zkidea/preview/`)
 
 | Class | Role |
 |-------|------|
@@ -250,7 +250,7 @@ java -jar zk-preview-launcher.jar --classpath <os-separated jars> --webapp <docr
 ```
 It prints `PREVIEW_PORT=<n>` to stdout once its HTTP server is bound (port `0` picks an
 ephemeral port), then blocks until killed. `ZulPreviewServerService` spawns exactly this
-CLI as a subprocess; `build.gradle`'s `prepareSandbox`/`buildPlugin` tasks bundle the
+CLI as a subprocess; `zkidea/build.gradle`'s `prepareSandbox`/`buildPlugin` tasks bundle the
 built jar into the plugin distribution at `<plugin>/lib/zk-preview-launcher.jar`.
 
 | Class | Path (relative to `zk-preview-launcher/src/`) | Role |
@@ -380,7 +380,7 @@ The itemized limitation list (L-1 … L-15) and the still-open review findings l
 
 ## Plugin Configuration
 
-All extensions and actions are registered in `src/main/resources/META-INF/plugin.xml`:
+All extensions and actions are registered in `zkidea/src/main/resources/META-INF/plugin.xml`:
 
 | Extension Point | Implementation | Purpose |
 |----------------|----------------|---------|

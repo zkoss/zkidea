@@ -145,7 +145,7 @@ git -C "$ZKIDEA" push --dry-run origin master # git 這條路推不推得動
 cd "$ZKIDEA"
 
 # 5.1 兩個 build.gradle 的版本都必須是 <VER>
-grep -n "^version" build.gradle                      # 預期：version '<VER>'
+grep -n "^version" zkidea/build.gradle                # 預期：version '<VER>'
 grep -n "^version" zk-preview-launcher/build.gradle  # 預期：version '<VER>'
 
 # 5.2 v<VER> 這個 tag 必須「還不存在」

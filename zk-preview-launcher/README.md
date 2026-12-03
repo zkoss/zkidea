@@ -156,7 +156,7 @@ name; release assets are versioned *copies* under `build/release/`.
 
 ## Releasing
 
-The launcher version equals the IntelliJ plugin's version (root `build.gradle`): both release assets
+The launcher version equals the IntelliJ plugin's version (`zkidea/build.gradle`): both release assets
 are attached to the plugin's own `v<version>` GitHub Release, not to a launcher-specific tag.
 External consumers pin an exact version and build the download URL out of the tag name, so the two
 numbers cannot drift — the workflow refuses to publish if they do.

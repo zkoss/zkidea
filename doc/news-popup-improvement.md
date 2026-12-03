@@ -65,10 +65,10 @@ So a long operation inside doesn't affect intellij.
 
 ## Files to Modify
 ### Core Implementation
-- `src/main/java/org/zkoss/zkidea/newsNotification/ZKNews.java` - Main service logic
+- `zkidea/src/main/java/org/zkoss/zkidea/newsNotification/ZKNews.java` - Main service logic
 
 ### Testing
-- `src/test/java/org/zkoss/zkidea/newsNotification/ZKNewsTest.java` - Enhanced unit tests
+- `zkidea/src/test/java/org/zkoss/zkidea/newsNotification/ZKNewsTest.java` - Enhanced unit tests
 
 
 ## Security & Compliance Considerations

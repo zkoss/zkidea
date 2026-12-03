@@ -31,4 +31,4 @@ None. The build reports `BUILD SUCCESSFUL` and all tests pass. The exception is 
 
 ### Resolution
 
-No plugin-side fix is needed. If the log noise becomes a CI concern, upgrading the `intellij.version` in `build.gradle` to a newer platform version may resolve it.
+No plugin-side fix is needed. If the log noise becomes a CI concern, upgrading the `intellij.version` in `zkidea/build.gradle` to a newer platform version may resolve it.
