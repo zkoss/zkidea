@@ -25,8 +25,9 @@ There are two distinct ways to exercise it:
    # then browse http://localhost:8080/plugin-test  (see index.zul)
    ```
 
-Requires JDK 11+ (`pom.xml` compiles to Java 11); ZK `10.1.0-jakarta` is pulled from the ZK
-Maven repositories declared in `pom.xml`.
+Requires JDK 11+ (`pom.xml` compiles to Java 11); ZK `10.1.0-jakarta-Eval` is pulled from the ZK
+Maven repositories declared in `pom.xml`. The evaluation build is public, so it resolves without
+ZK EE credentials (CI has none; `ZulPreviewLauncherSeamTest` resolves this pom).
 
 ## Fixture → feature map
 
