@@ -96,7 +96,7 @@ The ZK Feedback action group icon (`/icons/feedback-menu.svg`) renders correctly
 The IntelliJ Platform provides an `iconMapper` extension point (`com.intellij.iconMapper`) that allows plugins to register New UI icon variants via a JSON mapping file. The following was implemented:
 
 1. Registered `<iconMapper mappingFile="ZKIconMappings.json"/>` in `plugin.xml`
-2. Created `src/main/resources/ZKIconMappings.json` mapping the old icon path to a New UI variant:
+2. Created `zkidea/src/main/resources/ZKIconMappings.json` mapping the old icon path to a New UI variant:
    ```json
    {
      "icons": {
@@ -106,10 +106,10 @@ The IntelliJ Platform provides an `iconMapper` extension point (`com.intellij.ic
      }
    }
    ```
-3. Created `src/main/resources/icons/newui/feedback-menu.svg` — the New UI icon variant
+3. Created `zkidea/src/main/resources/icons/newui/feedback-menu.svg` — the New UI icon variant
 
 None of those three exists in the tree today: the attempt did not work and was reverted, leaving
-only the classic `src/main/resources/icons/feedback-menu.svg`. The paths above are deliberately left
+only the classic `zkidea/src/main/resources/icons/feedback-menu.svg`. The paths above are deliberately left
 as they were written — `icons/newui/feedback-menu.svg` was a *second, New-UI-specific file*, not
 another way of spelling the classic icon's path, and the mapping only makes sense as that pair.
 

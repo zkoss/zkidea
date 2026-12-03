@@ -1,7 +1,7 @@
 name: Test
 
 # Runs the plugin's unit tests on every push to master and every pull request.
-# Only the plugin's own suite (`:test`): the zk-preview-launcher tests spawn mvn
+# Only the plugin's own suite (`:zkidea:test`): the zk-preview-launcher tests spawn mvn
 # subprocesses and Playwright browsers, and stay a local pre-tag gate (see
 # release-launcher.yml). The plugin suite still builds the launcher jar, and
 # ZulPreviewLauncherSeamTest resolves manual-test's ZK classpath with mvn, which
@@ -32,7 +32,7 @@ jobs:
           mvn -B -f manual-test/pom.xml dependency:build-classpath -Dmdep.outputFile=/dev/null
 
       - name: Run plugin tests
-        run: ./gradlew --no-daemon :test
+        run: ./gradlew --no-daemon :zkidea:test
 
       # Gradle does not print test counts. Print them, and fail on any skipped test:
       # ZulPreviewLauncherSeamTest skips itself when it cannot resolve manual-test's
@@ -40,7 +40,7 @@ jobs:
       - name: Summarize test counts
         if: always()
         run: |
-          cat build/test-results/test/*.xml | grep -o '<testsuite [^>]*>' \
+          cat zkidea/build/test-results/test/*.xml | grep -o '<testsuite [^>]*>' \
             | sed -E 's/.*tests="([0-9]+)" skipped="([0-9]+)" failures="([0-9]+)" errors="([0-9]+)".*/\1 \2 \3 \4/' \
             | awk '{t+=$1; s+=$2; f+=$3; e+=$4} END {print "tests=" t " skipped=" s " failures=" f " errors=" e; if (s > 0) exit 1}'
 
@@ -49,4 +49,4 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: test-report
-          path: build/reports/tests/test
+          path: zkidea/build/reports/tests/test

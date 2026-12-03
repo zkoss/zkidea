@@ -68,7 +68,7 @@ publishPlugin {
 
 intellij {
     // Moves the sandbox to a hidden folder to avoid being cleaned
-    sandboxDir = "${project.projectDir}/.sandbox"
+    sandboxDir = "${rootProject.projectDir}/.sandbox"
 }
 
 // Bundle the standalone ZUL rendering core (zk-preview-launcher.jar) inside this
@@ -98,4 +98,6 @@ tasks.named('test') {
     // PreviewIssueReporterTest asserts the stamped version resource carries the version this
     // build actually produced.
     systemProperty 'zkidea.version', project.version.toString()
+    // ZulPreviewLauncherSeamTest reads manual-test/, a sibling of this project's directory.
+    systemProperty 'zkidea.repoRoot', rootProject.projectDir.absolutePath
 }

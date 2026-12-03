@@ -82,7 +82,7 @@ class LauncherJvmVersionGateTest {
         if (prop != null) {
             return new File(prop);
         }
-        return new File("zk-preview-launcher/build/libs/zk-preview-launcher.jar").getAbsoluteFile();
+        return RepoRoot.resolve("zk-preview-launcher/build/libs/zk-preview-launcher.jar");
     }
 
     /** {@code JDK_17} -&gt; 17, {@code JDK_1_8} -&gt; 8. */

@@ -4,7 +4,7 @@
 > [zul-preview-feature.md](zul-preview-feature.md); the class-by-class map is
 > [feature_overview.md §10](feature_overview.md).
 >
-> Derived from the source under `src/main/java/org/zkoss/zkidea/preview/` and
+> Derived from the source under `zkidea/src/main/java/org/zkoss/zkidea/preview/` and
 > `zk-preview-launcher/`. **Status: shipped in plugin 1.0.0.** Claims below were re-verified
 > against the source when this document was consolidated.
 

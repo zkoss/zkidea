@@ -108,7 +108,7 @@ class ZulPreviewLauncherSeamTest {
         String classpathArg = launcherClasspath.stream().map(File::getAbsolutePath)
                 .reduce((a, b) -> a + File.pathSeparator + b).orElse("");
 
-        Path webapp = Path.of("manual-test/src/main/webapp").toAbsolutePath();
+        Path webapp = RepoRoot.resolve("manual-test/src/main/webapp").toPath();
 
         ProcessBuilder pb = new ProcessBuilder(javaExecutable(), "-jar", launcherJar.getAbsolutePath(),
                 "--classpath", classpathArg, "--webapp", webapp.toString(), "--port", "0");
@@ -182,7 +182,7 @@ class ZulPreviewLauncherSeamTest {
             cachedSkipReason = "skip: mvn executable not found on PATH";
             return null;
         }
-        File pom = new File("manual-test/pom.xml").getAbsoluteFile();
+        File pom = RepoRoot.resolve("manual-test/pom.xml");
         if (!pom.isFile()) {
             cachedSkipReason = "skip: manual-test/pom.xml not found at " + pom;
             return null;
@@ -246,7 +246,7 @@ class ZulPreviewLauncherSeamTest {
     private static File launcherJarFile() {
         String prop = System.getProperty("zkpreview.launcherJar");
         if (prop != null) return new File(prop);
-        return new File("zk-preview-launcher/build/libs/zk-preview-launcher.jar").getAbsoluteFile();
+        return RepoRoot.resolve("zk-preview-launcher/build/libs/zk-preview-launcher.jar");
     }
 
     private static String javaExecutable() {

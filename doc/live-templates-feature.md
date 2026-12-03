@@ -145,6 +145,6 @@ Inserts a Tree with two Treecols and one Treeitem.
 
 | File | Role |
 |------|------|
-| `src/main/resources/liveTemplates/ZK.xml` | Template definitions (`<templateSet group="ZK">`) |
-| `src/main/java/org/zkoss/zkidea/liveTemplates/ZkLiveTemplatesProvider.java` | `DefaultLiveTemplatesProvider` pointing to the XML |
-| `src/main/resources/META-INF/plugin.xml` | Registers the provider via `defaultLiveTemplatesProvider` extension |
+| `zkidea/src/main/resources/liveTemplates/ZK.xml` | Template definitions (`<templateSet group="ZK">`) |
+| `zkidea/src/main/java/org/zkoss/zkidea/liveTemplates/ZkLiveTemplatesProvider.java` | `DefaultLiveTemplatesProvider` pointing to the XML |
+| `zkidea/src/main/resources/META-INF/plugin.xml` | Registers the provider via `defaultLiveTemplatesProvider` extension |

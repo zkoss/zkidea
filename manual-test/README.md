@@ -3,7 +3,7 @@
 A small ZK web app whose `.zul` files are **fixtures for manually verifying the plugin's
 editor features in a live IntelliJ IDE** — completion, Ctrl+Click navigation, error
 highlighting, etc. Each fixture maps to a BDD spec under the plugin's
-[`src/test/resources/features/`](../src/test/resources/features/).
+[`src/test/resources/features/`](../zkidea/src/test/resources/features/).
 
 This is a standalone **Maven** project. It is intentionally *not* part of the plugin's
 Gradle build — Gradle ignores it.

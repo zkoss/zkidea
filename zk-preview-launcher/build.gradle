@@ -3,7 +3,7 @@ plugins {
 }
 
 group 'org.zkoss.zkpreview'
-// Tracks the IntelliJ plugin's own version (root build.gradle), because the release asset
+// Tracks the IntelliJ plugin's own version (zkidea/build.gradle), because the release asset
 // built from this module is attached to the plugin's `v<this value>` GitHub Release rather
 // than to a launcher-specific tag. External consumers -- currently the `zul-writer` agent
 // skill (zkoss-demo/agent-skill) -- pin an exact version + SHA-256 and derive the download

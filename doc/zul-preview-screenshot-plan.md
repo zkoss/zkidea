@@ -79,7 +79,7 @@ Marketplace Media tab; if unsupported, embed it in the `<description>` HTML via 
 
 | Item | Value | Note |
 |---|---|---|
-| IDE | `./gradlew runIde` sandbox — **IntelliJ IDEA Community 2023.3** (IC-233) | Pinned by `build.gradle` (`version = '2023.3'`). Usable, but a 2024.x/2025.x frame would look more current on the store page. |
+| IDE | `./gradlew runIde` sandbox — **IntelliJ IDEA Community 2023.3** (IC-233) | Pinned by `zkidea/build.gradle` (`version = '2023.3'`). Usable, but a 2024.x/2025.x frame would look more current on the store page. |
 | Project | `SUPPORT/plugin-test` — the sandbox's last-opened project | `zkmax 10.1.0-jakarta`, jars present in `~/.m2`, so the preview renders without setup. |
 | Demo page | `plugin-test/src/main/webapp/preview/showcase.zul` | Written for this shot. |
 | Display | 1920×1080, non-retina | Cropping to the ~1400×1000 IDE window yields a 1400×1000 PNG — adequate, not crisp. A retina display would give 2× and a noticeably better store image. |
