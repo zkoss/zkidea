@@ -453,7 +453,9 @@ public final class PreviewHttpServer {
      * preview look black. Injecting {@code html{background:#fff}} as the FIRST child of {@code <head>}
      * reproduces the browser's UA default: because it precedes every page/theme stylesheet (and any
      * inline style) in the cascade, an explicit background a real page sets still wins, so the
-     * preview stays faithful. Fail-open: returns the HTML unchanged if it has no {@code <head>}.
+     * preview stays faithful. The same rule declares {@code color-scheme:light}: Chromium draws the
+     * scrollbars from the page's color scheme, and a white canvas with a dark scrollbar (issue #74)
+     * is what a light IDE theme showed. Fail-open: returns the HTML unchanged if it has no {@code <head>}.
      *
      * <p>Applied here at the serving boundary (not in the render engines) so {@link RenderEngine}
      * output stays byte-identical to what the real ZK servlet produces.
@@ -464,7 +466,7 @@ public final class PreviewHttpServer {
             return html;
         }
         int at = m.end();
-        return html.substring(0, at) + "<style>html{background:#fff}</style>" + html.substring(at);
+        return html.substring(0, at) + "<style>html{background:#fff;color-scheme:light}</style>" + html.substring(at);
     }
 
     /**

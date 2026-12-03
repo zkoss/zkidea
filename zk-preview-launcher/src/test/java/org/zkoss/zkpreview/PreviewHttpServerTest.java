@@ -31,16 +31,23 @@ class PreviewHttpServerTest {
     void withCanvasBackground_insertsWhiteCanvasImmediatelyAfterHead() {
         String out = PreviewHttpServer.withCanvasBackground(
                 "<!DOCTYPE html><html><head><title>x</title></head><body>hi</body></html>");
-        assertTrue(out.contains("html{background:#fff}"), out);
+        assertTrue(out.contains("html{background:#fff;color-scheme:light}"), out);
         // Immediately after the <head> opening tag, before anything else in the head.
-        assertTrue(out.contains("<head><style>html{background:#fff}</style><title>"), out);
+        assertTrue(out.contains("<head><style>html{background:#fff;color-scheme:light}</style><title>"), out);
+    }
+
+    /** Issue #74: a light scheme on the white canvas keeps Chromium from drawing dark scrollbars. */
+    @Test
+    void withCanvasBackground_declaresLightColorSchemeSoScrollbarsMatchTheWhiteCanvas() {
+        String out = PreviewHttpServer.withCanvasBackground("<html><head></head><body/></html>");
+        assertTrue(out.contains("<head><style>html{background:#fff;color-scheme:light}</style>"), out);
     }
 
     @Test
     void withCanvasBackground_precedesPageStylesSoTheyCanOverrideIt() {
         String out = PreviewHttpServer.withCanvasBackground(
                 "<html><head><link rel=\"stylesheet\" href=\"/zkau/web/x.wcs\"/></head><body/></html>");
-        int injected = out.indexOf("html{background:#fff}");
+        int injected = out.indexOf("html{background:#fff;color-scheme:light}");
         int firstLink = out.indexOf("<link");
         assertTrue(injected >= 0 && firstLink >= 0, out);
         assertTrue(injected < firstLink,
@@ -51,10 +58,10 @@ class PreviewHttpServerTest {
     void withCanvasBackground_matchesHeadWithAttributesButNotHeader() {
         String withAttrs = PreviewHttpServer.withCanvasBackground(
                 "<html><head lang=\"en\"><meta/></head><body><header>nav</header></body></html>");
-        assertTrue(withAttrs.contains("<head lang=\"en\"><style>html{background:#fff}</style><meta/>"), withAttrs);
+        assertTrue(withAttrs.contains("<head lang=\"en\"><style>html{background:#fff;color-scheme:light}</style><meta/>"), withAttrs);
         // The <header> body element must be untouched.
         assertTrue(withAttrs.contains("<header>nav</header>"), withAttrs);
-        assertEquals(1, countOccurrences(withAttrs, "html{background:#fff}"), withAttrs);
+        assertEquals(1, countOccurrences(withAttrs, "html{background:#fff;color-scheme:light}"), withAttrs);
     }
 
     @Test
@@ -78,7 +85,7 @@ class PreviewHttpServerTest {
                             .uri(URI.create("http://127.0.0.1:" + server.getPort() + "/plain.zul"))
                             .GET().build(),
                     HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8)).body();
-            assertTrue(html.contains("<head><style>html{background:#fff}</style>"),
+            assertTrue(html.contains("<head><style>html{background:#fff;color-scheme:light}</style>"),
                     "served page must carry the white canvas default right after <head>: " + html);
         } finally {
             server.stop();
