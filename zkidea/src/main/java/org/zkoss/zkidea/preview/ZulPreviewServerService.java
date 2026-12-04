@@ -56,6 +56,8 @@ public final class ZulPreviewServerService implements Disposable {
 
     private static final Logger LOG = Logger.getInstance(ZulPreviewServerService.class);
     private static final String LAUNCHER_JAR_NAME = "zk-preview-launcher.jar";
+    /** Stack frames of the outermost failure shown on the error card and in its report. */
+    private static final int REPORTED_STACK_FRAMES = 8;
     private static final String PLUGIN_ID = "org.zkoss.zkidea";
     /**
      * The oldest JVM that can load {@link #LAUNCHER_JAR_NAME}. Must track the launcher module's
@@ -95,7 +97,7 @@ public final class ZulPreviewServerService implements Disposable {
                         .expireWith(this)
                         .submit(AppExecutorUtil.getAppExecutorService()),
                 target -> onTargetResolved(target, onReady),
-                ex -> deliverResult(PreviewResult.error(rootMessage(ex)), onReady));
+                ex -> deliverResult(PreviewResult.error(failureDetail(ex)), onReady));
     }
 
     /**
@@ -148,9 +150,11 @@ public final class ZulPreviewServerService implements Disposable {
         server.portFuture().whenComplete((port, ex) -> ApplicationManager.getApplication().invokeLater(() -> {
             if (ex != null) {
                 LOG.warn("ZUL preview server failed to start", ex);
-                onReady.accept(PreviewResult.error(rootMessage(ex)).withEnvironment(environment));
+                onReady.accept(PreviewResult.error(failureDetail(ex))
+                        .withEnvironment(withLaunchFacts(environment, server.launchFacts())));
             } else {
-                onReady.accept(PreviewResult.ready(port, requestPath).withEnvironment(environment));
+                onReady.accept(PreviewResult.ready(port, requestPath)
+                        .withEnvironment(withLaunchFacts(environment, server.launchFacts())));
             }
         }));
     }
@@ -163,7 +167,7 @@ public final class ZulPreviewServerService implements Disposable {
             return ManagedPreviewServer.failed(e);
         }
         // Build the command line INSIDE the guarded supplier: resolveLauncherJar() throws when the
-        // plugin installation directory can't be located, and resolveJavaExecutable() also touches
+        // plugin installation directory can't be located, and resolveHelperJava() also touches
         // platform lookups. Any throw here must become a failed server (surfaced as an error+Report
         // card), never an escape that leaves the pane stuck on "loading" forever (U2).
         ManagedPreviewServer server = startGuarded(() -> {
@@ -171,9 +175,10 @@ public final class ZulPreviewServerService implements Disposable {
                     target.docroot, reportArguments("ZKIdea " + PreviewIssueReporter.pluginVersion(),
                             PreviewIssueReporter.ideDescription(),
                             target.buildSystem, target.layout, target.zkJarSummary));
-            return new GeneralCommandLine()
-                    .withExePath(resolveJavaExecutable())
-                    .withParameters(parameters);
+            HelperJava java = resolveHelperJava();
+            return new LaunchCommand(new GeneralCommandLine()
+                    .withExePath(java.executable())
+                    .withParameters(parameters), java.version());
         });
         // The launcher reads the file before it reports its port, so the file is spent once the
         // port future completes -- normally or because the launch failed.
@@ -236,20 +241,53 @@ public final class ZulPreviewServerService implements Disposable {
 
     /**
      * Builds and starts a helper server, converting ANY failure -- a throw from {@code
-     * commandLineSupplier} (e.g. {@link #resolveLauncherJar()} when our own jar can't be located) or
+     * commandSupplier} (e.g. {@link #resolveLauncherJar()} when our own jar can't be located) or
      * an {@link ExecutionException} from process creation -- into a "failed" server whose {@code
      * portFuture} completes exceptionally. This guarantees {@link #deliver} always reaches {@code
      * onReady} with an error/Report outcome instead of the escape that used to leave the pane stuck on
      * "loading" (U2). Package-visible and platform-free so it can be unit-tested with any supplier.
      */
-    static ManagedPreviewServer startGuarded(Supplier<GeneralCommandLine> commandLineSupplier) {
+    static ManagedPreviewServer startGuarded(Supplier<LaunchCommand> commandSupplier) {
+        String facts = "";
         try {
-            ManagedPreviewServer server = new ManagedPreviewServer(commandLineSupplier.get());
+            LaunchCommand command = commandSupplier.get();
+            facts = launchFacts(command);
+            ManagedPreviewServer server = new ManagedPreviewServer(command.commandLine());
+            server.recordLaunchFacts(facts);
             server.start();
             return server;
         } catch (ExecutionException | RuntimeException e) {
-            return ManagedPreviewServer.failed(e);
+            ManagedPreviewServer failed = ManagedPreviewServer.failed(e);
+            failed.recordLaunchFacts(facts);
+            return failed;
         }
+    }
+
+    /** The helper JVM's command line, plus the Java version it runs on, for the failure report. */
+    record LaunchCommand(GeneralCommandLine commandLine, String javaVersion) {
+    }
+
+    /** The Java executable that runs the helper JVM, and its version. */
+    record HelperJava(String executable, String version) {
+    }
+
+    /**
+     * Pure: what a report needs about how the helper JVM was launched. The command-line length is
+     * what explains a Windows "CreateProcess error=206" (issue #75); the helper's Java can differ
+     * from the IDE's own runtime, which the report's {@code JDK:} line names.
+     */
+    static String launchFacts(LaunchCommand command) {
+        GeneralCommandLine commandLine = command.commandLine();
+        return "Helper JVM: " + commandLine.getExePath() + " (" + command.javaVersion() + ")\n"
+                + "Command line: " + commandLine.getCommandLineString().length() + " chars";
+    }
+
+    /** Pure: the environment block followed by the launch facts, either of which may be absent. */
+    static String withLaunchFacts(String environment, String launchFacts) {
+        if (launchFacts.isEmpty()) {
+            return environment;
+        }
+        return (environment == null || environment.isBlank()) ? launchFacts : environment + "\n" + launchFacts;
     }
 
     /**
@@ -354,14 +392,14 @@ public final class ZulPreviewServerService implements Disposable {
         return classpath;
     }
 
-    private String resolveJavaExecutable() {
+    private HelperJava resolveHelperJava() {
         Sdk sdk = ProjectRootManager.getInstance(project).getProjectSdk();
         if (sdk != null && sdk.getSdkType() instanceof JavaSdkType) {
             JavaSdkVersion version = JavaSdk.getInstance().getVersion(sdk);
             if (canRunLauncherJar(version)) {
                 String exe = ((JavaSdkType) sdk.getSdkType()).getVMExecutablePath(sdk);
                 if (exe != null) {
-                    return exe;
+                    return new HelperJava(exe, sdk.getVersionString());
                 }
             } else {
                 LOG.info("Project SDK '" + sdk.getName() + "' (" + version + ") is older than "
@@ -374,8 +412,8 @@ public final class ZulPreviewServerService implements Disposable {
         // project SDK via ProjectRootManager.getProjectSdk() + JavaSdkType.getVMExecutablePath()
         // (above), with the IDE's own runtime as the fallback so a project with no configured
         // -- or too old (see canRunLauncherJar) -- SDK still previews.
-        return Paths.get(System.getProperty("java.home"), "bin", SystemInfo.isWindows ? "java.exe" : "java")
-                .toString();
+        return new HelperJava(Paths.get(System.getProperty("java.home"), "bin",
+                SystemInfo.isWindows ? "java.exe" : "java").toString(), System.getProperty("java.version"));
     }
 
     /**
@@ -418,7 +456,7 @@ public final class ZulPreviewServerService implements Disposable {
      *
      * <p>Package-visible, static and platform-free so {@code LauncherJarLocationTest} can lock it.
      * The throw on an unlocatable jar keeps the previous contract: it happens inside the guarded
-     * {@code commandLineSupplier}, so it surfaces as the preview error+Report card (see
+     * {@code commandSupplier}, so it surfaces as the preview error+Report card (see
      * {@link #startGuarded}).
      */
     static Path launcherJarNextTo(Path ownJar) {
@@ -430,8 +468,25 @@ public final class ZulPreviewServerService implements Disposable {
         return libDir.resolve(LAUNCHER_JAR_NAME);
     }
 
-    /** Package-visible for {@code ResolveFailureDeliveryTest} (R2-CRIT3): the error card must name the root cause. */
-    static String rootMessage(Throwable t) {
+    /**
+     * The error card's text for a failure: the root cause first (R2-CRIT3), then every wrapper's
+     * class and message, then where the outermost one was thrown. The root message alone misled
+     * issue #75: "The filename or extension is too long" read as a .zul file name, while its
+     * wrapper, "Cannot run program ...java.exe", showed the helper JVM's launch had failed.
+     */
+    static String failureDetail(Throwable t) {
+        StringBuilder sb = new StringBuilder(rootMessage(t)).append("\n\nCause chain:");
+        for (Throwable cause = t; cause != null; cause = cause.getCause()) {
+            sb.append("\n").append(cause);
+        }
+        StackTraceElement[] frames = t.getStackTrace();
+        for (int i = 0; i < Math.min(frames.length, REPORTED_STACK_FRAMES); i++) {
+            sb.append("\n    at ").append(frames[i]);
+        }
+        return sb.toString();
+    }
+
+    private static String rootMessage(Throwable t) {
         Throwable cause = t;
         while (cause.getCause() != null) {
             cause = cause.getCause();

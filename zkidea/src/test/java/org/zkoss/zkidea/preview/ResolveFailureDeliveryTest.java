@@ -58,7 +58,7 @@ class ResolveFailureDeliveryTest {
         Throwable wrapped = new RuntimeException("preview target resolution failed",
                 new IllegalArgumentException("no docroot for /tmp/scratch/page.zul"));
 
-        String message = PreviewResult.error(ZulPreviewServerService.rootMessage(wrapped)).getMessage();
+        String message = PreviewResult.error(ZulPreviewServerService.failureDetail(wrapped)).getMessage();
 
         assertTrue(message.contains("no docroot for /tmp/scratch/page.zul"),
                 "the user needs the root cause, not the wrapper: " + message);
