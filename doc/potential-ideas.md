@@ -62,7 +62,7 @@ Tools to improve the development experience with ZK's MVVM pattern.
 
 ## 5. ZK 11 Follow-ups (not yet filed)
 
-Collected on 2026-12-04 from [New Features of ZK 11.0.0 Beta](https://docs.zkoss.org/small-talk/2026/12/01/new_features_of_zk_11_0_0_beta.html). Already filed and therefore not repeated here: #81 (Layout Preview applies `zk.xml` theme), #89 (Marble utility classes in `sclass`/`class`), #92 (bundled `zul.xsd`/`zk.xsd` for ZK 11), #93 (renamed CSS variables), #94 (`stubonlyDescendants`), #95 (`ctrlKeys`).
+Collected on 2026-12-04 from [New Features of ZK 11.0.0 Beta](https://docs.zkoss.org/small-talk/2026/12/01/new_features_of_zk_11_0_0_beta.html). Already filed and therefore not repeated here: #81 (Layout Preview applies `zk.xml` theme), #89 (Marble utility classes in `sclass`/`class`), #92 (bundled `zul.xsd`/`zk.xsd` for ZK 11), #93 (renamed CSS variables), #94 (`stubonlyDescendants`), #95 (`ctrlKeys`), #96 (schema from the project's ZK jar).
 
 *   **`--zk-*` CSS variable completion:**
     *   Complete Marble's component-level variables in the ZUL `style` attribute (`style="--zk-...: ..."`) and in `var(--zk-...)` inside `.css` files. Complements #89, which covers class names only.
@@ -73,7 +73,7 @@ Collected on 2026-12-04 from [New Features of ZK 11.0.0 Beta](https://docs.zkoss
     *   ZK 11 lets `<label-location>` in `zk.xml` use the `~./` prefix for label bundles under `/web` in a JAR. Ctrl+Click on `~./...` (in `zk.xml`, and in ZUL `src` attributes) should open the file under `src/main/resources/web/...`.
 *   **CSP nonce hint:**
     *   In strict-dynamic mode the generated `script-src` drops `unsafe-inline`, so an inline `<script>` needs `nonce="${cspNonce}"`. When the module's `zk.xml` enables `csp-strict-dynamic-enabled`, warn on a ZUL `<script>` without a nonce and offer a quick fix that adds it.
-*   **Version- and edition-aware schema:**
-    *   The plugin uses one `zul.xsd` for every project, so a ZK 10 project is offered `codeeditor`, and a CE project is offered EE-only `daterangebox` or Responsive Grid attributes. Warn when a component is not available for the module's ZK version or edition (see also section 2, "Real-time Component Validation"). Larger design effort.
+*   **Edition-aware schema:**
+    *   Version awareness is filed as #96 (load `zul.xsd`/`zk.xsd` from the project's own `zul` jar). That jar's schema still includes EE components such as `daterangebox` and `searchbox`, so a CE project is still offered them. Warn when a component is not available for the module's edition (see also section 2, "Real-time Component Validation").
 
 Reviewed and judged to add little IDE value beyond the schema: SBOM, WCAG 2.2 / za11y, Responsive Grid/Listbox behaviour, Carousel/Avatar details, Chosenbox contains-filtering.
