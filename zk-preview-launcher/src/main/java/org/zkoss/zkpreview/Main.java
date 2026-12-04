@@ -15,7 +15,7 @@ import java.util.concurrent.CountDownLatch;
 
 /**
  * CLI: {@code java -jar zk-preview-launcher.jar --classpath <os-separated ZK jars>
- * (or {@code --classpath-file <file, one entry per line>}) --webapp <docroot dir> --port <port> [--isolation on|off] [--controller-timeout <seconds>]}
+ * (or {@code --classpath-file <file, one entry per line>}) --webapp <docroot dir> --port <port> [--isolation on|off] [--controller-timeout <seconds>] [--parent-pid <pid>]}
  * (port 0 = ephemeral). Prints the actual bound port to stdout as {@code PREVIEW_PORT=<n>}
  * (machine-parsable) then blocks until the process is killed.
  *
@@ -52,6 +52,11 @@ public final class Main {
             server.stop();
             shutdown.countDown();
         }));
+        String parentPid = opts.get("parent-pid");
+        if (parentPid != null) {
+            // System.exit runs the shutdown hook above, which stops the server.
+            ParentProcessWatch.onExit(Long.parseLong(parentPid), () -> System.exit(0));
+        }
         shutdown.await();
     }
 
@@ -173,7 +178,7 @@ public final class Main {
         if (v == null) {
             throw new IllegalArgumentException("Missing required --" + key
                     + " argument. Usage: (--classpath <cp> | --classpath-file <file>) --webapp <dir> --port <n>"
-                    + " [--isolation on|off] [--controller-timeout <seconds>]");
+                    + " [--isolation on|off] [--controller-timeout <seconds>] [--parent-pid <pid>]");
         }
         return v;
     }
