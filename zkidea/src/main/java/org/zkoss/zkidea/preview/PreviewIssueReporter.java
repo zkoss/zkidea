@@ -163,7 +163,16 @@ final class PreviewIssueReporter {
      */
     static void report(String title, String context, String zulSource, String environment) {
         String env = (environment == null || environment.isBlank()) ? environment() : environment;
-        BrowserUtil.browse(issueUrl(title, body(context, env, zulSource)));
+        String body = redactHome(body(context, env, zulSource), System.getProperty("user.home"));
+        BrowserUtil.browse(issueUrl(title, body));
+    }
+
+    /**
+     * Pure: {@code body} with the user's home directory written as {@code ~}. Paths in a report (the
+     * helper JVM, an exception message) would otherwise publish the user's account name.
+     */
+    static String redactHome(String body, String home) {
+        return (home == null || home.isBlank()) ? body : body.replace(home, "~");
     }
 
     /**

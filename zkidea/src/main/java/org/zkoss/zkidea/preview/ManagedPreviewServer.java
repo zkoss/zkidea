@@ -33,6 +33,8 @@ final class ManagedPreviewServer {
     private final KillableProcessHandler handler;
     private final CompletableFuture<Integer> portFuture = new CompletableFuture<>();
     private final StringBuilder stderrTail = new StringBuilder();
+    /** How this server's process was launched, for a failure report; empty when not yet known. */
+    private volatile String launchFacts = "";
 
     ManagedPreviewServer(GeneralCommandLine commandLine) throws ExecutionException {
         this.handler = new KillableProcessHandler(commandLine) {
@@ -84,6 +86,14 @@ final class ManagedPreviewServer {
         if (handler != null) {
             handler.startNotify();
         }
+    }
+
+    void recordLaunchFacts(String facts) {
+        this.launchFacts = facts;
+    }
+
+    String launchFacts() {
+        return launchFacts;
     }
 
     CompletableFuture<Integer> portFuture() {
