@@ -106,6 +106,7 @@ class ZulPreviewLauncherSeamTest {
                         + "must be included -- this is exactly what D1 got wrong");
 
         Path classpathFile = ZulPreviewServerService.writeClasspathFile(launcherClasspath);
+        classpathFile.toFile().deleteOnExit();
 
         Path webapp = RepoRoot.resolve("manual-test/src/main/webapp").toPath();
 
