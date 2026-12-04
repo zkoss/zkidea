@@ -79,6 +79,14 @@
     ]]></description>
 
      <change-notes><![CDATA[
+      <p>1.0.8</p>
+      <ul>
+          <li>[bug] <a href="https://github.com/zkoss/zkidea/issues/79">#79 ZUL schema: ZK shorthand namespaces (native, client, client/attribute, xhtml) reported as "URI is not registered"</a> — <code>xmlns:n="native"</code>, <code>xmlns:w="client"</code>, <code>xmlns:ca="client/attribute"</code>, <code>xmlns:h="xhtml"</code>, and the full URLs of the first three, are no longer flagged. They have no schema to register, so the editor now ignores them instead of reporting an error.</li>
+          <li>[bug] <a href="https://github.com/zkoss/zkidea/issues/75">#75 Layout Preview: Cannot display preview</a> — on Windows, a project with a long classpath made the render process fail to start ("CreateProcess error=206", the command line was too long). The classpath is now handed to the render process in a file instead of on the command line.</li>
+          <li>[bug] <a href="https://github.com/zkoss/zkidea/issues/82">#82 Layout Preview: helper JVM keeps running after the IDE is force-stopped</a> — the render process now watches the IDE that started it and exits when the IDE is gone, including after a crash or a forced stop, so no orphaned Java processes are left behind.</li>
+          <li>[bug] <a href="https://github.com/zkoss/zkidea/issues/73">#73 Layout Preview: the render process started although no preview pane was ever opened</a> — opening a <code>.zul</code> file in the text editor no longer starts the render process; it starts the first time the preview pane is actually shown.</li>
+          <li>[bug] <a href="https://github.com/zkoss/zkidea/issues/1">#1 MVVM annotation completion should check the tag's namespace</a> — <code>@init</code>, <code>@load</code>, <code>@bind</code> and the other MVVM annotations are no longer suggested in attributes of non-ZUL namespaces such as <code>native</code> or <code>client</code>, where ZK does not evaluate them.</li>
+      </ul>
       <p>1.0.3</p>
       <ul>
           <li>[bug] <a href="https://github.com/zkoss/zkidea/issues/70">#70 Layout Preview: images, stylesheets and scripts from your own webapp folder never load</a> — the preview now serves regular files out of your <code>src/main/webapp</code>. Before this, a page with <code>&lt;image src="/img/logo.png"/&gt;</code> previewed as an empty box even though the file was right there, and a page's own CSS and JavaScript silently never applied, so the pane showed half-styled output with nothing to indicate why. Serving is confined to the webapp folder: <code>WEB-INF</code>, <code>META-INF</code>, dot-files and any path escaping the folder are refused, directories are never listed, and assets are never cached so an edit shows up on the next save.</li>
