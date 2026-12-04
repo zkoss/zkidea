@@ -105,13 +105,16 @@ class ZulPreviewLauncherSeamTest {
                 "slf4j-api (a non-ZK-prefixed transitive dependency ZK's WebManager requires at bootstrap) "
                         + "must be included -- this is exactly what D1 got wrong");
 
-        String classpathArg = launcherClasspath.stream().map(File::getAbsolutePath)
-                .reduce((a, b) -> a + File.pathSeparator + b).orElse("");
+        Path classpathFile = ZulPreviewServerService.writeClasspathFile(launcherClasspath);
+        classpathFile.toFile().deleteOnExit();
 
         Path webapp = RepoRoot.resolve("manual-test/src/main/webapp").toPath();
 
-        ProcessBuilder pb = new ProcessBuilder(javaExecutable(), "-jar", launcherJar.getAbsolutePath(),
-                "--classpath", classpathArg, "--webapp", webapp.toString(), "--port", "0");
+        // The production command builder, so the real launcher proves the --classpath-file handoff (#75).
+        List<String> command = new ArrayList<>(List.of(javaExecutable()));
+        command.addAll(ZulPreviewServerService.launcherParameters(
+                launcherJar.toPath(), classpathFile, webapp, List.of()));
+        ProcessBuilder pb = new ProcessBuilder(command);
         pb.redirectErrorStream(true);
         serverProcess = pb.start();
 

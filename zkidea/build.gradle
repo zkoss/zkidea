@@ -48,6 +48,11 @@ runPluginVerifier {
 java.sourceCompatibility = JavaVersion.VERSION_17
 java.targetCompatibility = JavaVersion.VERSION_17
 
+// Sources contain non-ASCII text; without this, javac on Windows reads them as windows-1252.
+tasks.withType(JavaCompile).configureEach {
+    options.encoding = 'UTF-8'
+}
+
 // Stamp the build version into a resource PreviewIssueReporter can read. Asking the platform for
 // our own plugin descriptor (PluginManagerCore.getPlugin) is an internal API the Marketplace
 // rejects, and the version is a build-time constant anyway.
