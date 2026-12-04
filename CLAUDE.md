@@ -93,7 +93,9 @@ Tests use JUnit 5 with Mockito for mocking. The test structure mirrors the main 
 
 Before working on any feature, bug fix, or investigation, **always read [feature_overview.md](doc/feature_overview.md) and [data_binding_navigation_completion.md](doc/data_binding_navigation_completion.md) first**. They map every feature to its implementation classes and explain how each subsystem works. This is essential context for understanding the codebase.
 
-Also read [tasks/lessons.md](tasks/lessons.md) before changing or verifying preview, launcher or test-fixture code. It records mistakes already made in this repo and the rule each one taught (e.g. a green headless suite does not prove the IDE integration works).
+Also read [doc/lessons.md](doc/lessons.md) before changing or verifying preview, launcher or test-fixture code. It records mistakes already made in this repo and the rule each one taught (e.g. a green headless suite does not prove the IDE integration works). Record new lessons there too.
+
+`tasks/` holds local working notes only (plans, checklists, screenshots) and is git-ignored; put anything a teammate needs to read under `doc/`.
 
 ## Development Notes
 
@@ -102,3 +104,6 @@ Also read [tasks/lessons.md](tasks/lessons.md) before changing or verifying prev
 - MVVM annotations are a key differentiator from standard XML editing
 - Maven archetype support enables quick ZK project creation
 - Plugin supports news notifications fetched from ZK website
+## 工作守則
+
+- Non-feature changes (docs, `.gitignore`, build housekeeping, notes) may be committed directly to `master`. Features and bug fixes go through a branch and a pull request.
