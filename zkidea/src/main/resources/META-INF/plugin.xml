@@ -86,6 +86,7 @@
           <li>[bug] <a href="https://github.com/zkoss/zkidea/issues/82">#82 Layout Preview: helper JVM keeps running after the IDE is force-stopped</a> — the render process now watches the IDE that started it and exits when the IDE is gone, including after a crash or a forced stop, so no orphaned Java processes are left behind.</li>
           <li>[bug] <a href="https://github.com/zkoss/zkidea/issues/73">#73 Layout Preview: the render process started although no preview pane was ever opened</a> — opening a <code>.zul</code> file in the text editor no longer starts the render process; it starts the first time the preview pane is actually shown.</li>
           <li>[bug] <a href="https://github.com/zkoss/zkidea/issues/1">#1 MVVM annotation completion should check the tag's namespace</a> — <code>@init</code>, <code>@load</code>, <code>@bind</code> and the other MVVM annotations are no longer suggested in attributes of non-ZUL namespaces such as <code>native</code> or <code>client</code>, where ZK does not evaluate them.</li>
+          <li>[improvement] Layout Preview: when the render process cannot start, the error and its "Report on GitHub" issue now show the whole cause chain (not only the innermost message), which Java started the render process, and how long its command line was. Your home directory appears as <code>~</code> in the report. Issue #75 was first misread as a <code>.zul</code> file name problem because only "The filename or extension is too long" reached the report.</li>
       </ul>
       <p>1.0.3</p>
       <ul>
