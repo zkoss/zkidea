@@ -52,8 +52,8 @@ jobs:
           path: zkidea/build/reports/tests/test
 
   # Windows-only behaviour the ubuntu job cannot see: Windows rejects a process command line
-  # over 32767 characters ("CreateProcess error=206", issue #75). Runs only the tests that
-  # start a real process, not the whole suite.
+  # over 32767 characters ("CreateProcess error=206", issue #75), and Chromium draws classic
+  # scrollbars that follow dark mode (issue #74). Runs only those tests, not the whole suites.
   windows-process-start:
     runs-on: windows-latest
     steps:
@@ -66,14 +66,18 @@ jobs:
 
       - uses: gradle/actions/setup-gradle@v4
 
-      - name: Run process-start tests
-        run: ./gradlew --no-daemon :zkidea:test --tests org.zkoss.zkidea.preview.LauncherProcessStartTest
+      - name: Run Windows-specific tests
+        run: >-
+          ./gradlew --no-daemon
+          :zkidea:test --tests org.zkoss.zkidea.preview.LauncherProcessStartTest
+          :zk-preview-launcher:test --tests org.zkoss.zkpreview.CanvasScrollbarColorTest
 
       - name: Summarize test counts
         if: always()
         shell: bash
         run: |
-          cat zkidea/build/test-results/test/*.xml | grep -o '<testsuite [^>]*>' \
+          cat zkidea/build/test-results/test/*.xml zk-preview-launcher/build/test-results/test/*.xml \
+            | grep -o '<testsuite [^>]*>' \
             | sed -E 's/.*tests="([0-9]+)" skipped="([0-9]+)" failures="([0-9]+)" errors="([0-9]+)".*/\1 \2 \3 \4/' \
             | awk '{t+=$1; s+=$2; f+=$3; e+=$4} END {print "tests=" t " skipped=" s " failures=" f " errors=" e; if (s > 0 || t == 0) exit 1}'
 
@@ -82,4 +86,6 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: windows-test-report
-          path: zkidea/build/reports/tests/test
+          path: |
+            zkidea/build/reports/tests/test
+            zk-preview-launcher/build/reports/tests/test
