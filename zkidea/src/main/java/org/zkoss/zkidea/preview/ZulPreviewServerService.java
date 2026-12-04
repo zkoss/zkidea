@@ -192,7 +192,9 @@ public final class ZulPreviewServerService implements Disposable {
         List<String> parameters = new ArrayList<>(List.of("-jar", launcherJar.toString(),
                 "--classpath-file", classpathFile.toString(),
                 "--webapp", docroot.toString(),
-                "--port", "0"));
+                "--port", "0",
+                // lets the helper JVM exit when the IDE is stopped without closing the project
+                "--parent-pid", Long.toString(ProcessHandle.current().pid())));
         parameters.addAll(reportArguments);
         return parameters;
     }
