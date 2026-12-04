@@ -15,6 +15,11 @@ version '1.0.3'
 java.sourceCompatibility = JavaVersion.VERSION_17
 java.targetCompatibility = JavaVersion.VERSION_17
 
+// Sources contain non-ASCII text; without this, javac on Windows reads them as windows-1252.
+tasks.withType(JavaCompile).configureEach {
+    options.encoding = 'UTF-8'
+}
+
 repositories {
     mavenCentral()
     // Only used to resolve the fixed, old ZK version the isolation-hook classes are
