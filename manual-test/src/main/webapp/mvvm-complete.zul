@@ -1,0 +1,6 @@
+<zk>
+    <window viewModel="@id('vm') @init('x.VM')">
+        <label value=""/>
+        <n:div xmlns:n="native" title=""/>
+    </window>
+</zk>
