@@ -107,4 +107,4 @@ Also read [doc/lessons.md](doc/lessons.md) before changing or verifying preview,
 ## 工作守則
 
 - Non-feature changes (docs, `.gitignore`, build housekeeping, notes) may be committed directly to `master`. Features and bug fixes go through a branch and a pull request.
-- Write every document meant for a person to read (issue and Jira drafts, reports, plans) inside the working directory: `doc/` for anything shared, `tasks/` for local-only notes. Never leave such a document only in the session scratchpad.
+- Write every document meant for a person to read (issue and Jira drafts, reports, plans) inside the working directory: `doc/` for anything shared, `tasks/` for local-only notes. Never leave such a document only in the session scratchpad. Why: the scratchpad is outside the repo and gets cleared, so the user cannot find or keep what was written there.
