@@ -135,10 +135,14 @@ public final class ZulPreviewServerService implements Disposable {
             default:
                 break;
         }
-        String key = target.docroot + "#" + target.classpathSignature;
+        String key = serverKey(target.docroot, target.classpathSignature);
         ManagedPreviewServer server = serversByKey.compute(key, (k, existing) ->
                 (existing != null && existing.isAlive()) ? existing : startServer(target));
         deliver(server, target.requestPath, environment, onReady);
+    }
+
+    static String serverKey(Path docroot, String classpathSignature) {
+        return docroot + "#" + classpathSignature;
     }
 
     private void deliverResult(PreviewResult result, Consumer<PreviewResult> onReady) {

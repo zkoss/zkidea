@@ -11,6 +11,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.Optional;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ThreadFactory;
@@ -476,6 +477,10 @@ public final class PreviewHttpServer {
         }
         int at = m.end();
         return html.substring(0, at) + "<style>html{background:#fff}</style>" + html.substring(at);
+    }
+
+    static String withConfigNotice(String html, Optional<String> warning) {
+        return html;
     }
 
     /**

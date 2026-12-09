@@ -1,0 +1,386 @@
+package org.zkoss.zkpreview;
+
+import org.junit.jupiter.api.Assumptions;
+import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.MethodSource;
+import org.zkoss.zkpreview.testutil.Variants;
+import org.zkoss.zkpreview.testutil.ZkClasspathResolver;
+
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.attribute.FileTime;
+import java.time.Duration;
+import java.util.List;
+import java.util.stream.Stream;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+/**
+ * #81: the preview applies the rendering-relevant part of the project's own
+ * {@code <docroot>/WEB-INF/zk.xml} and nothing else. Every docroot here is a fresh temp directory
+ * with a real {@code WEB-INF/zk.xml}, read through the production path (the mock servlet context),
+ * never through a system property or a classpath {@code metainfo/zk/zk.xml}.
+ *
+ * <p>Each isolation test also puts an allowed, measured marker ({@code <embed>}) in the same file, so
+ * it proves the file was read; a project file the launcher ignored entirely would pass the
+ * isolation half trivially.
+ */
+class ProjectZkXmlTest {
+
+    private static final List<String> CANARY_PREFIX = List.of("org.zkoss.zkpreview.testcanary.");
+
+    /** Same page as {@code fixtures/viewmodel-bind.zul}: with the hooks lost, ZK would load the VM. */
+    private static final String VIEWMODEL_PAGE = "<zk>\n"
+            + "    <window viewModel=\"@id('vm') @init('org.zkoss.zkpreview.testcanary.CanaryViewModel')\">\n"
+            + "        <label value=\"@load(vm.greeting)\"/>\n"
+            + "    </window>\n"
+            + "</zk>\n";
+
+    /** Rendered by {@code PlaceholderInjector}; absent if the bundled listener was lost. */
+    private static final String PLACEHOLDER = "vm.greeting";
+
+    private static final String NOTICE_ID = "zkpreviewConfigWarning";
+
+    static Stream<Variants.Named> variants() {
+        return Variants.both();
+    }
+
+    // ---- T1 / T2: the planned settings reach the page -----------------------------------------
+
+    @ParameterizedTest(name = "T1 theme-uri links the project stylesheet, which is served [{0}]")
+    @MethodSource("variants")
+    void themeUriLinksTheProjectStylesheet(Variants.Named variant, @TempDir Path docroot) throws Exception {
+        ZkClasspathResolver.Resolution res = resolve(variant);
+        writeZkXml(docroot, "<zk><desktop-config><theme-uri>/css/custom.css</theme-uri></desktop-config></zk>");
+        write(docroot.resolve("css/custom.css"), ".THEMEURIMARKER{color:red}");
+        write(docroot.resolve("page.zul"), "<zk><button label=\"Hi\"/></zk>");
+
+        try (Served served = Served.start(res, docroot)) {
+            HttpResponse<String> page = served.get("/page.zul");
+            assertEquals(200, page.statusCode(), page::body);
+            assertTrue(page.body().contains("href=\"/css/custom.css\""),
+                    () -> "the theme-uri stylesheet must be linked: " + page.body());
+
+            HttpResponse<String> css = served.get("/css/custom.css");
+            assertEquals(200, css.statusCode());
+            assertTrue(css.body().contains("THEMEURIMARKER"), css::body);
+        }
+    }
+
+    @ParameterizedTest(name = "T2 embed content lands in the page head [{0}]")
+    @MethodSource("variants")
+    void embedContentLandsInThePage(Variants.Named variant, @TempDir Path docroot) throws Exception {
+        ZkClasspathResolver.Resolution res = resolve(variant);
+        writeZkXml(docroot, "<zk>" + embed("<style>.EMBEDSTYLEMARK{color:red}</style>"
+                + "<script>var EMBEDSCRIPTMARK=1;</script>") + "</zk>");
+        write(docroot.resolve("page.zul"), "<zk><button label=\"Hi\"/></zk>");
+
+        String html = renderOk(res, docroot, "/page.zul", null);
+
+        assertTrue(html.contains("EMBEDSTYLEMARK"), html);
+        assertTrue(html.contains("EMBEDSCRIPTMARK"), html);
+    }
+
+    // ---- T4 / T5 / T9: isolation survives whatever the project declares ------------------------
+
+    @ParameterizedTest(name = "T4 project system-config and listener cannot replace the hooks [{0}]")
+    @MethodSource("variants")
+    void projectHooksCannotReplaceTheIsolationHooks(Variants.Named variant, @TempDir Path docroot) throws Exception {
+        ZkClasspathResolver.Resolution res = resolve(variant);
+        writeZkXml(docroot, "<zk>"
+                + "<system-config>"
+                + "<ui-factory-class>org.zkoss.zkpreview.testcanary.ProjectUiFactory</ui-factory-class>"
+                + "<disable-event-thread>false</disable-event-thread>"
+                + "</system-config>"
+                + "<listener><listener-class>org.zkoss.zkpreview.testcanary.ProjectListener</listener-class></listener>"
+                + embed("<script>var ISOLATIONREADMARK=1;</script>")
+                + "</zk>");
+        write(docroot.resolve("page.zul"), VIEWMODEL_PAGE);
+        ForbiddenLoadTracker tracker = new ForbiddenLoadTracker(CANARY_PREFIX);
+
+        String html = renderOk(res, docroot, "/page.zul", tracker);
+
+        assertTrue(html.contains("ISOLATIONREADMARK"), () -> "the project zk.xml was not read: " + html);
+        assertTrue(html.contains(PLACEHOLDER), () -> "the bundled PlaceholderInjector must still run: " + html);
+        assertTrue(tracker.getAttempts().isEmpty(),
+                "no project class may be loaded, but these were: " + tracker.getAttempts());
+    }
+
+    @ParameterizedTest(name = "T5 an unparseable zk.xml keeps isolation and shows a warning [{0}]")
+    @MethodSource("variants")
+    void unparseableZkXmlKeepsIsolationAndWarns(Variants.Named variant, @TempDir Path docroot) throws Exception {
+        ZkClasspathResolver.Resolution res = resolve(variant);
+        writeZkXml(docroot, "<zk>"
+                + "<listener><listener-class>org.zkoss.zkpreview.testcanary.ProjectListener</listener-class></listener>"
+                + "<desktop-config><theme-uri>/css/custom.css</theme-uri>"
+                + "</zk>");
+        write(docroot.resolve("page.zul"), VIEWMODEL_PAGE);
+        ForbiddenLoadTracker tracker = new ForbiddenLoadTracker(CANARY_PREFIX);
+
+        try (Served served = Served.start(res, docroot, tracker)) {
+            assertTrue(served.engine.configWarning().isPresent(), "a broken zk.xml must produce a warning");
+            HttpResponse<String> page = served.get("/page.zul");
+            assertEquals(200, page.statusCode(), page::body);
+            assertTrue(page.body().contains(NOTICE_ID), () -> "the served page must show the notice: " + page.body());
+            assertTrue(page.body().contains(PLACEHOLDER), page::body);
+        }
+        assertTrue(tracker.getAttempts().isEmpty(), "no project class may be loaded: " + tracker.getAttempts());
+    }
+
+    @ParameterizedTest(name = "T5b settings ZK would reject are dropped, isolation stays on [{0}]")
+    @MethodSource("variants")
+    void settingsZkWouldRejectCannotSwitchIsolationOff(Variants.Named variant, @TempDir Path docroot)
+            throws Exception {
+        ZkClasspathResolver.Resolution res = resolve(variant);
+        writeZkXml(docroot, "<zk>"
+                + embed("<script>var SHAPEREADMARK=1;</script>")
+                + "<library-property><name>org.zkoss.theme.preferred</name></library-property>"
+                + "<device-config><embed>no device type</embed></device-config>"
+                + "<client-config><data-handler><script>var x;</script></data-handler></client-config>"
+                + "</zk>");
+        write(docroot.resolve("page.zul"), VIEWMODEL_PAGE);
+        ForbiddenLoadTracker tracker = new ForbiddenLoadTracker(CANARY_PREFIX);
+
+        try (RenderEngine engine = RenderEngineFactory.create(res.jars, docroot, tracker)) {
+            RenderResult r = engine.renderZul("/page.zul");
+            assertTrue(r.isSuccess(), () -> describe(r));
+            assertTrue(r.getHtml().contains("SHAPEREADMARK"), () -> "the project zk.xml was not read: " + r.getHtml());
+            assertTrue(r.getHtml().contains(PLACEHOLDER), r::getHtml);
+            assertTrue(engine.configWarning().isPresent(), "the dropped settings must be reported");
+        }
+        assertTrue(tracker.getAttempts().isEmpty(),
+                "isolation was switched off; project classes were loaded: " + tracker.getAttempts());
+    }
+
+    @ParameterizedTest(name = "T9 a class-naming library property is not applied [{0}]")
+    @MethodSource("variants")
+    void classNamingLibraryPropertyIsNotApplied(Variants.Named variant, @TempDir Path docroot) throws Exception {
+        ZkClasspathResolver.Resolution res = resolve(variant);
+        writeZkXml(docroot, "<zk>"
+                + "<library-property><name>org.zkoss.ui.script.ScriptErrorListener.class</name>"
+                + "<value>org.zkoss.zkpreview.testcanary.ProjectScriptErrorListener</value></library-property>"
+                + embed("<script>var CLASSKEYREADMARK=1;</script>")
+                + "</zk>");
+        write(docroot.resolve("page.zul"), "<zk><button label=\"Hi\"/></zk>");
+        ForbiddenLoadTracker tracker = new ForbiddenLoadTracker(CANARY_PREFIX);
+
+        String html = renderOk(res, docroot, "/page.zul", tracker);
+
+        assertTrue(html.contains("CLASSKEYREADMARK"), () -> "the project zk.xml was not read: " + html);
+        assertTrue(tracker.getAttempts().isEmpty(),
+                "the ScriptErrorListener class must not be loaded: " + tracker.getAttempts());
+    }
+
+    // ---- T6: no project file -------------------------------------------------------------------
+
+    @ParameterizedTest(name = "T6 without a zk.xml the page renders as before, with no notice [{0}]")
+    @MethodSource("variants")
+    void withoutZkXmlNothingChanges(Variants.Named variant, @TempDir Path docroot) throws Exception {
+        ZkClasspathResolver.Resolution res = resolve(variant);
+        write(docroot.resolve("page.zul"), VIEWMODEL_PAGE);
+        ForbiddenLoadTracker tracker = new ForbiddenLoadTracker(CANARY_PREFIX);
+
+        try (Served served = Served.start(res, docroot, tracker)) {
+            assertTrue(served.engine.configWarning().isEmpty(), () -> "" + served.engine.configWarning());
+            HttpResponse<String> page = served.get("/page.zul");
+            assertEquals(200, page.statusCode(), page::body);
+            assertTrue(page.body().contains(PLACEHOLDER), page::body);
+            assertFalse(page.body().contains(NOTICE_ID), page::body);
+        }
+        assertTrue(tracker.getAttempts().isEmpty(), "" + tracker.getAttempts());
+    }
+
+    // ---- T7: the launcher keeps owning freshness -----------------------------------------------
+
+    @ParameterizedTest(name = "T7 a project checkPeriod cannot make the preview serve a stale edit [{0}]")
+    @MethodSource("variants")
+    void projectCheckPeriodCannotMakeEditsStale(Variants.Named variant, @TempDir Path docroot) throws Exception {
+        ZkClasspathResolver.Resolution res = resolve(variant);
+        writeZkXml(docroot, "<zk>"
+                + "<library-property><name>org.zkoss.util.resource.checkPeriod</name><value>60</value>"
+                + "</library-property>"
+                + "<desktop-config><file-check-period>60</file-check-period></desktop-config>"
+                + embed("<script>var FRESHREADMARK=1;</script>")
+                + "</zk>");
+        Path zul = docroot.resolve("page.zul");
+        long baseMtime = System.currentTimeMillis() - 60_000;
+
+        try (Served served = Served.start(res, docroot)) {
+            writeWithMtime(zul, "<zk><button/></zk>", baseMtime);
+            HttpResponse<String> first = served.get("/page.zul");
+            assertEquals(200, first.statusCode(), first::body);
+            assertTrue(first.body().contains("FRESHREADMARK"), () -> "the project zk.xml was not read: " + first.body());
+            long renderedAt = System.currentTimeMillis();
+
+            writeWithMtime(zul, "<zk><button/>abc</zk>", baseMtime + 2_000);
+            long gap = System.currentTimeMillis() - renderedAt;
+            HttpResponse<String> edited = served.get("/page.zul");
+            Assumptions.assumeTrue(gap < 5_000, "inconclusive: the edit landed " + gap + "ms later");
+            assertTrue(edited.body().contains("abc"),
+                    () -> "the edit was served stale, so the project's checkPeriod got through: " + edited.body());
+        }
+    }
+
+    // ---- T10: one rendering check per allowed category -----------------------------------------
+
+    /**
+     * Each marker was measured with and without its setting on both variants before it was chosen
+     * (lessons #17); the control render without a zk.xml re-checks that here, so a marker the setting
+     * does not produce fails the test instead of passing it.
+     */
+    static Stream<Object[]> categoryCases() {
+        List<Object[]> cases = List.of(
+                new Object[]{"mold", library("org.zkoss.zul.Groupbox.mold", "3d"),
+                        "<zk><groupbox><caption label=\"G\"/></groupbox></zk>", ",'3d']", true},
+                new Object[]{"css.flex", library("org.zkoss.zul.css.flex", "false"),
+                        // Not inside an hbox: an EE hbox renders cssflex:false on its own.
+                        "<zk><div hflex=\"1\">A</div></zk>", "cssflex:false", true},
+                new Object[]{"autohidePaging", library("org.zkoss.zul.grid.autohidePaging", "false"),
+                        "<zk><grid mold=\"paging\" pageSize=\"10\"><rows><row>a</row><row>b</row></rows></grid></zk>",
+                        "autohide:true", false},
+                new Object[]{"label-location",
+                        "<system-config><label-location>/WEB-INF/probe-labels.properties</label-location></system-config>",
+                        "<zk><label value=\"${labels.probegreeting}\"/></zk>", "value:'LABELLOCATIONMARK'", true},
+                new Object[]{"label.web.location",
+                        library("org.zkoss.util.label.web.location", "/WEB-INF/probe-labels.properties"),
+                        "<zk><label value=\"${labels.probegreeting}\"/></zk>", "value:'LABELLOCATIONMARK'", true},
+                new Object[]{"disable-theme-uri",
+                        "<desktop-config><disable-theme-uri>~./zul/css/zk.wcs</disable-theme-uri></desktop-config>",
+                        "<zk><button label=\"Hi\"/></zk>", "zul/css/zk.wcs\"", false},
+                new Object[]{"data-handler",
+                        "<client-config><data-handler><name>probe</name>"
+                                + "<script>var DATAHANDLERMARK = 1;</script></data-handler></client-config>",
+                        "<zk><button label=\"Hi\"/></zk>", "DATAHANDLERMARK", true});
+        return Variants.both().flatMap(v -> cases.stream()
+                .map(c -> new Object[]{v, c[0], c[1], c[2], c[3], c[4]}));
+    }
+
+    @ParameterizedTest(name = "T10 {1} [{0}]")
+    @MethodSource("categoryCases")
+    void allowedCategoryChangesTheRenderedPage(Variants.Named variant, String category, String setting, String page,
+            String marker, boolean markerAppears, @TempDir Path temp) throws Exception {
+        ZkClasspathResolver.Resolution res = resolve(variant);
+        Path withSetting = labelledDocroot(temp.resolve("with"), page);
+        Path control = labelledDocroot(temp.resolve("control"), page);
+        writeZkXml(withSetting, "<zk>" + setting + "</zk>");
+
+        String html = renderOk(res, withSetting, "/page.zul", null);
+        String controlHtml = renderOk(res, control, "/page.zul", null);
+
+        assertEquals(!markerAppears, controlHtml.contains(marker),
+                () -> "the marker must depend on the setting; control render: " + controlHtml);
+        assertEquals(markerAppears, html.contains(marker),
+                () -> category + " was not applied: " + html);
+    }
+
+    @ParameterizedTest(name = "T10 a label-location outside the docroot is not read [{0}]")
+    @MethodSource("variants")
+    void labelLocationOutsideTheDocrootIsNotRead(Variants.Named variant, @TempDir Path temp) throws Exception {
+        ZkClasspathResolver.Resolution res = resolve(variant);
+        Path outside = temp.resolve("outside.properties");
+        write(outside, "probegreeting=OUTSIDELABELMARK\n");
+        Path docroot = temp.resolve("docroot");
+        writeZkXml(docroot, "<zk><system-config><label-location>" + outside.toUri()
+                + "</label-location></system-config>"
+                + embed("<script>var OUTSIDEREADMARK=1;</script>") + "</zk>");
+        write(docroot.resolve("page.zul"), "<zk><label value=\"${labels.probegreeting}\"/></zk>");
+
+        String html = renderOk(res, docroot, "/page.zul", null);
+
+        assertTrue(html.contains("OUTSIDEREADMARK"), () -> "the project zk.xml was not read: " + html);
+        assertFalse(html.contains("OUTSIDELABELMARK"), html);
+    }
+
+    // ---- helpers -------------------------------------------------------------------------------
+
+    private static ZkClasspathResolver.Resolution resolve(Variants.Named variant) {
+        ZkClasspathResolver.Resolution res = variant.resolve();
+        Assumptions.assumeTrue(res.jars != null, "skip: " + res.skipReason);
+        return res;
+    }
+
+    private static String renderOk(ZkClasspathResolver.Resolution res, Path docroot, String zul,
+            ForbiddenLoadTracker tracker) throws Exception {
+        try (RenderEngine engine = RenderEngineFactory.create(res.jars, docroot, tracker)) {
+            RenderResult r = engine.renderZul(zul);
+            assertTrue(r.isSuccess(), () -> describe(r));
+            return r.getHtml();
+        }
+    }
+
+    private static String describe(RenderResult r) {
+        return r.isSuccess() ? "success" : "expected SUCCESS, got: " + r.getError().getMessage();
+    }
+
+    private static Path labelledDocroot(Path docroot, String page) throws Exception {
+        write(docroot.resolve("page.zul"), page);
+        write(docroot.resolve("WEB-INF/probe-labels.properties"), "probegreeting=LABELLOCATIONMARK\n");
+        return docroot;
+    }
+
+    private static String library(String name, String value) {
+        return "<library-property><name>" + name + "</name><value>" + value + "</value></library-property>";
+    }
+
+    private static String embed(String content) {
+        return "<device-config><device-type>ajax</device-type><embed><![CDATA[" + content + "]]></embed>"
+                + "</device-config>";
+    }
+
+    private static void writeZkXml(Path docroot, String content) throws Exception {
+        write(docroot.resolve("WEB-INF/zk.xml"), content);
+    }
+
+    private static void write(Path file, String content) throws Exception {
+        Files.createDirectories(file.getParent());
+        Files.writeString(file, content, StandardCharsets.UTF_8);
+    }
+
+    private static void writeWithMtime(Path file, String content, long mtimeMillis) throws Exception {
+        write(file, content);
+        Files.setLastModifiedTime(file, FileTime.fromMillis(mtimeMillis));
+    }
+
+    /** An engine behind a real {@link PreviewHttpServer}, docroot route included. */
+    private static final class Served implements AutoCloseable {
+        final RenderEngine engine;
+        final PreviewHttpServer server;
+
+        private Served(RenderEngine engine, PreviewHttpServer server) {
+            this.engine = engine;
+            this.server = server;
+        }
+
+        static Served start(ZkClasspathResolver.Resolution res, Path docroot) throws Exception {
+            return start(res, docroot, null);
+        }
+
+        static Served start(ZkClasspathResolver.Resolution res, Path docroot, ForbiddenLoadTracker tracker)
+                throws Exception {
+            RenderEngine engine = RenderEngineFactory.create(res.jars, docroot, tracker);
+            PreviewHttpServer server = new PreviewHttpServer(engine, 0, null, docroot);
+            server.start();
+            return new Served(engine, server);
+        }
+
+        HttpResponse<String> get(String path) throws Exception {
+            HttpClient client = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(10)).build();
+            return client.send(HttpRequest.newBuilder()
+                            .uri(URI.create("http://127.0.0.1:" + server.getPort() + path))
+                            .timeout(Duration.ofSeconds(60)).GET().build(),
+                    HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+        }
+
+        @Override
+        public void close() throws Exception {
+            server.stop();
+            engine.close();
+        }
+    }
+}

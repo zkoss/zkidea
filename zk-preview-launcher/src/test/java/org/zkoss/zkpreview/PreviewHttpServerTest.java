@@ -11,6 +11,7 @@ import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.nio.file.Paths;
+import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -84,6 +85,26 @@ class PreviewHttpServerTest {
             server.stop();
             engine.close();
         }
+    }
+
+    /** #81 D15: a zk.xml the preview could not fully apply is named on the page, not only on stderr. */
+    @Test
+    void withConfigNotice_putsTheEscapedWarningAtTheStartOfBody() {
+        String out = PreviewHttpServer.withConfigNotice(
+                "<html><head></head><body class=\"x\"><div>page</div></body></html>",
+                Optional.of("WEB-INF/zk.xml line 3: <desktop-config> & more"));
+
+        int notice = out.indexOf("id=\"zkpreviewConfigWarning\"");
+        assertTrue(notice > out.indexOf("<body class=\"x\">"), out);
+        assertTrue(notice < out.indexOf("<div>page</div>"), out);
+        assertTrue(out.contains("line 3: &lt;desktop-config&gt; &amp; more"), out);
+        assertFalse(out.contains("<desktop-config>"), out);
+    }
+
+    @Test
+    void withConfigNotice_noWarningLeavesThePageUnchanged() {
+        String in = "<html><head></head><body><div>page</div></body></html>";
+        assertEquals(in, PreviewHttpServer.withConfigNotice(in, Optional.empty()));
     }
 
     private static int countOccurrences(String haystack, String needle) {

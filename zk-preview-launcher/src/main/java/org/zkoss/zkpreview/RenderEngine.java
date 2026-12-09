@@ -2,6 +2,7 @@ package org.zkoss.zkpreview;
 
 import java.io.Closeable;
 import java.util.Map;
+import java.util.Optional;
 
 /**
  * Servlet-API-specific bridge between the HTTP server and a target ZK version.
@@ -44,4 +45,9 @@ public interface RenderEngine extends Closeable {
      *  carries post-load interactions. (Note {@code /zkau/web/*} GET resources are NOT optional:
      *  without them nothing paints at all.) */
     byte[] auStub();
+
+    /** Why the project's {@code WEB-INF/zk.xml} was not fully applied, if it was not. */
+    default Optional<String> configWarning() {
+        return Optional.empty();
+    }
 }
