@@ -90,69 +90,80 @@ public final class PreviewHttpServer {
         return httpServer.getAddress().getPort();
     }
 
+    // Order is precedence; see the class javadoc.
     private void handle(HttpExchange exchange) throws IOException {
         try {
             String path = exchange.getRequestURI().getPath();
             String method = exchange.getRequestMethod();
 
             if ("POST".equalsIgnoreCase(method) && "/zkau".equals(path)) {
-                byte[] body = engine.auStub();
-                send(exchange, 200, "text/plain;charset=UTF-8", body);
-                return;
+                handleAuPost(exchange);
+            } else if ("GET".equalsIgnoreCase(method) && path.startsWith("/zkau/")) {
+                handleZkResource(exchange, path);
+            } else if ("GET".equalsIgnoreCase(method) && path.endsWith(".zul")) {
+                handleZulPage(exchange, path);
+            } else {
+                // Last: the docroot's own files. Deliberately after the two ZK handlers above, so a
+                // .zul is always rendered as a page and a /zkau/** path always resolves off the
+                // classpath -- neither can be answered as file source by this branch.
+                handleDocrootFile(exchange, method);
             }
-            if ("GET".equalsIgnoreCase(method) && path.startsWith("/zkau/")) {
-                String pathInfo = path.substring("/zkau".length());
-                ResourceResult r = engine.resource(pathInfo);
-                if (!r.isFound()) {
-                    send(exchange, 404, "text/plain;charset=UTF-8", new byte[0]);
-                    return;
-                }
-                String contentType = r.getContentType() == null ? "application/octet-stream" : r.getContentType();
-                send(exchange, r.getStatus(), contentType, r.getBody());
-                return;
-            }
-            if ("GET".equalsIgnoreCase(method) && path.endsWith(".zul")) {
-                RenderResult r = engine.renderZul(path, requestHeaders(exchange));
-                noStore(exchange);
-                reportControllers(exchange, r);
-                if (r.isNotServed()) {
-                    // Before isSuccess(), and before anything reads getError(): a page that is not
-                    // there has no error to render (#71).
-                    send(exchange, r.getNotServedStatus(), "text/plain;charset=UTF-8",
-                            notServedBody(r));
-                } else if (r.isSuccess()) {
-                    send(exchange, 200, "text/html;charset=UTF-8",
-                            withCanvasBackground(r.getHtml()).getBytes(StandardCharsets.UTF_8));
-                } else {
-                    // Serve a formatted HTML error page so the browser shows a readable error,
-                    // not the raw 500 JSON it used to paint verbatim (a broken .zul is the most
-                    // frequent touchpoint of this feature -- files are broken half the time while
-                    // editing). Changing the wire format is safe because no test asserts the
-                    // HTTP-level body is JSON: the structured RenderError (r.getError()/toJson())
-                    // is unchanged and remains the contract, and the place a future programmatic
-                    // sink would tap (a server-side Consumer<RenderError> passed in here).
-                    send(exchange, 500, "text/html;charset=UTF-8",
-                            ErrorPageRenderer.render(r.getError(), reportEnv, readZulSource(path))
-                                    .getBytes(StandardCharsets.UTF_8));
-                }
-                return;
-            }
-            // Last: the docroot's own files. Deliberately after the two ZK handlers above, so a
-            // .zul is always rendered as a page and a /zkau/** path always resolves off the
-            // classpath -- neither can be answered as file source by this branch.
-            Path file = staticFile(exchange.getRequestURI().getRawPath());
-            if (file != null) {
-                if ("GET".equalsIgnoreCase(method) || "HEAD".equalsIgnoreCase(method)) {
-                    sendStaticFile(exchange, file);
-                } else {
-                    exchange.getResponseHeaders().set("Allow", "GET, HEAD");
-                    send(exchange, 405, "text/plain;charset=UTF-8", new byte[0]);
-                }
-                return;
-            }
-            send(exchange, 404, "text/plain;charset=UTF-8", new byte[0]);
         } finally {
             exchange.close();
+        }
+    }
+
+    private void handleAuPost(HttpExchange exchange) throws IOException {
+        byte[] body = engine.auStub();
+        send(exchange, 200, "text/plain;charset=UTF-8", body);
+    }
+
+    private void handleZkResource(HttpExchange exchange, String path) throws IOException {
+        String pathInfo = path.substring("/zkau".length());
+        ResourceResult r = engine.resource(pathInfo);
+        if (!r.isFound()) {
+            send(exchange, 404, "text/plain;charset=UTF-8", new byte[0]);
+            return;
+        }
+        String contentType = r.getContentType() == null ? "application/octet-stream" : r.getContentType();
+        send(exchange, r.getStatus(), contentType, r.getBody());
+    }
+
+    private void handleZulPage(HttpExchange exchange, String path) throws IOException {
+        RenderResult r = engine.renderZul(path, requestHeaders(exchange));
+        noStore(exchange);
+        reportControllers(exchange, r);
+        if (r.isNotServed()) {
+            // Before isSuccess(), and before anything reads getError(): a page that is not
+            // there has no error to render (#71).
+            send(exchange, r.getNotServedStatus(), "text/plain;charset=UTF-8",
+                    notServedBody(r));
+        } else if (r.isSuccess()) {
+            send(exchange, 200, "text/html;charset=UTF-8",
+                    withCanvasBackground(r.getHtml()).getBytes(StandardCharsets.UTF_8));
+        } else {
+            // Serve a formatted HTML error page so the browser shows a readable error,
+            // not the raw 500 JSON it used to paint verbatim (a broken .zul is the most
+            // frequent touchpoint of this feature -- files are broken half the time while
+            // editing). Changing the wire format is safe because no test asserts the
+            // HTTP-level body is JSON: the structured RenderError (r.getError()/toJson())
+            // is unchanged and remains the contract, and the place a future programmatic
+            // sink would tap (a server-side Consumer<RenderError> passed in here).
+            send(exchange, 500, "text/html;charset=UTF-8",
+                    ErrorPageRenderer.render(r.getError(), reportEnv, readZulSource(path))
+                            .getBytes(StandardCharsets.UTF_8));
+        }
+    }
+
+    private void handleDocrootFile(HttpExchange exchange, String method) throws IOException {
+        Path file = staticFile(exchange.getRequestURI().getRawPath());
+        if (file == null) {
+            send(exchange, 404, "text/plain;charset=UTF-8", new byte[0]);
+        } else if ("GET".equalsIgnoreCase(method) || "HEAD".equalsIgnoreCase(method)) {
+            sendStaticFile(exchange, file);
+        } else {
+            exchange.getResponseHeaders().set("Allow", "GET, HEAD");
+            send(exchange, 405, "text/plain;charset=UTF-8", new byte[0]);
         }
     }
 
