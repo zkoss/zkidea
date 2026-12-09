@@ -43,8 +43,8 @@ import java.util.regex.Pattern;
  *
  * <p>An allow-list, not a deny-list: {@code zk.xml} has dozens of settings that name a class ZK
  * instantiates at startup or render time, any one of which would run project code behind the
- * isolation hooks' back ({@code doc/zul_preview_spec.md}, "Project WEB-INF/zk.xml"). Everything not
- * listed here is dropped.
+ * isolation hooks' back. {@code doc/zul_preview_spec.md} section 2.9 lists what is kept, what is
+ * refused and why. Everything not listed here is dropped.
  *
  * <p>ZK abandons the rest of a {@code zk.xml} at the first element it rejects and only logs it. So a
  * kept element must also have a shape ZK accepts ({@link #ZK_ACCEPTS}); one that does not is dropped

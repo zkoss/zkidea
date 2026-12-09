@@ -12,7 +12,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 
 /**
- * #81 D14: the launcher reads {@code WEB-INF/zk.xml} once, at startup, so a saved edit to that file
+ * #81: the launcher reads {@code WEB-INF/zk.xml} once, at startup, so a saved edit to that file
  * only reaches the preview if it leads to a new launcher. The server key is what decides that.
  */
 class PreviewServerKeyTest {

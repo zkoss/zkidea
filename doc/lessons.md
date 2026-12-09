@@ -177,3 +177,21 @@ property set through `-D` is not a stand-in for one set in `zk.xml` (the `-D` ro
 `ScriptErrorListener` class; the `zk.xml` route did), and a probe `metainfo/zk/zk.xml` on the
 classpath needs `<config-name>` and `<depends>zul</depends>` or ZK's theme setup fails with a null
 `ThemeResolver`.
+
+## 24. Do not let untrusted input share a failure unit with a safety mechanism
+
+**What happened.** For #81 the launcher served ZK one `/WEB-INF/zk.xml`: the project's allowed
+settings, then the bundled isolation hooks, so the hooks would win every shared setting. ZK parses
+that file inside one try block. Review found a project file the JDK parser accepted and ZK's parser
+rejected (XML 1.1 with `&#1;`, re-written as XML 1.0); ZK logged the error and the preview ran with
+no hooks, so project classes loaded. The per-element shape checks had been written to stop exactly
+this, but they could only catch the rejections someone had thought of. The fix moved the hooks to
+their own file, read through `org.zkoss.zk.config.path` in a separate try block. The first test of
+that fix found a second route: a library property in a classpath `metainfo/zk/zk.xml` outranks the
+system property the launcher sets, and moving the config path dropped the hooks again. That route is
+now closed by a check after bootstrap that the hooks registered.
+
+**Rule.** Put a safety mechanism in its own failure unit (its own file, parse or try block), not
+after untrusted content that can make the whole unit fail. Then check that it took effect, because
+another configuration route can still override it, and when a value moves to a fallback (a system
+property behind `Library.getProperty`), test what outranks the fallback before relying on it.

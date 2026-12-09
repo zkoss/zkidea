@@ -276,6 +276,71 @@ explanatory message with a "Report on GitHub" link (see FR-19).
   historically been unreliable under **off-screen rendering**, which `JBCefBrowser` takes from the
   registry key `ide.browser.jcef.osr.enabled`, so it may misbehave on setups that force OSR on.
 
+### 2.9 Project `WEB-INF/zk.xml` (#81)
+
+The preview applies the rendering settings of the docroot's own `WEB-INF/zk.xml`, so a preferred
+theme, a `<theme-uri>` stylesheet or `<embed>` content shows as in the running app. Distilled from
+a survey of ZK's `ConfigParser`, `Devices` and every library-property reader (ZK 9.6 / 10 / 11).
+
+- **FR-25 (two files)** ZK reads two configuration files at bootstrap, both served by
+  `MockServletContextCore`:
+  - `/WEB-INF/zk.xml`: only the allow-listed settings of the project's file (`ProjectZkXmlOverlay`),
+    or an empty `<zk/>`.
+  - The bundled `/preview/zk.xml` (the isolation hooks), served at
+    `MockServletContextCore.ISOLATION_HOOKS_PATH`. `AbstractRenderEngine` names that path in the
+    system property `org.zkoss.zk.config.path`, always overwriting it. `WebManager` parses the
+    config path after `/WEB-INF/zk.xml` and in its own try block (checked with `javap` on ZK
+    8.0.5, 8.6.4, 9.6.0.2, 9.6.6 and 10.1.0-jakarta-Eval). So the hooks win every setting they share
+    with the project, and a project file ZK's parser rejects is logged and skipped without taking
+    the hooks along.
+  - After bootstrap the engine checks that ZK registered the hooks' `PreviewUiFactory` and refuses
+    to start otherwise. A classpath `metainfo/zk/zk.xml` is parsed unfiltered, and a library
+    property set there outranks the system property, so it can move the config path; the check
+    turns that into a failed launch instead of a render without isolation.
+- **FR-26 (allow-list)** Kept, everything else dropped:
+  - **Elements:** `desktop-config/theme-uri`, `desktop-config/disable-theme-uri`,
+    `device-config/device-type` + `embed`, `client-config/data-handler`,
+    `system-config/label-location`.
+  - **Library properties:** `org.zkoss.theme.preferred`, `org.zkoss.theme.marble.brand` and
+    `.density`, `org.zkoss.zul.theme.browserDefault`, any `<component class>.mold`,
+    `org.zkoss.zul.css.flex`, `org.zkoss.zul.nativebar`, `preserve-all-blank`, the
+    `{grid,listbox,tree}.autohidePaging` and `{grid,listbox}.responsive[.columns]` keys,
+    `org.zkoss.zul.daterangebox.separator`, `org.zkoss.zul.numberFormat`, and the label charset and
+    location keys. The `<list>` and `<appendable>` forms are kept as written.
+  - **Label locations** must be docroot paths: no URL scheme, no `~./`, no `..`. ZK reads them
+    through the mock context, which confines them to the docroot.
+- **FR-27 (why the rest is refused)**
+  - *It names or loads a class.* At least 14 library properties name a class ZK instantiates at
+    startup or render time (for example `org.zkoss.ui.script.ScriptErrorListener.class`,
+    `org.zkoss.util.resource.LabelLoader.class`, `org.zkoss.bind.appConverters`), as do every
+    `*-class` element, `<listener>`, `<error-page>` (its `exception-type`), `<device-class>`,
+    `<xel-config>`, `<zscript-config>` and `<language-config>` (a lang-addon can load component,
+    renderer and message-loader classes and carries its own unfiltered properties). Any of them
+    would run project code behind the isolation hooks. That is why the list is an allow-list: a
+    deny-list misses keys, and `<FQCN>.mold` alone has no fixed set.
+  - *It would bypass the filter.* `<system-property>` reaches every library property, because
+    `Library.getProperty` falls back to the system property of the same name;
+    `org.zkoss.zk.config.path` loads a second, unfiltered file.
+  - *The launcher owns it.* `org.zkoss.util.resource.checkPeriod`, `file-check-period` and the
+    cache keys decide whether a saved edit shows, so the project cannot change them.
+  - *It makes the preview worse or does nothing there.* `org.zkoss.zul.include.mode=defer` routes
+    `<include>` through a request dispatcher the preview lacks; `org.zkoss.web.util.resource.dir`
+    could also serve project `.wpd` files, whose `<function>` calls Java; session, timeout, AU,
+    server-push and CSP settings never show in a first paint.
+- **FR-28 (fail closed, with a notice)** A file that does not parse, declares a DOCTYPE (refused, so
+  no external entity is fetched) or is not XML 1.0 is ignored as a whole. The kept part is written as
+  XML 1.0, where a character an XML 1.1 file may hold (`&#1;`) is illegal. A kept element in a shape
+  ZK's parser throws on (a `<library-property>` without a name or with both `<value>` and `<list>`, a
+  `<device-config>` without a device type, a `<data-handler>` without a name or script) is dropped:
+  ZK abandons the rest of the file at the first such element, so one bad element would silently cost
+  the project's later settings. The file is read as bytes, so a byte order mark or a declared
+  encoding works as in ZK. Each problem puts a dismissible notice bar at the top of the page (the
+  error page included) and one `[zk-preview]` line on stderr.
+- **Risks kept on purpose.** `<embed>` and `<data-handler>` put project-written HTML and JavaScript
+  into the page. The isolation guarantee covers the JVM only, so this does not break it, but that
+  script runs in the preview pane like any page script. A `theme-uri` may use `~./` and EL; both
+  read data (CSS from the classpath), not code.
+
 ---
 
 ## 3. Does it require a Maven or Gradle project?
@@ -341,7 +406,8 @@ resolved and is kept here only so the ID does not get reused.
 
 ### 4.3 Behavior / lifecycle
 - **L-8 Idle JVMs.** One helper JVM per distinct `(docroot, classpath)` pair stays alive until the
-  project closes (no idle timeout).
+  project closes (no idle timeout). The exception is a saved `WEB-INF/zk.xml`: the launcher that
+  read the old file is stopped when a preview asks for one that reads the new file.
 - **L-15 Compiled classes are loaded once per helper JVM.** The `ScopedZkClassLoader` lives as long
   as the process, and the classpath `signature()` hashes each *entry's* own size/mtime — editing a
   `.class` in place does not change its parent directory's mtime, so a rebuild usually neither
@@ -356,6 +422,18 @@ resolved and is kept here only so the ID does not get reused.
   formatted error page with a stack trace and a GitHub report link (FR-17).
 - **L-11 First-run cost.** The first preview for a pair pays JVM spawn + ZK bootstrap latency
   before the port is reported.
+
+- **L-16 `WEB-INF/zk.xml` edits (#81).**
+  - A save during a pane's first start is missed: the pane learns which `zk.xml` to watch from its
+    first result, so it follows only the next save.
+  - After a save, the old launcher is stopped before the new one has reported a port. If the new
+    one fails to start, the pane shows the failure and no launcher serves that docroot until the
+    next save or reopen.
+  - A classpath `metainfo/zk/zk.xml` or `metainfo/zk/lang-addon.xml` (a Spring Boot project's
+    resources, for one) is applied unfiltered, as before #81. One that sets
+    `org.zkoss.zk.config.path` now stops the launcher (FR-25).
+  - On ZK older than 8.0.2, `<library-property>` accepts only `<value>`: a kept `<list>` form makes
+    ZK skip that property and the project's later settings. The isolation hooks are unaffected.
 
 ### 4.4 Known gaps carried from the design record
 - **L-12 Addon-only classpaths.** The ZK-jar *presence* gate (`isZkJar`) recognizes core + known

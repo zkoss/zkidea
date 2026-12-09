@@ -42,7 +42,7 @@ final class PreviewResult {
 
     /**
      * A copy carrying the path of the docroot's {@code WEB-INF/zk.xml} (which may not exist), in VFS
-     * form, so the pane can follow that file (#81 D20). Set, like the environment, once the preview
+     * form, so the pane can follow that file (#81). Set, like the environment, once the preview
      * target resolved.
      */
     PreviewResult withZkXml(String zkXml) {

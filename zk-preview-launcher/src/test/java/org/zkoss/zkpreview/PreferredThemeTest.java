@@ -18,7 +18,7 @@ import static org.junit.jupiter.api.Assertions.*;
 /**
  * T3 (#81): {@code org.zkoss.theme.preferred} in the project's {@code WEB-INF/zk.xml} switches the
  * previewed theme, given the theme jar is on the classpath (the plugin hands the launcher every
- * module library, plan F7).
+ * module library).
  *
  * <p>Like {@code AddonMatrix}, each row resolves its own pom: the ZK core plus the {@code sapphire}
  * theme jar, with the theme's transitive ZK dependencies excluded, because its pom drags in an

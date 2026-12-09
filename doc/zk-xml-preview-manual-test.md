@@ -1,6 +1,6 @@
 # 手動測試：Layout Preview 套用專案 `WEB-INF/zk.xml`（#81）
 
-自動測試已涵蓋合併規則與隔離（`ProjectZkXmlTest`、`ProjectZkXmlOverlayTest`、`PreferredThemeTest`、`PreviewServerKeyTest`），以及存檔 `zk.xml` 後重新準備預覽、停掉舊 launcher 的邏輯（`ZkXmlEventMatchTest`、`SupersededServerTest`、`ZkXmlSaveRefreshesPreviewTest`）。本文件只驗證「真正的 IDE 裡看得到」的部分：JCEF 預覽畫面、提示列、存檔後 JCEF 畫面換到新 launcher。
+自動測試已涵蓋過濾規則與隔離（`ProjectZkXmlTest`、`ProjectZkXmlOverlayTest`、`PreferredThemeTest`、`PreviewServerKeyTest`），以及存檔 `zk.xml` 後重新準備預覽、停掉舊 launcher 的邏輯（`ZkXmlEventMatchTest`、`SupersededServerTest`、`ZkXmlSaveRefreshesPreviewTest`）。本文件只驗證「真正的 IDE 裡看得到」的部分：JCEF 預覽畫面、提示列、存檔後 JCEF 畫面換到新 launcher。
 
 ## 準備
 
@@ -17,7 +17,7 @@
 
 ## 測試案例
 
-### M1 三項設定都生效（Scenario 1–3）
+### M1 三項設定都生效
 
 1. 開 `src/main/webapp/index.zul`，等右側預覽出現。
 2. 檢查：
@@ -30,7 +30,7 @@
 
 3. 若有開 Jetty 對照組，兩邊畫面應一致。
 
-### M2 存檔 `zk.xml` 後，開著的預覽自動更新（D14、D20）
+### M2 存檔 `zk.xml` 後，開著的預覽自動更新，舊 launcher 停掉
 
 1. 預覽開著時，把 `WEB-INF/zk.xml` 的 `sapphire` 改成 `iceblue`，存檔。
 2. 預期：**不必重開** `index.zul` 分頁，幾秒內預覽自動變成 iceblue 佈景。新 launcher 啟動要幾秒，這段時間仍顯示舊畫面，不會變成空白。
@@ -39,7 +39,7 @@
 5. 把 `sapphire` 改回，存檔。預期：兩個分頁都自動變回 sapphire，第 3 步的指令仍只印出一個 PID。
 6. 刪掉 `second.zul`。
 
-### M3 壞掉的 `zk.xml` 會提示，且頁面照常渲染（Scenario 5、D15）
+### M3 壞掉的 `zk.xml` 會在頁面上提示，且頁面照常渲染
 
 1. 在 `WEB-INF/zk.xml` 刪掉 `</desktop-config>` 這個結束標籤，存檔。
 2. 關掉 `index.zul` 分頁再打開。
@@ -49,14 +49,14 @@
    - 點提示列右側 `×` 可關閉它。
 4. 把結束標籤補回，關掉再開分頁：提示列消失，M1 的三項設定恢復。
 
-### M4 沒有 `zk.xml` 時與以前相同（Scenario 5）
+### M4 沒有 `zk.xml` 時與以前相同
 
 1. 把 `WEB-INF/zk.xml` 暫時改名為 `zk.xml.bak`。
 2. 關掉再開 `index.zul` 分頁。
 3. 預期：頁面以 iceblue 渲染，沒有紅框、沒有黃底、**沒有**提示列。
 4. 改回 `zk.xml`。
 
-### M5 專案的 listener 與 class 設定不會被套用（Scenario 4）
+### M5 專案的 listener 與 class 設定不會被套用
 
 1. 在 `WEB-INF/zk.xml` 的 `<zk>` 內加入：
    ```xml
@@ -77,7 +77,7 @@
 1. 在 sandbox IDE 開 `manual-test/`，打開 `src/main/webapp/index.zul`。
 2. 預期：預覽與改版前相同（`manual-test` 的 `zk.xml` 只有 `debug-js`，不在允許清單內，所以不影響畫面），沒有提示列。
 
-## 選做：D18 加收的項目
+## 選做：允許清單中較少用的兩項
 
 ### M7 `label-location`
 
