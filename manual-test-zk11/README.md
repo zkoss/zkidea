@@ -18,7 +18,7 @@ mvn jetty:run
 | File | Issue | What to check |
 |---|---|---|
 | `src/main/webapp/index.zul` | #92, #96 | The 9 ZK 11 components (`avatar`, `avatargroup`, `badge`, `chip`, `breadcrumb`, `carousel`, `confirmpopup`, `daterangebox`, `codeeditor`) are completed and not reported; `codeeditor language` offers its values |
-| `src/main/webapp/index.zul` | #94 | Component names inside `stubonlyDescendants` |
+| `src/main/webapp/stubonly-descendants.zul` | #94 | Component names inside `stubonlyDescendants`: completion after a comma or space, a warning on an unknown or wrong-case name, a weak warning on a managed child, nothing on `*`, `null`, empty or EL |
 | `src/main/webapp/index.zul` | #89 | Marble utility classes (`z-*`) in `sclass` |
 | `src/main/webapp/no-xmlns.zul` | #96, #95 | Completion without an `xmlns` declaration; `ctrlKeys` on `borderlayout` |
 | `src/main/webapp/vm-hint.zul` | #57 | Ctrl+Click on `vm` / `greeting` resolves through the `<!-- @init('...') -->` hint; Ctrl+Click on the class name inside the hint opens the class. This page is an editor fixture only: it fails at runtime because no `viewModel` argument is passed |

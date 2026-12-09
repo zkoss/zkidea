@@ -46,6 +46,22 @@ Caching: the library lookup is cached per module until the project roots change 
 3. `ZkLibrarySchemaProvider` resolves the ZUL namespace to the same schema when the platform looks the namespace up itself.
 4. `ZulFileTypeRegistrar` ensures the file type association survives plugin reinstalls.
 
+### Component names in `stubonlyDescendants` (since 2.0.0, issue #94)
+ZK 11's `stubonlyDescendants` takes a list of case-sensitive ZUL component names, separated by commas or spaces. A misspelled name is not a runtime error: it just matches nothing.
+
+- **Completion.** Inside the value, the item under the caret (the text after the last comma or space) is completed with the element names of the schema the file uses (see "Which schema a file uses" above), so the candidates follow the module's ZK version. Names already in the list are not offered again. `*` is offered only while the list is empty.
+- **Checking.** Each name not in that schema gets a warning, `Unknown ZUL component name '<name>'`. A managed child (`row`, `listitem`, `treeitem`, `tab`, `comboitem`) gets a weak warning, because the documentation advises against them. `*`, `null`, an empty value, a binding (`@...`) and EL (`${...}`) are not checked.
+- Candidates are every element the schema declares, so non-component elements such as `zscript` or `template` are accepted too.
+
+| Class | Path | Role |
+|-------|------|------|
+| `StubonlyDescendantsValue` | `dom/StubonlyDescendantsValue.java` | Splits the value into names with their ranges, and defines the skip rules, the managed-children set and which attribute values both features apply to. The only place that knows the list syntax. |
+| `ZkDomElementDescriptorHolder` | `dom/ZkDomElementDescriptorHolder.java` | Supplies the element names of the file's ZUL schema. |
+| `StubonlyDescendantsCompletionContributor` | `completion/StubonlyDescendantsCompletionContributor.java` | Completion of the current item. |
+| `StubonlyDescendantsAnnotator` | `lang/StubonlyDescendantsAnnotator.java` | The warnings and weak warnings. |
+
+Tests: `StubonlyDescendantsTest` (fixture tests, including a module whose ZK jar has an older schema). Manual check: `manual-test-zk11/src/main/webapp/stubonly-descendants.zul`.
+
 ---
 
 ## 2. ZK Configuration File Support (since 0.4.0)
