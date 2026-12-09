@@ -12,7 +12,7 @@
 ## 步驟
 
 1. 在 sandbox IDE 開任一專案。
-2. 開 **Tools → IDE Scripting Console**，語言選 **Kotlin**。
+2. 按 **⇧⌘A**（Windows / Linux 為 Ctrl+Shift+A，Find Action），輸入 `IDE Scripting Console` 後按 Enter，語言選 **Kotlin**。（IC 2023.3 的 Tools 選單沒有這一項。）
 3. 貼上以下程式，全選後按 ⌘↩（Windows / Linux 為 Ctrl+Enter）執行。它用 `PluginException` 產生一個指定歸屬 ZK 外掛的錯誤，不需要改外掛程式碼：
 
    ```kotlin
