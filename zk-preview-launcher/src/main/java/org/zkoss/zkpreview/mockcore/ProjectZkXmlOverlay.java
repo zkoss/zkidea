@@ -214,8 +214,9 @@ final class ProjectZkXmlOverlay {
 
     /**
      * A namespace-free copy: ZK matches on names, and the output declares no namespace. Only the
-     * {@link #CONTAINERS} keep child elements; every other element keeps its attributes and its own
-     * text, which is all ZK reads from it, so what ZK sees is exactly what the checks above saw.
+     * {@link #CONTAINERS} keep child elements, and only those ZK reads; every other element keeps its
+     * attributes and its own text, which is all ZK reads from it, so what ZK sees is exactly what the
+     * checks above saw.
      */
     private static Element copy(Element source, Document out) {
         Element target = out.createElementNS(null, source.getLocalName());
@@ -228,7 +229,7 @@ final class ProjectZkXmlOverlay {
         }
         for (Node n = source.getFirstChild(); n != null; n = n.getNextSibling()) {
             if (n instanceof Element) {
-                if (CONTAINERS.contains(source.getLocalName())) {
+                if (CONTAINERS.contains(source.getLocalName()) && isReadByZk((Element) n)) {
                     target.appendChild(copy((Element) n, out));
                 }
             } else if (n instanceof CDATASection) {
@@ -240,14 +241,23 @@ final class ProjectZkXmlOverlay {
         return target;
     }
 
+    /** The child elements ZK reads; see {@link #isReadByZk}. */
     private static List<Element> children(Element parent) {
         List<Element> result = new ArrayList<>();
         for (Node n = parent.getFirstChild(); n != null; n = n.getNextSibling()) {
-            if (n instanceof Element) {
+            if (n instanceof Element && isReadByZk((Element) n)) {
                 result.add((Element) n);
             }
         }
         return result;
+    }
+
+    /**
+     * ZK's idom matches elements by their tag name, prefix included, so ZK never reads an element
+     * such as {@code <x:library-property>}. An element in a default namespace has no prefix and is read.
+     */
+    private static boolean isReadByZk(Element el) {
+        return el.getPrefix() == null;
     }
 
     private static List<Element> children(Element parent, String localName) {

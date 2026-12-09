@@ -236,6 +236,33 @@ class ProjectZkXmlOverlayTest {
         assertFalse(filtered.contains("http://www.zkoss.org/2005/zk/config"), filtered);
     }
 
+    /**
+     * ZK's idom matches elements by their prefixed tag name, so the real app does not see
+     * {@code <x:library-property>} as a library property; neither may the preview.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "<x:library-property><name>org.zkoss.theme.preferred</name><value>sapphire</value></x:library-property>",
+            "<x:desktop-config><theme-uri>/a.css</theme-uri></x:desktop-config>",
+            "<desktop-config><x:theme-uri>/a.css</x:theme-uri></desktop-config>",
+            "<library-property><x:name>org.zkoss.theme.preferred</x:name><value>sapphire</value></library-property>"})
+    void prefixedElementsAreNotApplied(String element) throws Exception {
+        String filtered = filteredXml("<zk xmlns:x=\"urn:example\">" + element + "</zk>");
+
+        assertEquals(List.of(), topLevelNames(filtered), filtered);
+    }
+
+    /** ZK does not see the prefixed {@code <x:list>}, so this property has just a value and applies. */
+    @Test
+    void prefixedChildOfAKeptElementIsLeftOut() throws Exception {
+        String filtered = filteredXml("<zk xmlns:x=\"urn:example\">"
+                + "<library-property><name>org.zkoss.theme.preferred</name><value>sapphire</value>"
+                + "<x:list><value>iceblue</value></x:list></library-property></zk>");
+
+        assertEquals(List.of("name", "value"), childNames(filtered, "/zk/library-property"));
+        assertEquals("sapphire", text(filtered, "/zk/library-property/value"));
+    }
+
     @Test
     void externalEntitiesAreNeverResolved() throws Exception {
         ProjectZkXmlOverlay.FilteredZkXml filtered = filter(
