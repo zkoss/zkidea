@@ -305,6 +305,11 @@ final class ZulPreviewFileEditor extends UserDataHolderBase implements FileEdito
         });
     }
 
+    /** Stub for #81 D20: matches nothing yet. */
+    static boolean touchesFile(String path, VFileEvent event) {
+        return false;
+    }
+
     /**
      * Pins the M-3 first-run hint above the render, so a first-paint layout with
      * placeholder binding values is not read as a broken app. Skipped once the user has

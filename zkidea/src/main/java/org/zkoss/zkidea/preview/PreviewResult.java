@@ -35,6 +35,11 @@ final class PreviewResult {
         return new PreviewResult(status, port, requestPath, message, environment);
     }
 
+    /** Stub for #81 D20: not yet carried. */
+    PreviewResult withZkXml(String zkXml) {
+        return this;
+    }
+
     static PreviewResult ready(int port, String requestPath) {
         return new PreviewResult(Status.READY, port, requestPath, null, null);
     }

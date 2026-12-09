@@ -144,6 +144,12 @@ public final class ZulPreviewServerService implements Disposable {
         deliver(server, target.requestPath, environment, onReady);
     }
 
+    /** Stub for #81 D20: today's lookup, superseding nothing. */
+    ManagedPreviewServer serverFor(Path docroot, String classpathSignature, Supplier<ManagedPreviewServer> start) {
+        return serversByKey.compute(serverKey(docroot, classpathSignature), (k, existing) ->
+                (existing != null && existing.isAlive()) ? existing : start.get());
+    }
+
     /**
      * Which running launcher serves a preview. The launcher reads {@code WEB-INF/zk.xml} once, at
      * startup (#81), so the file's content is part of the key: after a saved edit to it, the next
