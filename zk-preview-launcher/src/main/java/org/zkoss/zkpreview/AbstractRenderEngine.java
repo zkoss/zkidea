@@ -11,6 +11,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -68,6 +69,7 @@ public abstract class AbstractRenderEngine implements RenderEngine {
         this.zkLoader = IsolatedRuntime.buildZkClassLoader(zkJars, getClass().getClassLoader(),
                 forbiddenLoadTracker);
         this.servletContext = createServletContext(webappDir);
+        servletContext.configWarning().ifPresent(w -> System.err.println("[zk-preview] " + w));
 
         ClassLoader prev = Thread.currentThread().getContextClassLoader();
         Thread.currentThread().setContextClassLoader(zkLoader);
@@ -271,6 +273,11 @@ public abstract class AbstractRenderEngine implements RenderEngine {
      * plugin, and each of the launcher's own tests -- walks the identical code path with an empty
      * header map (P2-8).
      */
+    @Override
+    public Optional<String> configWarning() {
+        return servletContext.configWarning();
+    }
+
     @Override
     public RenderResult renderZul(String zulPath) {
         return renderZul(zulPath, Map.of());

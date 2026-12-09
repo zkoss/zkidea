@@ -3,14 +3,19 @@ package org.zkoss.zkpreview.mockcore;
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileNotFoundException;
+import java.io.IOException;
 import java.io.InputStream;
+import java.io.UncheckedIOException;
 import java.net.MalformedURLException;
 import java.net.URL;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Collections;
 import java.util.Enumeration;
 import java.util.EventListener;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 
@@ -21,10 +26,13 @@ import java.util.concurrent.ConcurrentHashMap;
  * one implementation and only add the servlet-typed stubs.
  *
  * <p>Resolves resources from a real {@code webappDir} (the user's own directory containing the ZUL
- * files). {@code /WEB-INF/zk.xml} is always served from a resource bundled inside this launcher's own
- * jar ({@code /preview/zk.xml}), regardless of whether the user's directory has its own WEB-INF --
- * this is how the isolation-hook registration (ui-factory-class) and other preview-only config reach
- * ZK without requiring the user's project to contain any WEB-INF at all.
+ * files), except {@code /WEB-INF/zk.xml}: ZK reads that once, at bootstrap, and gets a file built
+ * here instead -- the allow-listed, rendering-only settings of the project's own
+ * {@code <webappDir>/WEB-INF/zk.xml}, if it has one, followed by the launcher's bundled
+ * {@code /preview/zk.xml}, which registers the isolation hooks (ui-factory-class, the
+ * placeholder listener). See {@link ProjectZkXmlOverlay} for what is kept and why the bundled part
+ * comes last. A project file that cannot be read or parsed is ignored as a whole, and
+ * {@link #configWarning()} says so.
  */
 public class MockServletContextCore {
 
@@ -33,15 +41,25 @@ public class MockServletContextCore {
 
     private final Path webappDir;
     private final Map<String, Object> attributes = new ConcurrentHashMap<>();
+    /** The file ZK gets for {@code /WEB-INF/zk.xml}; a URL because that is what ZK asks for. */
+    private final URL zkXml;
+    private final Optional<String> configWarning;
 
     public MockServletContextCore(Path webappDir) {
         this.webappDir = webappDir;
+        ProjectZkXmlOverlay.MergedZkXml merged = mergedZkXml(webappDir.resolve(ZK_XML_PATH.substring(1)));
+        this.zkXml = writeTempFile(merged.xml());
+        this.configWarning = merged.warning();
+    }
+
+    /** Why the project's {@code WEB-INF/zk.xml} was not (fully) applied, if it was not. */
+    public Optional<String> configWarning() {
+        return configWarning;
     }
 
     public URL getResource(String path) throws MalformedURLException {
         if (isZkXml(path)) {
-            URL overlay = MockServletContextCore.class.getResource(ZK_XML_OVERLAY_RESOURCE);
-            if (overlay != null) return overlay;
+            return zkXml;
         }
         File f = resourceFile(path);
         return f != null && f.exists() ? f.toURI().toURL() : null;
@@ -49,8 +67,11 @@ public class MockServletContextCore {
 
     public InputStream getResourceAsStream(String path) {
         if (isZkXml(path)) {
-            InputStream overlay = MockServletContextCore.class.getResourceAsStream(ZK_XML_OVERLAY_RESOURCE);
-            if (overlay != null) return overlay;
+            try {
+                return zkXml.openStream();
+            } catch (IOException e) {
+                return null;
+            }
         }
         File f = resourceFile(path);
         if (f == null || !f.exists()) return null;
@@ -202,6 +223,45 @@ public class MockServletContextCore {
     }
 
     public void declareRoles(String... roleNames) {
+    }
+
+    private static String bundledZkXml() {
+        try (InputStream in = MockServletContextCore.class.getResourceAsStream(ZK_XML_OVERLAY_RESOURCE)) {
+            if (in == null) {
+                throw new IllegalStateException(ZK_XML_OVERLAY_RESOURCE + " is missing from the launcher jar");
+            }
+            return new String(in.readAllBytes(), StandardCharsets.UTF_8);
+        } catch (IOException e) {
+            throw new UncheckedIOException("could not read " + ZK_XML_OVERLAY_RESOURCE, e);
+        }
+    }
+
+    /**
+     * A project file that exists but cannot be read (permissions, not UTF-8) is ignored and reported,
+     * like an unparseable one, rather than failing the whole launcher.
+     */
+    private static ProjectZkXmlOverlay.MergedZkXml mergedZkXml(Path projectFile) {
+        String bundled = bundledZkXml();
+        if (!Files.isRegularFile(projectFile)) {
+            return ProjectZkXmlOverlay.merge(bundled, Optional.empty());
+        }
+        try {
+            return ProjectZkXmlOverlay.merge(bundled, Optional.of(Files.readString(projectFile, StandardCharsets.UTF_8)));
+        } catch (IOException e) {
+            return new ProjectZkXmlOverlay.MergedZkXml(bundled,
+                    Optional.of("WEB-INF/zk.xml could not be read (" + e + "), so the preview ignores it"));
+        }
+    }
+
+    private static URL writeTempFile(String xml) {
+        try {
+            Path file = Files.createTempFile("zkpreview-zk-", ".xml");
+            file.toFile().deleteOnExit();
+            Files.writeString(file, xml, StandardCharsets.UTF_8);
+            return file.toUri().toURL();
+        } catch (IOException e) {
+            throw new UncheckedIOException("could not write the preview's zk.xml to a temp file", e);
+        }
     }
 
     private File resourceFile(String path) {

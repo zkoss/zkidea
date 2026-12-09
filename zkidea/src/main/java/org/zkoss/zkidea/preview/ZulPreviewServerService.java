@@ -30,8 +30,11 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
@@ -141,8 +144,30 @@ public final class ZulPreviewServerService implements Disposable {
         deliver(server, target.requestPath, environment, onReady);
     }
 
+    /**
+     * Which running launcher serves a preview. The launcher reads {@code WEB-INF/zk.xml} once, at
+     * startup (#81), so the file's content is part of the key: a saved edit to it starts a new
+     * launcher on the next preview instead of being ignored until the project is reopened. As with a
+     * classpath change, the launcher for the old key keeps running until the project closes.
+     */
     static String serverKey(Path docroot, String classpathSignature) {
-        return docroot + "#" + classpathSignature;
+        return docroot + "#" + classpathSignature + "#" + zkXmlFingerprint(docroot.resolve("WEB-INF/zk.xml"));
+    }
+
+    private static String zkXmlFingerprint(Path zkXml) {
+        if (!Files.isRegularFile(zkXml)) {
+            return "no-zk.xml";
+        }
+        try {
+            byte[] digest = MessageDigest.getInstance("SHA-256").digest(Files.readAllBytes(zkXml));
+            return HexFormat.of().formatHex(digest);
+        } catch (IOException e) {
+            // The launcher will not be able to read it either and reports that on the page; a
+            // per-attempt key would start a new launcher on every preview, so keep one stable key.
+            return "unreadable-zk.xml";
+        } catch (NoSuchAlgorithmException e) {
+            throw new IllegalStateException("every JDK provides SHA-256", e);
+        }
     }
 
     private void deliverResult(PreviewResult result, Consumer<PreviewResult> onReady) {

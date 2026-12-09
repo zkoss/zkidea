@@ -219,7 +219,7 @@ public final class ErrorPageRenderer {
         return sb.append('"').toString();
     }
 
-    private static String escape(String s) {
+    static String escape(String s) {
         StringBuilder sb = new StringBuilder(s.length() + 16);
         for (int i = 0; i < s.length(); i++) {
             char c = s.charAt(i);

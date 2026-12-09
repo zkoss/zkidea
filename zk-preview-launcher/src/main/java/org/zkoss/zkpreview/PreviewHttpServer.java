@@ -141,7 +141,8 @@ public final class PreviewHttpServer {
                     notServedBody(r));
         } else if (r.isSuccess()) {
             send(exchange, 200, "text/html;charset=UTF-8",
-                    withCanvasBackground(r.getHtml()).getBytes(StandardCharsets.UTF_8));
+                    withConfigNotice(withCanvasBackground(r.getHtml()), engine.configWarning())
+                            .getBytes(StandardCharsets.UTF_8));
         } else {
             // Serve a formatted HTML error page so the browser shows a readable error,
             // not the raw 500 JSON it used to paint verbatim (a broken .zul is the most
@@ -479,8 +480,32 @@ public final class PreviewHttpServer {
         return html.substring(0, at) + "<style>html{background:#fff}</style>" + html.substring(at);
     }
 
+    /** Matches the document {@code <body>} opening tag, with or without attributes. */
+    private static final Pattern BODY_OPEN = Pattern.compile("<body\\b[^>]*>", Pattern.CASE_INSENSITIVE);
+
+    /**
+     * Names, on the page itself, a project {@code WEB-INF/zk.xml} the preview could not (fully)
+     * apply (#81 D15). The plugin never shows the launcher's stderr, so without this the preview
+     * would silently differ from the real app. A fixed bar over the top of the page rather than a
+     * block in the flow, so it does not move the page's own layout; the button removes it.
+     *
+     * <p>Applied at the serving boundary for the same reason as {@link #withCanvasBackground}:
+     * {@link RenderEngine} output stays byte-identical to what real ZK produces. Fail-open: no
+     * {@code <body>}, no bar (the warning is still on stderr).
+     */
     static String withConfigNotice(String html, Optional<String> warning) {
-        return html;
+        Matcher m = BODY_OPEN.matcher(html);
+        if (warning.isEmpty() || !m.find()) {
+            return html;
+        }
+        String bar = "<div id=\"zkpreviewConfigWarning\" role=\"alert\" style=\"position:fixed;top:0;left:0;"
+                + "right:0;z-index:2147483647;margin:0;padding:6px 32px 6px 10px;background:#fff4ce;"
+                + "color:#3b2f00;border-bottom:1px solid #e0c060;font:12px/1.4 sans-serif\">"
+                + "ZK preview: " + ErrorPageRenderer.escape(warning.get())
+                + "<button type=\"button\" aria-label=\"Dismiss\" onclick=\"this.parentNode.remove()\""
+                + " style=\"position:absolute;top:2px;right:6px;border:0;background:none;font-size:16px;"
+                + "cursor:pointer\">&times;</button></div>";
+        return html.substring(0, m.end()) + bar + html.substring(m.end());
     }
 
     /**
