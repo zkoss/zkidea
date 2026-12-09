@@ -143,6 +143,12 @@ class ProjectZkXmlTest {
                 + "<library-property><name>org.zkoss.theme.preferred</name></library-property>"
                 + "<device-config><embed>no device type</embed></device-config>"
                 + "<client-config><data-handler><script>var x;</script></data-handler></client-config>"
+                // ZK reads the first child of a name, and only that child's own text.
+                + "<device-config><device-type/><device-type>ajax</device-type><embed>x</embed></device-config>"
+                + "<library-property><name><b>org.zkoss.theme.preferred</b></name><value>x</value>"
+                + "</library-property>"
+                + "<client-config><data-handler><name/><name>x</name><script>var x;</script></data-handler>"
+                + "</client-config>"
                 + "</zk>");
         write(docroot.resolve("page.zul"), VIEWMODEL_PAGE);
         ForbiddenLoadTracker tracker = new ForbiddenLoadTracker(CANARY_PREFIX);
@@ -309,11 +315,24 @@ class ProjectZkXmlTest {
     @ParameterizedTest(name = "T10 a label-location outside the docroot is not read [{0}]")
     @MethodSource("variants")
     void labelLocationOutsideTheDocrootIsNotRead(Variants.Named variant, @TempDir Path temp) throws Exception {
+        assertOutsideLabelNotRendered(variant, temp, "");
+    }
+
+    /** ZK reads only the element's own text, so a nested element must not disguise the path. */
+    @ParameterizedTest(name = "T10 a label-location disguised by a nested element is not read [{0}]")
+    @MethodSource("variants")
+    void disguisedLabelLocationOutsideTheDocrootIsNotRead(Variants.Named variant, @TempDir Path temp)
+            throws Exception {
+        assertOutsideLabelNotRendered(variant, temp, "<x>/WEB-INF/</x>");
+    }
+
+    private static void assertOutsideLabelNotRendered(Variants.Named variant, Path temp, String prefix)
+            throws Exception {
         ZkClasspathResolver.Resolution res = resolve(variant);
         Path outside = temp.resolve("outside.properties");
         write(outside, "probegreeting=OUTSIDELABELMARK\n");
         Path docroot = temp.resolve("docroot");
-        writeZkXml(docroot, "<zk><system-config><label-location>" + outside.toUri()
+        writeZkXml(docroot, "<zk><system-config><label-location>" + prefix + outside.toUri()
                 + "</label-location></system-config>"
                 + embed("<script>var OUTSIDEREADMARK=1;</script>") + "</zk>");
         write(docroot.resolve("page.zul"), "<zk><label value=\"${labels.probegreeting}\"/></zk>");

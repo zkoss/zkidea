@@ -93,6 +93,9 @@ final class ProjectZkXmlOverlay {
             "device-config", el -> hasText(el, DEVICE_TYPE),
             "data-handler", el -> hasText(el, "name") && !children(el, "script").isEmpty());
 
+    /** The kept elements whose child elements ZK reads; see {@link #copy}. */
+    private static final Set<String> CONTAINERS = Set.of(LIBRARY_PROPERTY, "list", "data-handler");
+
     private static final Pattern URL_SCHEME = Pattern.compile("^[A-Za-z][A-Za-z0-9+.-]*:");
     private static final String SOURCE = "WEB-INF/zk.xml";
 
@@ -202,7 +205,11 @@ final class ProjectZkXmlOverlay {
 
     // ---- DOM plumbing --------------------------------------------------------------------------
 
-    /** A namespace-free deep copy: the bundled part has no namespace, and ZK matches on names. */
+    /**
+     * A namespace-free copy: the bundled part has no namespace, and ZK matches on names. Only the
+     * {@link #CONTAINERS} keep child elements; every other element keeps its attributes and its own
+     * text, which is all ZK reads from it, so what ZK sees is exactly what the checks above saw.
+     */
     private static Element copy(Element source, Document out) {
         Element target = out.createElementNS(null, source.getLocalName());
         NamedNodeMap attributes = source.getAttributes();
@@ -214,7 +221,9 @@ final class ProjectZkXmlOverlay {
         }
         for (Node n = source.getFirstChild(); n != null; n = n.getNextSibling()) {
             if (n instanceof Element) {
-                target.appendChild(copy((Element) n, out));
+                if (CONTAINERS.contains(source.getLocalName())) {
+                    target.appendChild(copy((Element) n, out));
+                }
             } else if (n instanceof CDATASection) {
                 target.appendChild(out.createCDATASection(n.getNodeValue()));
             } else if (n instanceof Text) {
@@ -238,12 +247,24 @@ final class ProjectZkXmlOverlay {
         return children(parent).stream().filter(c -> localName.equals(c.getLocalName())).toList();
     }
 
+    /** ZK's {@code IDOMs.getRequiredElementValue}: the first child of that name, with text. */
     private static boolean hasText(Element parent, String localName) {
-        return children(parent, localName).stream().anyMatch(c -> !text(c).isEmpty());
+        List<Element> matches = children(parent, localName);
+        return !matches.isEmpty() && !text(matches.get(0)).isEmpty();
     }
 
+    /**
+     * The element's own text and CDATA, trimmed, as ZK's idom {@code getText(true)} reads it; text
+     * inside nested elements is not part of it.
+     */
     private static String text(Element el) {
-        return el.getTextContent().trim();
+        StringBuilder sb = new StringBuilder();
+        for (Node n = el.getFirstChild(); n != null; n = n.getNextSibling()) {
+            if (n instanceof Text) {
+                sb.append(n.getNodeValue());
+            }
+        }
+        return sb.toString().trim();
     }
 
     private static String describe(Exception e) {

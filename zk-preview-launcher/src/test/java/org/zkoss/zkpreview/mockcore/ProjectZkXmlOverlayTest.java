@@ -199,7 +199,8 @@ class ProjectZkXmlOverlayTest {
             "C:\\labels.properties",
             "/../outside.properties",
             "../outside.properties",
-            "/WEB-INF/..\\..\\outside.properties"})
+            "/WEB-INF/..\\..\\outside.properties",
+            "<x>/WEB-INF/</x>file:///etc/labels.properties"})
     void labelLocationsOutsideTheDocrootAreDropped(String path) throws Exception {
         String merged = mergeXml("<zk><system-config><label-location>" + path
                 + "</label-location></system-config>" + libraryProperty("org.zkoss.util.label.web.location", path)
@@ -278,7 +279,12 @@ class ProjectZkXmlOverlayTest {
             "<device-config><embed>x</embed></device-config>",
             "<device-config><device-type> </device-type><embed>x</embed></device-config>",
             "<client-config><data-handler><script>var x;</script></data-handler></client-config>",
-            "<client-config><data-handler><name>x</name></data-handler></client-config>"})
+            "<client-config><data-handler><name>x</name></data-handler></client-config>",
+            // ZK reads the first child of a name, and only that child's own text.
+            "<device-config><device-type/><device-type>ajax</device-type><embed>x</embed></device-config>",
+            "<library-property><name><b>org.zkoss.theme.preferred</b></name><value>x</value></library-property>",
+            "<client-config><data-handler><name/><name>x</name><script>var x;</script></data-handler>"
+                    + "</client-config>"})
     void elementsZkWouldRejectAreDroppedAndReported(String element) throws Exception {
         ProjectZkXmlOverlay.MergedZkXml merged = ProjectZkXmlOverlay.merge(BUNDLED,
                 Optional.of("<zk>" + element + "</zk>"));
