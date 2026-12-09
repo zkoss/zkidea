@@ -266,6 +266,11 @@ public abstract class AbstractRenderEngine implements RenderEngine {
         }
     }
 
+    @Override
+    public Optional<String> configWarning() {
+        return servletContext.configWarning();
+    }
+
     /**
      * {@inheritDoc}
      *
@@ -273,11 +278,6 @@ public abstract class AbstractRenderEngine implements RenderEngine {
      * plugin, and each of the launcher's own tests -- walks the identical code path with an empty
      * header map (P2-8).
      */
-    @Override
-    public Optional<String> configWarning() {
-        return servletContext.configWarning();
-    }
-
     @Override
     public RenderResult renderZul(String zulPath) {
         return renderZul(zulPath, Map.of());

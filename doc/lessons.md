@@ -156,3 +156,23 @@ Reproduced both ways by moving the new files out, running once, and moving them 
 **Rule.** Fixture code that reads directories under `src/test/testData` must refresh them first,
 after loading every child (`ZkSchemaLibraries.allowAccess` does this). When a test fails only on
 fixture files you just added to an existing directory, suspect the persisted VFS before the code.
+
+## 23. Measure a marker on the classpath the test runs on, and keep a control render in the test
+
+**What happened.** For #81 I measured each `zk.xml` marker with and without its setting, as
+lesson 17 asks, but on CE classpaths I resolved for the probe (`zkbind` 9.6.0.2 and
+10.1.0-jakarta). The launcher tests run on `Variants`, which resolve EE classpaths (`zk9support`
+9.6.6 and `manual-test`'s 10.1.0-jakarta-Eval). Two markers did not carry over: an EE `<hbox>`
+renders `cssflex:false` on its own, so `org.zkoss.zul.css.flex=false` was not visible on it; and
+`<disable-theme-uri>~./zul/css/zk.wcs</disable-theme-uri>` makes ZK EE fail the render with an
+`IndexOutOfBoundsException`. Each T10 case also renders a control docroot without the setting
+and asserts the marker's opposite there; that control assertion caught the first one before any
+implementation existed.
+
+**Rule.** Measure a marker on the exact classpath the test resolves, not a convenient one. And
+keep the with/without comparison inside the test (a control render), so a marker that the setting
+does not produce fails instead of passing. Two side findings from the same probes: a library
+property set through `-D` is not a stand-in for one set in `zk.xml` (the `-D` route loaded no
+`ScriptErrorListener` class; the `zk.xml` route did), and a probe `metainfo/zk/zk.xml` on the
+classpath needs `<config-name>` and `<depends>zul</depends>` or ZK's theme setup fails with a null
+`ThemeResolver`.
