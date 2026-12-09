@@ -8,9 +8,12 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Supplier;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
@@ -18,7 +21,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 /**
- * #81 D20: after a saved {@code WEB-INF/zk.xml}, every open pane on that docroot re-prepares and
+ * #81: after a saved {@code WEB-INF/zk.xml}, every open pane on that docroot re-prepares and
  * lands on one new launcher; the launcher that read the old file is stopped, once, by whichever
  * pane gets there first. The servers are Mockito stand-ins, so no process is spawned and
  * {@code destroy()} needs no {@code Application} (doc/lessons.md, 2026-08-04 item 22).
@@ -74,6 +77,33 @@ class SupersededServerTest {
 
         verify(other, never()).destroy();
         assertSame(other, service.serverFor(otherDocroot, CLASSPATH, aliveServer()));
+    }
+
+    /** A classpath change keeps the old launcher until the project closes; only a new zk.xml stops one. */
+    @Test
+    void aServerForTheSameDocrootWithAnotherClasspathIsLeftRunning() throws IOException {
+        writeZkXml(docroot, "<zk/>");
+        ManagedPreviewServer otherClasspath = service.serverFor(docroot, "other-classpath", aliveServer());
+
+        writeZkXml(docroot, "<zk><desktop-config/></zk>");
+        service.serverFor(docroot, CLASSPATH, aliveServer());
+
+        verify(otherClasspath, never()).destroy();
+    }
+
+    /** A pane whose prepare finishes after the project closed must not leave a JVM nobody will stop. */
+    @Test
+    void noServerStartsAfterTheServiceIsDisposed() {
+        service.dispose();
+        AtomicInteger starts = new AtomicInteger();
+
+        ManagedPreviewServer server = service.serverFor(docroot, CLASSPATH, () -> {
+            starts.incrementAndGet();
+            return aliveServer().get();
+        });
+
+        assertEquals(0, starts.get(), "no launcher may start after dispose()");
+        assertTrue(server.portFuture().isCompletedExceptionally(), "the pane must get a failure, not a server");
     }
 
     private static Supplier<ManagedPreviewServer> aliveServer() {

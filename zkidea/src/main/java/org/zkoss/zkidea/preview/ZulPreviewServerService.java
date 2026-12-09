@@ -77,6 +77,8 @@ public final class ZulPreviewServerService implements Disposable {
     private final Project project;
     /** Guarded by {@code this}: {@link #serverFor} reads, starts and stops as one step. */
     private final Map<ServerKey, ManagedPreviewServer> serversByKey = new HashMap<>();
+    /** Set by {@link #dispose()}; guarded by {@code this}, like {@link #serversByKey}. */
+    private boolean disposed;
 
     public ZulPreviewServerService(Project project) {
         this.project = project;
@@ -151,15 +153,21 @@ public final class ZulPreviewServerService implements Disposable {
     /**
      * The running server for this docroot, classpath and the docroot's current {@code zk.xml},
      * started through {@code start} when there is none (or it died). Any server of the same docroot
-     * and classpath that read a different {@code zk.xml} is then stopped and forgotten (#81 D20).
+     * and classpath that read a different {@code zk.xml} is then stopped and forgotten (#81).
      *
      * <p>Every open pane on the docroot re-prepares after a saved {@code zk.xml}, so this runs once
      * per pane. The first call starts the new server and stops the old one; later calls find the
      * new server running and nothing left to stop. Reading the file, starting and stopping happen
      * under one lock, so a slower caller that read the file earlier cannot stop the newer server.
+     *
+     * <p>After {@link #dispose()} nothing starts: a prepare still running when the project closed
+     * would otherwise leave a launcher JVM that nobody stops.
      */
     synchronized ManagedPreviewServer serverFor(Path docroot, String classpathSignature,
                                                 Supplier<ManagedPreviewServer> start) {
+        if (disposed) {
+            return ManagedPreviewServer.failed(new IllegalStateException("the project is closing"));
+        }
         ServerKey key = serverKey(docroot, classpathSignature);
         ManagedPreviewServer server = serversByKey.get(key);
         if (server == null || !server.isAlive()) {
@@ -578,6 +586,7 @@ public final class ZulPreviewServerService implements Disposable {
 
     @Override
     public synchronized void dispose() {
+        disposed = true;
         for (ManagedPreviewServer server : serversByKey.values()) {
             server.destroy();
         }
