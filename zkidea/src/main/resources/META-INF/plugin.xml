@@ -338,6 +338,8 @@
                implementation="org.zkoss.zkidea.liveTemplates.ZkLiveTemplatesProvider" />
           <fileEditorProvider implementation="org.zkoss.zkidea.preview.ZulPreviewFileEditorProvider" />
           <projectService serviceImplementation="org.zkoss.zkidea.preview.ZulPreviewServerService" />
+          <!-- #76 -->
+          <errorHandler implementation="com.intellij.diagnostic.JetBrainsMarketplaceErrorReportSubmitter" />
      </extensions>
 
      <extensions defaultExtensionNs="com.intellij">

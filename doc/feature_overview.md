@@ -207,6 +207,16 @@ All four are `DumbAwareAction` subclasses that simply open a URL in the browser 
 ### Registration
 Defined in `plugin.xml` as an action group `ZK_Feedback_Group` added to `HelpMenu` after `HelpTopics`.
 
+### Marketplace exception reporting (since 2.0.0, issue #76)
+Exceptions and freezes attributed to this plugin can be reported to JetBrains Marketplace,
+where they appear under the **Exceptions** and **Freezes** tabs of the plugin's Marketplace page.
+It uses the platform's own `com.intellij.diagnostic.JetBrainsMarketplaceErrorReportSubmitter`,
+registered as an `errorHandler` extension in `plugin.xml`; the plugin has no Java class for it.
+Users see each report in the IDE error dialog and choose whether to send it, unless they have
+enabled automatic error reporting to JetBrains, in which case reports are sent without asking.
+Locked by `MarketplaceErrorHandlerTest`; manual check in
+[marketplace-exception-reporting-manual-test.md](marketplace-exception-reporting-manual-test.md).
+
 ---
 
 ## 10. Layout Preview (since 1.0.0)

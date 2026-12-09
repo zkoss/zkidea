@@ -106,3 +106,8 @@ tasks.named('test') {
     // ZulPreviewLauncherSeamTest reads manual-test/, a sibling of this project's directory.
     systemProperty 'zkidea.repoRoot', rootProject.projectDir.absolutePath
 }
+
+// Open the ZK 11 fixture project in the sandbox IDE, so a manual check starts on a ZK project.
+tasks.named('runIde') {
+    args = ["${rootProject.projectDir}/manual-test-zk11"]
+}
