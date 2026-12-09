@@ -28,3 +28,5 @@ the page from the launcher that is already running. Close the `index.zul` tab an
 the plugin sees a changed `zk.xml`, starts a new launcher, and the theme follows the edit.
 Break the file (delete a closing tag), close and reopen the tab, and the preview shows a yellow
 notice bar at the top saying the file was ignored, while the page still renders.
+
+Step-by-step manual test cases (M1–M8), in Traditional Chinese: `doc/zk-xml-preview-manual-test.md`.
