@@ -359,6 +359,9 @@
           <localInspection shortName="ZkRenamedCssVariable" displayName="CSS variable renamed in ZK 11"
                groupName="ZK" enabledByDefault="true" level="WARNING"
                implementationClass="org.zkoss.zkidea.inspection.ZkRenamedCssVariableInspection" />
+          <!-- #89 -->
+          <completion.contributor language="XML"
+               implementationClass="org.zkoss.zkidea.marble.UtilityClassCompletionContributor" />
      </extensions>
 
      <extensions defaultExtensionNs="com.intellij">
