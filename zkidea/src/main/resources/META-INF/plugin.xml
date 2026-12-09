@@ -350,6 +350,11 @@
                implementationClass="org.zkoss.zkidea.lang.CtrlKeysAnnotator" />
           <completion.contributor language="XML"
                implementationClass="org.zkoss.zkidea.completion.CtrlKeysCompletionContributor" />
+          <!-- #94 -->
+          <completion.contributor language="XML"
+               implementationClass="org.zkoss.zkidea.completion.StubonlyDescendantsCompletionContributor" />
+          <annotator language="XML"
+               implementationClass="org.zkoss.zkidea.lang.StubonlyDescendantsAnnotator" />
      </extensions>
 
      <extensions defaultExtensionNs="com.intellij">

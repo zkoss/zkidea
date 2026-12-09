@@ -39,6 +39,9 @@ import java.net.MalformedURLException;
 import java.net.URI;
 import java.net.URL;
 import java.nio.file.Path;
+import java.util.Arrays;
+import java.util.Set;
+import java.util.stream.Collectors;
 
 /**
  * Project-level service that supplies schema-based XML element descriptors for ZK files
@@ -99,6 +102,21 @@ public class ZkDomElementDescriptorHolder {
 			return new ZulChildCompletionDescriptor(descriptor);
 		}
 		return descriptor;
+	}
+
+	/**
+	 * The bare names of the elements in the ZUL schema {@code file} uses, the same source as tag
+	 * completion (issue #94); empty when there is no schema.
+	 */
+	@NotNull
+	public Set<String> getZulElementNames(@NotNull PsiFile file) {
+		XmlNSDescriptorImpl schema = getSchemaDescriptor(file, FileKind.ZUL_FILE);
+		if (schema == null) {
+			return Set.of();
+		}
+		return Arrays.stream(schema.getRootElementsDescriptors(null))
+				.map(XmlElementDescriptor::getName)
+				.collect(Collectors.toUnmodifiableSet());
 	}
 
 	/** The parsed schema {@code file} is checked against. Package-private for tests. */
