@@ -26,5 +26,5 @@ mvn jetty:run
 | `src/main/webapp/theme.css` | #93 | Renamed ZK 11 CSS variables are flagged; `--zk-button-border-radius` is not |
 | `src/main/webapp/WEB-INF/zk.xml` | #92, #96 | The `csp-*` elements under `<system-config>` are completed and not reported |
 
-The fixtures for #89, #93 and #94 describe the expected behavior of features that are
+The fixtures for #89 and #93 describe the expected behavior of features that are
 not implemented yet.
