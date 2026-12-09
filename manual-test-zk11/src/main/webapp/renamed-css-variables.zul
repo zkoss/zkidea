@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Issue 93: CSS variables renamed in ZK 11, in ZUL style attributes and style content.
+     What to expect is in README.md. A double hyphen is not allowed inside an XML comment,
+     so no variable name is written in a comment on this page. -->
+<zk xmlns="http://www.zkoss.org/2005/zul">
+	<style src="theme.css"/>
+	<style>
+		.page-panel { --zk-container-background: #fafafa; color: var(--zk-input-disable-color); }
+		.page-panel-new { background: var(--zk-container-background-color); }
+	</style>
+	<vlayout>
+		<div style="--zk-menu-background: #fff; color: var(--zk-checked-color); border-color: var(--zk-input-disable-color)">
+			<label value="AC-3 and AC-5: three old names in one style attribute, all flagged"/>
+		</div>
+		<div style="--zk-menu-background-color: #fff">
+			<label value="AC-7: a new name, not flagged"/>
+		</div>
+		<div sclass="page-panel" style="border-radius: var(--zk-button-border-radius)">
+			<label value="AC-6: a variable that was not renamed, not flagged"/>
+		</div>
+		<label value="var(--zk-menu-background) in a label value is not flagged"/>
+	</vlayout>
+</zk>

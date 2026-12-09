@@ -355,6 +355,10 @@
                implementationClass="org.zkoss.zkidea.completion.StubonlyDescendantsCompletionContributor" />
           <annotator language="XML"
                implementationClass="org.zkoss.zkidea.lang.StubonlyDescendantsAnnotator" />
+          <!-- #93 -->
+          <localInspection shortName="ZkRenamedCssVariable" displayName="CSS variable renamed in ZK 11"
+               groupName="ZK" enabledByDefault="true" level="WARNING"
+               implementationClass="org.zkoss.zkidea.inspection.ZkRenamedCssVariableInspection" />
      </extensions>
 
      <extensions defaultExtensionNs="com.intellij">

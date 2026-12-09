@@ -23,8 +23,9 @@ mvn jetty:run
 | `src/main/webapp/no-xmlns.zul` | #96, #95 | Completion without an `xmlns` declaration; `ctrlKeys` on `borderlayout` |
 | `src/main/webapp/vm-hint.zul` | #57 | Ctrl+Click on `vm` / `greeting` resolves through the `<!-- @init('...') -->` hint; Ctrl+Click on the class name inside the hint opens the class. This page is an editor fixture only: it fails at runtime because no `viewModel` argument is passed |
 | `src/main/webapp/ctrlkeys.zul` | #95 | `ctrlKeys`: valid values show no warning, each invalid token is warned with its reason, Ctrl+Space after `#` lists the navigation keys. This page is an editor fixture only: its invalid values make ZK report errors at runtime |
-| `src/main/webapp/theme.css` | #93 | Renamed ZK 11 CSS variables are flagged; `--zk-button-border-radius` is not |
+| `src/main/webapp/theme.css` | #93 | Each old name is flagged "Renamed in ZK 11 to '...'" (AC-1, AC-2); "Replace with '...'" changes only that name (AC-4); "Fix all 'CSS variable renamed in ZK 11' problems in file" replaces them all, the one-line `.my-menu` rule included (AC-5); `--zk-button-border-radius` (AC-6) and the new names in `.my-menu-new` (AC-7) are not flagged |
+| `src/main/webapp/renamed-css-variables.zul` | #93 | The old names in the first `div`'s `style` attribute and in the `<style>` content are flagged (AC-3) and "Fix all" replaces all of them (AC-5); the other `style` attributes, the `sclass` and the `label` value are not flagged. ZK 10 counterpart (AC-8): `manual-test/src/main/webapp/zk10-css-variables.css` |
 | `src/main/webapp/WEB-INF/zk.xml` | #92, #96 | The `csp-*` elements under `<system-config>` are completed and not reported |
 
-The fixtures for #89 and #93 describe the expected behavior of features that are
+The fixtures for #89 describe the expected behavior of a feature that is
 not implemented yet.

@@ -1,0 +1,9 @@
+/* #93, AC-8: this project uses ZK 10, where these are the right names. Nothing here may be flagged
+   as "Renamed in ZK 11". The same names are flagged in manual-test-zk11/src/main/webapp/theme.css. */
+.z-textbox[disabled] {
+	--zk-input-disable-color: gray;
+}
+.my-panel {
+	background: var(--zk-container-background);
+	--zk-menu-background: #fff;
+}
