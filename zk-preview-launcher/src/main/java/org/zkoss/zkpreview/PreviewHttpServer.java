@@ -12,6 +12,7 @@ import java.nio.file.Path;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.Optional;
+import java.util.OptionalInt;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ThreadFactory;
@@ -152,8 +153,8 @@ public final class PreviewHttpServer {
             // is unchanged and remains the contract, and the place a future programmatic
             // sink would tap (a server-side Consumer<RenderError> passed in here).
             send(exchange, 500, "text/html;charset=UTF-8",
-                    ErrorPageRenderer.render(r.getError(), reportEnv, readZulSource(path))
-                            .getBytes(StandardCharsets.UTF_8));
+                    withConfigNotice(ErrorPageRenderer.render(r.getError(), reportEnv, readZulSource(path)),
+                            engine.configWarning()).getBytes(StandardCharsets.UTF_8));
         }
     }
 
@@ -480,12 +481,16 @@ public final class PreviewHttpServer {
         return html.substring(0, at) + "<style>html{background:#fff}</style>" + html.substring(at);
     }
 
-    /** Matches the document {@code <body>} opening tag, with or without attributes. */
-    private static final Pattern BODY_OPEN = Pattern.compile("<body\\b[^>]*>", Pattern.CASE_INSENSITIVE);
+    /**
+     * A {@code <body>} opening tag, or the start of a script, a style or a comment, whose content
+     * is not markup: there a {@code <body} is text, as a browser reads it.
+     */
+    private static final Pattern BODY_OR_TEXT_START =
+            Pattern.compile("(?<body><body\\b[^>]*>)|<(?<text>script|style)\\b|<!--", Pattern.CASE_INSENSITIVE);
 
     /**
      * Names, on the page itself, a project {@code WEB-INF/zk.xml} the preview could not (fully)
-     * apply (#81 D15). The plugin never shows the launcher's stderr, so without this the preview
+     * apply (#81). The plugin never shows the launcher's stderr, so without this the preview
      * would silently differ from the real app. A fixed bar over the top of the page rather than a
      * block in the flow, so it does not move the page's own layout; the button removes it.
      *
@@ -494,8 +499,8 @@ public final class PreviewHttpServer {
      * {@code <body>}, no bar (the warning is still on stderr).
      */
     static String withConfigNotice(String html, Optional<String> warning) {
-        Matcher m = BODY_OPEN.matcher(html);
-        if (warning.isEmpty() || !m.find()) {
+        OptionalInt bodyStart = bodyContentStart(html);
+        if (warning.isEmpty() || bodyStart.isEmpty()) {
             return html;
         }
         String bar = "<div id=\"zkpreviewConfigWarning\" role=\"alert\" style=\"position:fixed;top:0;left:0;"
@@ -505,7 +510,39 @@ public final class PreviewHttpServer {
                 + "<button type=\"button\" aria-label=\"Dismiss\" onclick=\"this.parentNode.remove()\""
                 + " style=\"position:absolute;top:2px;right:6px;border:0;background:none;font-size:16px;"
                 + "cursor:pointer\">&times;</button></div>";
-        return html.substring(0, m.end()) + bar + html.substring(m.end());
+        int at = bodyStart.getAsInt();
+        return html.substring(0, at) + bar + html.substring(at);
+    }
+
+    /**
+     * Where the document's real body content starts. A project's {@code <embed>} renders in
+     * {@code <head>} and may hold {@code <body} inside a script, a style or a comment, so those are
+     * skipped rather than matched.
+     */
+    private static OptionalInt bodyContentStart(String html) {
+        Matcher m = BODY_OR_TEXT_START.matcher(html);
+        int from = 0;
+        while (m.find(from)) {
+            if (m.group("body") != null) {
+                return OptionalInt.of(m.end());
+            }
+            String end = m.group("text") != null ? "</" + m.group("text") : "-->";
+            int endAt = indexOfIgnoreCase(html, end, m.end());
+            if (endAt < 0) {
+                return OptionalInt.empty();
+            }
+            from = endAt + end.length();
+        }
+        return OptionalInt.empty();
+    }
+
+    private static int indexOfIgnoreCase(String text, String part, int from) {
+        for (int i = from; i <= text.length() - part.length(); i++) {
+            if (text.regionMatches(true, i, part, 0, part.length())) {
+                return i;
+            }
+        }
+        return -1;
     }
 
     /**

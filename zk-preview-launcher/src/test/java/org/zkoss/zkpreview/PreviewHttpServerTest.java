@@ -87,7 +87,7 @@ class PreviewHttpServerTest {
         }
     }
 
-    /** #81 D15: a zk.xml the preview could not fully apply is named on the page, not only on stderr. */
+    /** #81: a zk.xml the preview could not fully apply is named on the page, not only on stderr. */
     @Test
     void withConfigNotice_putsTheEscapedWarningAtTheStartOfBody() {
         String out = PreviewHttpServer.withConfigNotice(
@@ -99,6 +99,26 @@ class PreviewHttpServerTest {
         assertTrue(notice < out.indexOf("<div>page</div>"), out);
         assertTrue(out.contains("line 3: &lt;desktop-config&gt; &amp; more"), out);
         assertFalse(out.contains("<desktop-config>"), out);
+    }
+
+    /**
+     * A project's {@code <embed>} renders in {@code <head>} and may itself contain the strings
+     * {@code <body} and {@code </head>}, in a script, a style or a comment; the bar must still go
+     * into the document's real body.
+     */
+    @Test
+    void withConfigNotice_skipsBodyTagsInsideHeadScriptsStylesAndComments() {
+        String out = PreviewHttpServer.withConfigNotice("<html><head>"
+                        + "<script>var s = '</head><body class=\"fake1\">';</script>"
+                        + "<STYLE>/* <body class=\"fake2\"> */</STYLE>"
+                        + "<!-- </head><body class=\"fake3\"> -->"
+                        + "</head>\n<body class=\"real\"><div>page</div></body></html>",
+                Optional.of("warning"));
+
+        int notice = out.indexOf("id=\"zkpreviewConfigWarning\"");
+        assertTrue(notice > out.indexOf("<body class=\"real\">"), out);
+        assertTrue(notice < out.indexOf("<div>page</div>"), out);
+        assertEquals(1, countOccurrences(out, "zkpreviewConfigWarning"), out);
     }
 
     @Test

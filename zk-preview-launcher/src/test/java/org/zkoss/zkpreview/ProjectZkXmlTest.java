@@ -142,6 +142,20 @@ class ProjectZkXmlTest {
         assertTrue(tracker.getAttempts().isEmpty(), "no project class may be loaded: " + tracker.getAttempts());
     }
 
+    @ParameterizedTest(name = "T5 the notice also shows on the error page of a broken .zul [{0}]")
+    @MethodSource("variants")
+    void unparseableZkXmlIsNamedOnTheErrorPageToo(Variants.Named variant, @TempDir Path docroot) throws Exception {
+        ZkClasspathResolver.Resolution res = resolve(variant);
+        writeZkXml(docroot, "<zk><desktop-config>");
+        write(docroot.resolve("page.zul"), "<zk><button></zk>");
+
+        try (Served served = Served.start(res, docroot)) {
+            HttpResponse<String> page = served.get("/page.zul");
+            assertEquals(500, page.statusCode(), page::body);
+            assertTrue(page.body().contains(NOTICE_ID), () -> "the error page must show the notice: " + page.body());
+        }
+    }
+
     @ParameterizedTest(name = "T5b settings ZK would reject are dropped, isolation stays on [{0}]")
     @MethodSource("variants")
     void settingsZkWouldRejectCannotSwitchIsolationOff(Variants.Named variant, @TempDir Path docroot)
