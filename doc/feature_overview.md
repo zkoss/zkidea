@@ -391,6 +391,40 @@ The itemized limitation list (L-1 … L-15) and the still-open review findings l
 
 ---
 
+## ctrlKeys completion and checking (since 2.0.0, issue #95)
+
+### What it does
+In a `.zul` file, the value of the `ctrlKeys` attribute (on any ZUL component) gets completion of
+navigation key names after `#` (`home`, `end`, …, `f1`–`f12`, `tab`, `space`; invoked with
+Ctrl+Space, no auto-popup), and a WARNING over each invalid token that names the token and the
+reason, e.g. `Unknown navigation key "#pageup"` or `Invalid ctrlKeys "$a": Shift ($) supports only
+navigation keys, e.g. $#f1`.
+
+### Key classes
+
+| Class | Path | Role |
+|-------|------|------|
+| `CtrlKeysSyntax` | `lang/CtrlKeysSyntax.java` | Pure logic, no IntelliJ types. `check(value)` scans the value character by character the way ZK's client parser (`zul.Widget#setCtrlKeys`) does and returns one `Problem` (offsets within the value, message) per invalid token. `NAVIGATION_KEYS` is the list of names allowed after `#`. |
+| `CtrlKeysAnnotator` | `lang/CtrlKeysAnnotator.java` | `Annotator` on `XmlAttributeValue`. Shifts each `Problem` by the value's text offset and reports it as a WARNING. `isCtrlKeysValue()` is the shared guard: an unprefixed `ctrlKeys` attribute, on a tag whose namespace is empty or the ZUL namespace, in a file with the `.zul` extension (not `ZulDomUtil.isZKFile`, which also matches `zk.xml` and `lang-addon.xml`). |
+| `CtrlKeysCompletionContributor` | `completion/CtrlKeysCompletionContributor.java` | When the text before the caret ends with `#` plus letters or digits, offers `NAVIGATION_KEYS` with a start-only prefix matcher on the part after `#`, so `#f` lists only `f1`–`f12`. |
+
+### Rules
+- A token is zero or more modifiers (`^` Ctrl, `@` Alt, `$` Shift, `%` Meta) followed by one key: a
+  letter, a digit, or `#` plus the greedy run of letters and digits after it (`#homex` is one
+  unknown name, not `#home` + `x`). Letters and key names are case-insensitive.
+- Warned: `$` alone before a letter or digit (`$a`); an unknown name after `#` (`#f13`, `#pageup`)
+  or none at all (`#`); a repeated modifier in one token (`^^k`); a modifier with no key at the
+  end of the value (`^`, `^k@`); a key with no modifier (`k`); any other character (space, `-`).
+- Not warned: different modifiers combined (`^@k`, `^$a`), which ZK's parser accepts; an empty
+  value; a binding or EL value, i.e. the trimmed value starts with `@name(` or contains `${`.
+- Where ZK's parser stops at the first error, the check reports every invalid token. A modifier
+  left at the end of the value is reported although the parser ignores it.
+- Function keys are exactly `#f1`–`#f12`. ZK's parser reads the number with JavaScript
+  `parseInt`, so it also accepts forms such as `#f01` and `#f1x`; the check reports those.
+- `#tab` (ZK 9.5.1+) and `#space` (ZK 10.0.0+) are accepted for every ZK version.
+
+---
+
 ## Shared Utilities
 
 | Class | Path | Role |
@@ -420,6 +454,8 @@ All extensions and actions are registered in `zkidea/src/main/resources/META-INF
 | `projectService` | `ZkDomElementDescriptorHolder` | Schema choice and descriptor caching |
 | `xml.schemaProvider` | `ZkLibrarySchemaProvider` | ZUL / zk.xml namespace → module's schema |
 | `annotator` | `ZkXmlValidationAnnotator` | lang-addon.xml validation |
+| `annotator` | `CtrlKeysAnnotator` | `ctrlKeys` syntax warnings |
+| `completion.contributor` | `CtrlKeysCompletionContributor` | `ctrlKeys` navigation key completion |
 | `postStartupActivity` | `ZKProjectsManager` | Schema/archetype updates |
 | `postStartupActivity` | `ZKNews` | News notifications |
 | `postStartupActivity` | `ZulFileTypeRegistrar` | File type association fix |

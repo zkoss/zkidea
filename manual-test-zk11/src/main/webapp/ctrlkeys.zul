@@ -1,0 +1,34 @@
+<?page title="ctrlKeys manual test"?>
+<!-- #95: an editor fixture. The invalid values below make ZK report errors in the browser. -->
+<zk xmlns="http://www.zkoss.org/2005/zul">
+    <!-- Completion: put the caret after a # and press Ctrl+Space; after #f only f1 to f12 are listed. -->
+    <textbox ctrlKeys="^k#"/>
+
+    <!-- Valid: no warning. -->
+    <borderlayout height="100px" ctrlKeys="^k^h#f1@x%s$#down">
+        <center>
+            <label value="Valid on borderlayout"/>
+        </center>
+    </borderlayout>
+    <window ctrlKeys="^K#Home#space#tab"/>
+    <window ctrlKeys="^@k"/>
+    <window viewModel="@id('vm')" ctrlKeys="@load(vm.keys)"/>
+    <window ctrlKeys="${keys}"/>
+    <window ctrlKeys=""/>
+
+    <!-- Invalid: one warning over each marked token. -->
+    <window ctrlKeys="$a"/>
+    <window ctrlKeys="#f13"/>
+    <window ctrlKeys="#pageup"/>
+    <window ctrlKeys="#homex"/>
+    <window ctrlKeys="^"/>
+    <window ctrlKeys="^k@"/>
+    <window ctrlKeys="k"/>
+    <window ctrlKeys="^^k"/>
+    <textbox ctrlKeys="^k k$a#pageup"/>
+
+    <!-- Not checked: a native tag. -->
+    <div xmlns:n="native">
+        <n:div ctrlKeys="k"/>
+    </div>
+</zk>
