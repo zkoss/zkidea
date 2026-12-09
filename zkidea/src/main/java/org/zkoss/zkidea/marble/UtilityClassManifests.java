@@ -47,6 +47,8 @@ final class UtilityClassManifests {
         if (parsed != null && parsed.modificationStamp() == manifest.getModificationStamp()) {
             return parsed.catalog();
         }
+        // The stamp before the read, so content changed during the read is not cached as current.
+        long stamp = manifest.getModificationStamp();
         String text;
         try {
             text = VfsUtilCore.loadText(manifest);
@@ -54,7 +56,7 @@ final class UtilityClassManifests {
             LOG.warn("Cannot read the utility-class manifest " + manifest.getPath() + ": " + e.getMessage());
             return Optional.empty();
         }
-        parsed = new ParsedManifest(manifest.getModificationStamp(), parseCatalog(manifest, text));
+        parsed = new ParsedManifest(stamp, parseCatalog(manifest, text));
         manifest.putUserData(PARSED_KEY, parsed);
         return parsed.catalog();
     }
