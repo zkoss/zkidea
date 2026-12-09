@@ -241,7 +241,7 @@ public class ZkBindingReferenceProvider extends PsiReferenceProvider {
         if (vmAttrValue == null) return null;
         String vmId = ZulDomUtil.extractViewModelId(vmAttrValue);
         if (vmId == null) return null;
-        PsiClass vmClass = ZulDomUtil.resolveViewModelClass(element.getProject(), vmAttrValue);
+        PsiClass vmClass = ZulDomUtil.resolveViewModelClass(viewModelTag);
         if (vmClass == null) return null;
         String text = attrValue.getValue();
         if (text == null || text.isEmpty()) return null;
