@@ -1,9 +1,12 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!--
-  Bundled inside the launcher jar and served to ZK in place of any WEB-INF/zk.xml
-  under the user's own docroot (see MockServletContext): registers the isolation
-  hooks (RESEARCH.md U6), so a render does not resolve a user ViewModel/composer
-  class while isolation is on.
+  Bundled inside the launcher jar. This file registers the isolation hooks
+  (RESEARCH.md U6), so a render does not resolve a user ViewModel/composer class
+  while isolation is on. ZK reads it through org.zkoss.zk.config.path (see
+  AbstractRenderEngine and MockServletContextCore), after WEB-INF/zk.xml, which
+  holds only the allow-listed settings of the project's own file (see
+  ProjectZkXmlOverlay). So these settings win every setting the project also
+  declares, and a project file ZK rejects cannot take them along.
   Isolation is the default and the only mode the IntelliJ plugin uses.
 
   It can be turned off, which runs the project's real Composers/ViewModels: the

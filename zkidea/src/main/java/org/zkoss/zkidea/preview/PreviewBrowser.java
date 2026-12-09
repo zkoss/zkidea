@@ -25,4 +25,7 @@ interface PreviewBrowser extends Disposable {
 
     /** Re-fetches the current page (revalidating it rather than repainting from cache). */
     void reload();
+
+    /** Shows {@code url} instead of the current page: the preview moved to another launcher. */
+    void load(String url);
 }

@@ -11,6 +11,7 @@ import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.nio.file.Paths;
+import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -84,6 +85,56 @@ class PreviewHttpServerTest {
             server.stop();
             engine.close();
         }
+    }
+
+    /** #81: a zk.xml the preview could not fully apply is named on the page, not only on stderr. */
+    @Test
+    void withConfigNotice_putsTheEscapedWarningAtTheStartOfBody() {
+        String out = PreviewHttpServer.withConfigNotice(
+                "<html><head></head><body class=\"x\"><div>page</div></body></html>",
+                Optional.of("WEB-INF/zk.xml line 3: <desktop-config> & more"));
+
+        int notice = out.indexOf("id=\"zkpreviewConfigWarning\"");
+        assertTrue(notice > out.indexOf("<body class=\"x\">"), out);
+        assertTrue(notice < out.indexOf("<div>page</div>"), out);
+        assertTrue(out.contains("line 3: &lt;desktop-config&gt; &amp; more"), out);
+        assertFalse(out.contains("<desktop-config>"), out);
+    }
+
+    /**
+     * A project's {@code <embed>} renders in {@code <head>} and may itself contain the strings
+     * {@code <body} and {@code </head>}, in a script, a style or a comment; the bar must still go
+     * into the document's real body.
+     */
+    @Test
+    void withConfigNotice_skipsBodyTagsInsideHeadScriptsStylesAndComments() {
+        String out = PreviewHttpServer.withConfigNotice("<html><head>"
+                        + "<script>var s = '</head><body class=\"fake1\">';</script>"
+                        + "<STYLE>/* <body class=\"fake2\"> */</STYLE>"
+                        + "<!-- </head><body class=\"fake3\"> -->"
+                        + "</head>\n<body class=\"real\"><div>page</div></body></html>",
+                Optional.of("warning"));
+
+        int notice = out.indexOf("id=\"zkpreviewConfigWarning\"");
+        assertTrue(notice > out.indexOf("<body class=\"real\">"), out);
+        assertTrue(notice < out.indexOf("<div>page</div>"), out);
+        assertEquals(1, countOccurrences(out, "zkpreviewConfigWarning"), out);
+    }
+
+    /** Fail-open: with no real body to put it in, the page is served as it is. */
+    @Test
+    void withConfigNotice_noRealBodyLeavesThePageUnchanged() {
+        String noBody = "<html><head></head><div>page</div></html>";
+        String unterminatedScript = "<html><head><script>var s = '<body>';</head><body>page</body></html>";
+
+        assertEquals(noBody, PreviewHttpServer.withConfigNotice(noBody, Optional.of("warning")));
+        assertEquals(unterminatedScript, PreviewHttpServer.withConfigNotice(unterminatedScript, Optional.of("warning")));
+    }
+
+    @Test
+    void withConfigNotice_noWarningLeavesThePageUnchanged() {
+        String in = "<html><head></head><body><div>page</div></body></html>";
+        assertEquals(in, PreviewHttpServer.withConfigNotice(in, Optional.empty()));
     }
 
     private static int countOccurrences(String haystack, String needle) {

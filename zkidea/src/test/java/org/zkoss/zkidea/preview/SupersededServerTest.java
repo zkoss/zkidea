@@ -1,0 +1,260 @@
+package org.zkoss.zkidea.preview;
+
+import com.intellij.openapi.project.Project;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.List;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Supplier;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.fail;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+/**
+ * #81: after a saved {@code WEB-INF/zk.xml}, every open pane on that docroot re-prepares and
+ * lands on one new launcher; the launcher that read the old file is stopped, once, by whichever
+ * pane gets there first. The servers are Mockito stand-ins, so no process is spawned and
+ * {@code destroy()} needs no {@code Application} (doc/lessons.md, 2026-08-04 item 22).
+ */
+class SupersededServerTest {
+
+    private static final String CLASSPATH = "classpath-signature";
+    /** How long a test thread waits for another before the test fails; no test sleeps. */
+    private static final long WAIT_SECONDS = 5;
+
+    private final ZulPreviewServerService service = new ZulPreviewServerService(mock(Project.class));
+
+    @TempDir
+    Path docroot;
+    @TempDir
+    Path otherDocroot;
+
+    @Test
+    void aChangedZkXmlStartsANewServerAndStopsTheOldOne() throws IOException {
+        writeZkXml(docroot, "<zk/>");
+        ManagedPreviewServer old = service.serverFor(docroot, CLASSPATH, aliveServer());
+
+        writeZkXml(docroot, "<zk><desktop-config/></zk>");
+        ManagedPreviewServer replacement = aliveServer().get();
+        ManagedPreviewServer first = service.serverFor(docroot, CLASSPATH, () -> replacement);
+        ManagedPreviewServer second = service.serverFor(docroot, CLASSPATH, aliveServer());
+
+        assertSame(replacement, first);
+        assertSame(replacement, second, "a second pane on the docroot joins the new server");
+        verify(old, times(1)).destroy();
+        verify(replacement, never()).destroy();
+    }
+
+    @Test
+    void anUnchangedZkXmlKeepsTheRunningServer() throws IOException {
+        writeZkXml(docroot, "<zk/>");
+        ManagedPreviewServer running = service.serverFor(docroot, CLASSPATH, aliveServer());
+
+        writeZkXml(docroot, "<zk/>");
+        AtomicInteger starts = new AtomicInteger();
+        ManagedPreviewServer again = service.serverFor(docroot, CLASSPATH, () -> {
+            starts.incrementAndGet();
+            return aliveServer().get();
+        });
+
+        assertSame(running, again);
+        assertEquals(0, starts.get(), "a running server for the key must be reused without starting another");
+        verify(running, never()).destroy();
+    }
+
+    @Test
+    void aDeadServerForTheKeyIsReplacedByANewOne() throws IOException {
+        writeZkXml(docroot, "<zk/>");
+        ManagedPreviewServer dead = service.serverFor(docroot, CLASSPATH, () -> mock(ManagedPreviewServer.class));
+
+        ManagedPreviewServer replacement = aliveServer().get();
+        ManagedPreviewServer first = service.serverFor(docroot, CLASSPATH, () -> replacement);
+        ManagedPreviewServer second = service.serverFor(docroot, CLASSPATH, aliveServer());
+
+        assertSame(replacement, first, "a dead launcher must be started again");
+        assertSame(replacement, second);
+        verify(replacement, never()).destroy();
+        verify(dead, never()).destroy();
+    }
+
+    @Test
+    void anotherDocrootsServerIsLeftRunning() throws IOException {
+        writeZkXml(docroot, "<zk/>");
+        writeZkXml(otherDocroot, "<zk/>");
+        service.serverFor(docroot, CLASSPATH, aliveServer());
+        ManagedPreviewServer other = service.serverFor(otherDocroot, CLASSPATH, aliveServer());
+
+        writeZkXml(docroot, "<zk><desktop-config/></zk>");
+        service.serverFor(docroot, CLASSPATH, aliveServer());
+
+        verify(other, never()).destroy();
+        assertSame(other, service.serverFor(otherDocroot, CLASSPATH, aliveServer()));
+    }
+
+    /** A classpath change keeps the old launcher until the project closes; only a new zk.xml stops one. */
+    @Test
+    void aServerForTheSameDocrootWithAnotherClasspathIsLeftRunning() throws IOException {
+        writeZkXml(docroot, "<zk/>");
+        ManagedPreviewServer otherClasspath = service.serverFor(docroot, "other-classpath", aliveServer());
+
+        writeZkXml(docroot, "<zk><desktop-config/></zk>");
+        service.serverFor(docroot, CLASSPATH, aliveServer());
+
+        verify(otherClasspath, never()).destroy();
+    }
+
+    /** A pane whose prepare finishes after the project closed must not leave a JVM nobody will stop. */
+    @Test
+    void noServerStartsAfterTheServiceIsDisposed() {
+        service.dispose();
+        AtomicInteger starts = new AtomicInteger();
+
+        ManagedPreviewServer server = service.serverFor(docroot, CLASSPATH, () -> {
+            starts.incrementAndGet();
+            return aliveServer().get();
+        });
+
+        assertEquals(0, starts.get(), "no launcher may start after dispose()");
+        assertTrue(server.portFuture().isCompletedExceptionally(), "the pane must get a failure, not a server");
+    }
+
+    /** Closing the project runs dispose() on the EDT, so it must not wait for a launcher to start. */
+    @Test
+    void disposeDoesNotWaitForAStartInFlightAndDestroysItsServer() throws Exception {
+        CountDownLatch starting = new CountDownLatch(1);
+        CountDownLatch finishStart = new CountDownLatch(1);
+        ManagedPreviewServer candidate = aliveServer().get();
+        ExecutorService threads = Executors.newFixedThreadPool(2);
+        try {
+            Future<ManagedPreviewServer> preparing = threads.submit(() -> service.serverFor(docroot, CLASSPATH, () -> {
+                starting.countDown();
+                await(finishStart);
+                return candidate;
+            }));
+            assertTrue(starting.await(WAIT_SECONDS, TimeUnit.SECONDS), "the start never began");
+
+            awaitDone(threads.submit(service::dispose), "dispose() waited for the launcher start in flight");
+            finishStart.countDown();
+            ManagedPreviewServer server = awaitDone(preparing, "serverFor did not return");
+
+            verify(candidate, times(1)).destroy();
+            assertTrue(server.portFuture().isCompletedExceptionally(), "the pane must get a failure, not a server");
+        } finally {
+            finishStart.countDown();
+            threads.shutdownNow();
+        }
+    }
+
+    @Test
+    void twoConcurrentStartsForOneKeyKeepOneServerAndDestroyTheOther() throws Exception {
+        CountDownLatch bothStarting = new CountDownLatch(2);
+        List<ManagedPreviewServer> started = new CopyOnWriteArrayList<>();
+        Supplier<ManagedPreviewServer> start = () -> {
+            bothStarting.countDown();
+            await(bothStarting);
+            ManagedPreviewServer server = aliveServer().get();
+            started.add(server);
+            return server;
+        };
+        ExecutorService threads = Executors.newFixedThreadPool(2);
+        try {
+            Future<ManagedPreviewServer> first = threads.submit(() -> service.serverFor(docroot, CLASSPATH, start));
+            Future<ManagedPreviewServer> second = threads.submit(() -> service.serverFor(docroot, CLASSPATH, start));
+            assertTrue(bothStarting.await(WAIT_SECONDS, TimeUnit.SECONDS),
+                    "both starts must run at once, outside the service lock");
+            ManagedPreviewServer kept = awaitDone(first, "the first serverFor did not return");
+
+            assertSame(kept, awaitDone(second, "the second serverFor did not return"));
+            ManagedPreviewServer loser = started.get(0) == kept ? started.get(1) : started.get(0);
+            verify(loser, times(1)).destroy();
+            verify(kept, never()).destroy();
+        } finally {
+            threads.shutdownNow();
+        }
+    }
+
+    /** A pane that read the old zk.xml and then started slowly must not stop the newer server. */
+    @Test
+    void aStartBeganBeforeAZkXmlSaveCannotStopTheNewerServer() throws Exception {
+        writeZkXml(docroot, "<zk/>");
+        CountDownLatch starting = new CountDownLatch(1);
+        CountDownLatch finishStart = new CountDownLatch(1);
+        ManagedPreviewServer slowCandidate = aliveServer().get();
+        ExecutorService threads = Executors.newFixedThreadPool(2);
+        try {
+            Future<ManagedPreviewServer> slow = threads.submit(() -> service.serverFor(docroot, CLASSPATH, () -> {
+                starting.countDown();
+                await(finishStart);
+                return slowCandidate;
+            }));
+            assertTrue(starting.await(WAIT_SECONDS, TimeUnit.SECONDS), "the slow start never began");
+            writeZkXml(docroot, "<zk><desktop-config/></zk>");
+            ManagedPreviewServer newer = aliveServer().get();
+            ManagedPreviewServer fast = awaitDone(threads.submit(() -> service.serverFor(docroot, CLASSPATH,
+                    () -> newer)), "a start for the newer zk.xml waited for the slow one");
+            finishStart.countDown();
+
+            assertSame(newer, fast);
+            assertSame(newer, awaitDone(slow, "the slow serverFor did not return"),
+                    "the slow pane must join the server of the newer zk.xml");
+            verify(newer, never()).destroy();
+            verify(slowCandidate, times(1)).destroy();
+        } finally {
+            finishStart.countDown();
+            threads.shutdownNow();
+        }
+    }
+
+    /** Waits for another test thread; a timeout lets the caller go on, and its assertions then fail. */
+    private static void await(CountDownLatch latch) {
+        try {
+            latch.await(WAIT_SECONDS, TimeUnit.SECONDS);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
+    }
+
+    private static <T> T awaitDone(Future<T> future, String timeoutMessage) throws Exception {
+        try {
+            return future.get(WAIT_SECONDS, TimeUnit.SECONDS);
+        } catch (TimeoutException e) {
+            return fail(timeoutMessage);
+        } catch (ExecutionException e) {
+            return fail(e.getCause());
+        }
+    }
+
+    private static Supplier<ManagedPreviewServer> aliveServer() {
+        return () -> {
+            ManagedPreviewServer server = mock(ManagedPreviewServer.class);
+            when(server.isAlive()).thenReturn(true);
+            return server;
+        };
+    }
+
+    private static void writeZkXml(Path docroot, String content) throws IOException {
+        Path zkXml = docroot.resolve("WEB-INF/zk.xml");
+        Files.createDirectories(zkXml.getParent());
+        Files.writeString(zkXml, content, StandardCharsets.UTF_8);
+    }
+}

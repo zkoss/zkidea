@@ -14,7 +14,12 @@ import com.intellij.openapi.vfs.VirtualFile;
 import com.intellij.openapi.vfs.VirtualFileManager;
 import com.intellij.openapi.vfs.newvfs.BulkFileListener;
 import com.intellij.openapi.vfs.newvfs.events.VFileContentChangeEvent;
+import com.intellij.openapi.vfs.newvfs.events.VFileCopyEvent;
+import com.intellij.openapi.vfs.newvfs.events.VFileCreateEvent;
+import com.intellij.openapi.vfs.newvfs.events.VFileDeleteEvent;
 import com.intellij.openapi.vfs.newvfs.events.VFileEvent;
+import com.intellij.openapi.vfs.newvfs.events.VFileMoveEvent;
+import com.intellij.openapi.vfs.newvfs.events.VFilePropertyChangeEvent;
 import com.intellij.testFramework.LightVirtualFile;
 import com.intellij.ui.EditorNotificationPanel;
 import com.intellij.ui.components.ActionLink;
@@ -55,9 +60,9 @@ import java.util.List;
  * they were absent from any non-JetBrains boot runtime; a class that mentions them fails
  * <em>verification</em> where they are missing, which killed the whole {@code .zul} editor rather
  * than just the preview (issue #66). Everything JCEF lives behind {@link PreviewBrowser}, reached
- * only through {@link JcefPreviewBrowser#create} once {@link JcefAvailability#probe()} says JCEF is
- * usable. {@code PreviewEditorLinkageTest} guards this by linking the class with the JCEF packages
- * hidden.
+ * only through {@link PreviewBrowserFactory#JCEF} once {@link JcefAvailability#probe()} says JCEF
+ * is usable. {@code PreviewEditorLinkageTest} guards this by linking the class with the JCEF
+ * packages hidden.
  *
  * <p>Teardown: the browser, the refresh {@link MergingUpdateQueue}, and the VFS
  * message-bus connection are all registered with {@code this} as their parent
@@ -82,10 +87,18 @@ final class ZulPreviewFileEditor extends UserDataHolderBase implements FileEdito
     /** Non-null when the embedded browser (JCEF) is unavailable: the why + how-to-fix used by the
      * external-browser fallback card (P1). Null when JCEF is available. */
     private final JcefAvailability.Diagnosis jcefDiagnosis;
+    private final PreviewBrowserFactory browsers;
     private final PropertyChangeSupport propertyChangeSupport = new PropertyChangeSupport(this);
 
     private PreviewBrowser browser;
+    /** The external-browser card on show, replaced (not stacked) when the preview moves. */
+    private JComponent externalCard;
     private volatile String previewUrl;
+    /** The docroot's {@code WEB-INF/zk.xml} (VFS path) whose saves re-prepare this pane; null until
+     * a target resolves. Kept across a failed re-prepare, so the next save tries again. */
+    private volatile String zkXml;
+    /** Counts prepare requests (EDT only); an outcome from an older request than the newest is dropped. */
+    private int prepareGeneration;
     private volatile boolean disposed;
     /** The render target (build tool / docroot layout / resolved ZK jars) of the last preview
      * attempt, for the GitHub report links. Null until a target resolves -- the reporter then
@@ -95,7 +108,12 @@ final class ZulPreviewFileEditor extends UserDataHolderBase implements FileEdito
     private LightVirtualFile renderedHtmlDump;
 
     ZulPreviewFileEditor(@NotNull Project project, @NotNull VirtualFile file) {
+        this(project, file, PreviewBrowserFactory.JCEF);
+    }
+
+    ZulPreviewFileEditor(@NotNull Project project, @NotNull VirtualFile file, @NotNull PreviewBrowserFactory browsers) {
         this.project = project;
+        this.browsers = browsers;
         this.file = file;
         this.cardLayout = new CardLayout();
         this.component = new JPanel(cardLayout);
@@ -123,7 +141,7 @@ final class ZulPreviewFileEditor extends UserDataHolderBase implements FileEdito
         // When JCEF is unavailable we don't stop here: the preview server still renders over
         // localhost, so we start it anyway and offer an external-browser fallback once it's READY
         // (see startPreview). The diagnosis explains *why* the in-pane browser is missing (P1).
-        this.jcefDiagnosis = JcefAvailability.probe();
+        this.jcefDiagnosis = browsers.unavailability();
 
         cardLayout.show(component, CARD_LOADING);
         MergingUpdateQueue refreshQueue = new MergingUpdateQueue(
@@ -151,29 +169,55 @@ final class ZulPreviewFileEditor extends UserDataHolderBase implements FileEdito
         });
     }
 
+    /**
+     * Asks for the preview, the first time the pane shows and again after each saved {@code zk.xml}
+     * (#81). Only the newest request's outcome is shown: a newer request can stop the launcher
+     * an older one waits on, and the older one's error may arrive last.
+     */
     private void startPreview() {
+        int generation = ++prepareGeneration;
         ZulPreviewServerService.getInstance(project).preparePreview(file, result -> {
-            if (disposed) {
-                return;
-            }
-            reportEnvironment = result.getEnvironment();
-            if (result.getStatus() == PreviewResult.Status.READY) {
-                previewUrl = "http://localhost:" + result.getPort() + result.getRequestPath();
-                if (jcefDiagnosis != null) {
-                    showExternalBrowserFallback(jcefDiagnosis, previewUrl);
-                } else {
-                    showRender(previewUrl);
-                }
-            } else {
-                showMessage(result.getMessage());
+            if (!disposed && generation == prepareGeneration) {
+                showResult(result);
             }
         });
     }
 
+    private void showResult(PreviewResult result) {
+        reportEnvironment = result.getEnvironment();
+        result.getZkXml().ifPresent(path -> zkXml = path);
+        if (result.getStatus() != PreviewResult.Status.READY) {
+            showMessage(result.getMessage());
+            return;
+        }
+        String shownUrl = previewUrl;
+        previewUrl = "http://localhost:" + result.getPort() + result.getRequestPath();
+        if (jcefDiagnosis != null) {
+            showExternalBrowserFallback(jcefDiagnosis, previewUrl);
+        } else if (browser == null) {
+            showRender(previewUrl);
+        } else {
+            updateRender(shownUrl);
+        }
+    }
+
     /**
-     * Puts the render in the pane. The browser is built through {@link JcefPreviewBrowser}'s
-     * factory, so this method -- and therefore this class -- carries no JCEF type of its own
-     * (issue #66; see the class comment).
+     * Brings the existing browser up to date: the same URL means the same launcher, so the page is
+     * reloaded as on a {@code .zul} save; a new URL means a new launcher (a saved {@code zk.xml}).
+     */
+    private void updateRender(String shownUrl) {
+        if (previewUrl.equals(shownUrl)) {
+            browser.reload();
+        } else {
+            browser.load(previewUrl);
+        }
+        cardLayout.show(component, CARD_BROWSER);
+    }
+
+    /**
+     * Puts the render in the pane. The browser is built through {@link PreviewBrowserFactory}, so
+     * this method -- and therefore this class -- carries no JCEF type of its own (issue #66; see the
+     * class comment).
      *
      * <p>Building it can still fail on an IDE where JCEF is present and reports itself supported:
      * the native side may not start. Nothing catches a throw from here otherwise -- this runs in
@@ -184,7 +228,7 @@ final class ZulPreviewFileEditor extends UserDataHolderBase implements FileEdito
      */
     private void showRender(String url) {
         try {
-            browser = JcefPreviewBrowser.create(url, this::showRenderedHtml);
+            browser = browsers.create(url, this::showRenderedHtml);
         } catch (Throwable failure) {
             showExternalBrowserFallback(JcefAvailability.initializationFailed(failure), url);
             return;
@@ -220,6 +264,10 @@ final class ZulPreviewFileEditor extends UserDataHolderBase implements FileEdito
                         area.getText(), currentSource(), reportEnvironment)));
         panel.add(bar, BorderLayout.SOUTH);
 
+        if (externalCard != null) {
+            component.remove(externalCard);
+        }
+        externalCard = panel;
         component.add(panel, CARD_EXTERNAL);
         cardLayout.show(component, CARD_EXTERNAL);
     }
@@ -276,8 +324,12 @@ final class ZulPreviewFileEditor extends UserDataHolderBase implements FileEdito
      * without-save does not refresh in v1, only VFS content changes (i.e. after the
      * file is written to disk).
      *
-     * <p>Refreshes via {@code reload()} rather than {@code loadURL(previewUrl)}. The URL never
-     * changes for the life of this editor, so re-loading it is an ordinary same-URL navigation
+     * <p>A saved, created, deleted or renamed {@code WEB-INF/zk.xml} of this pane's docroot goes
+     * through the same queue but prepares the preview again (#81): the launcher read the old
+     * file at startup, so only a new launcher shows the change.
+     *
+     * <p>Refreshes via {@code reload()} rather than {@code loadURL(previewUrl)}. The URL changes only
+     * when the preview moves to a new launcher, so re-loading it is an ordinary same-URL navigation
      * that Chromium is free to answer out of its own cache -- and did: a live session was found
      * repainting the pre-edit render from {@code jcef_cache} while the server already had the new
      * one, and since the pane only refreshes on save, nothing would ever have corrected it. A
@@ -290,19 +342,52 @@ final class ZulPreviewFileEditor extends UserDataHolderBase implements FileEdito
         project.getMessageBus().connect(this).subscribe(VirtualFileManager.VFS_CHANGES, new BulkFileListener() {
             @Override
             public void after(@NotNull List<? extends VFileEvent> events) {
+                String watchedZkXml = zkXml;
                 for (VFileEvent event : events) {
-                    if (event instanceof VFileContentChangeEvent && file.equals(event.getFile())) {
+                    if (watchedZkXml != null && touchesFile(watchedZkXml, event)) {
+                        refreshQueue.queue(Update.create("zk-xml-reprepare", () ->
+                                ApplicationManager.getApplication().invokeLater(() -> {
+                                    if (!disposed) {
+                                        startPreview();
+                                    }
+                                })));
+                    } else if (event instanceof VFileContentChangeEvent && file.equals(event.getFile())) {
                         refreshQueue.queue(Update.create("zul-preview-reload", () ->
                                 ApplicationManager.getApplication().invokeLater(() -> {
                                     if (browser != null && previewUrl != null) {
                                         browser.reload();
                                     }
                                 })));
-                        return;
                     }
                 }
             }
         });
+    }
+
+    /**
+     * Whether {@code event} can change the file at {@code path} (a VFS path, {@code /} separators):
+     * it writes, creates, deletes, renames, moves or copies that file or a directory above it. A
+     * rename or move counts from either side: moving {@code zk.xml} away removes it, moving one in
+     * brings it back. A copy counts only at its destination; its source is left as it was.
+     */
+    static boolean touchesFile(String path, VFileEvent event) {
+        return changedPaths(event).stream().anyMatch(changed -> isSameOrAbove(changed, path));
+    }
+
+    private static List<String> changedPaths(VFileEvent event) {
+        if (event instanceof VFilePropertyChangeEvent change) {
+            return change.isRename() ? List.of(change.getOldPath(), change.getNewPath()) : List.of();
+        }
+        if (event instanceof VFileMoveEvent move) {
+            return List.of(move.getOldPath(), move.getNewPath());
+        }
+        boolean changesPath = event instanceof VFileContentChangeEvent || event instanceof VFileCreateEvent
+                || event instanceof VFileDeleteEvent || event instanceof VFileCopyEvent;
+        return changesPath ? List.of(event.getPath()) : List.of();
+    }
+
+    private static boolean isSameOrAbove(String changed, String path) {
+        return path.equals(changed) || path.startsWith(changed + "/");
     }
 
     /**

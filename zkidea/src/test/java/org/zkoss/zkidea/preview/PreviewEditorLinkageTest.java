@@ -56,6 +56,16 @@ class PreviewEditorLinkageTest {
                 "the editor provider must link without JCEF");
     }
 
+    /** The pane's default browser factory is initialized when a pane is built, JCEF or not. */
+    @Test
+    void browserFactory_initializesWithNoJcefClassesReachable() {
+        ClassLoader noJcef = new JcefHidingClassLoader();
+
+        assertDoesNotThrow(
+                () -> Class.forName(PreviewBrowserFactory.class.getName(), true, noJcef),
+                "the browser factory must link without JCEF, or building any preview pane fails");
+    }
+
     /**
      * The availability probe is the one place allowed to touch {@code JBCefApp}, so it must survive
      * the class being unreachable and turn that into a diagnosis rather than an error.

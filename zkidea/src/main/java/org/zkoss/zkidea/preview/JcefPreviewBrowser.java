@@ -58,6 +58,11 @@ final class JcefPreviewBrowser implements PreviewBrowser {
     }
 
     @Override
+    public void load(String url) {
+        browser.loadURL(url);
+    }
+
+    @Override
     public void dispose() {
         Disposer.dispose(browser);
     }

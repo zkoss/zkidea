@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Issue #81: compare this page in the Layout Preview with Jetty. -->
+<zk xmlns="http://www.zkoss.org/2005/zul">
+    <window title="WEB-INF/zk.xml in the preview" border="normal" width="480px">
+        <vlayout spacing="12px">
+            <label value="The window and the button use the sapphire theme (blue headers), not iceblue."/>
+            <button label="A sapphire button"/>
+            <div sclass="zkxml-theme-uri">
+                <label value="Red dashed border: css/custom.css came from theme-uri."/>
+            </div>
+            <div sclass="zkxml-embed">
+                <label value="Yellow background: the style came from embed."/>
+            </div>
+        </vlayout>
+    </window>
+</zk>
