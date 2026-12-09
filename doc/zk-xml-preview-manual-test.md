@@ -1,6 +1,6 @@
 # 手動測試：Layout Preview 套用專案 `WEB-INF/zk.xml`（#81）
 
-自動測試已涵蓋合併規則與隔離（`ProjectZkXmlTest`、`ProjectZkXmlOverlayTest`、`PreferredThemeTest`、`PreviewServerKeyTest`）。本文件只驗證「真正的 IDE 裡看得到」的部分：JCEF 預覽畫面、提示列、改檔後換新 launcher。
+自動測試已涵蓋合併規則與隔離（`ProjectZkXmlTest`、`ProjectZkXmlOverlayTest`、`PreferredThemeTest`、`PreviewServerKeyTest`），以及存檔 `zk.xml` 後重新準備預覽、停掉舊 launcher 的邏輯（`ZkXmlEventMatchTest`、`SupersededServerTest`、`ZkXmlSaveRefreshesPreviewTest`）。本文件只驗證「真正的 IDE 裡看得到」的部分：JCEF 預覽畫面、提示列、存檔後 JCEF 畫面換到新 launcher。
 
 ## 準備
 
@@ -30,13 +30,14 @@
 
 3. 若有開 Jetty 對照組，兩邊畫面應一致。
 
-### M2 改 `zk.xml` 後重開分頁才生效（D14）
+### M2 存檔 `zk.xml` 後，開著的預覽自動更新（D14、D20）
 
 1. 預覽開著時，把 `WEB-INF/zk.xml` 的 `sapphire` 改成 `iceblue`，存檔。
-2. 預期：開著的預覽**不變**（仍是 sapphire）。這是已知行為，不算失敗。
-3. 關掉 `index.zul` 分頁，再打開。
-4. 預期：預覽改成 iceblue 佈景。
-5. 改回 `sapphire`，關掉再開分頁，確認又變回 sapphire。
+2. 預期：**不必重開** `index.zul` 分頁，幾秒內預覽自動變成 iceblue 佈景。新 launcher 啟動要幾秒，這段時間仍顯示舊畫面，不會變成空白。
+3. 確認舊 launcher 已停：在終端機執行 `ps aux | grep '[z]k-preview-launcher' | grep manual-test-zkxml`，應只剩一個 process。
+4. 同一 docroot 開兩個預覽：在 `src/main/webapp/` 新增 `second.zul`（內容 `<window title="second" border="normal"><button label="OK"/></window>`），打開它，讓 `index.zul` 與 `second.zul` 兩個預覽都顯示過一次。
+5. 把 `sapphire` 改回，存檔。預期：兩個分頁都自動變回 sapphire，第 3 步的指令仍只列出一個 process。
+6. 刪掉 `second.zul`。
 
 ### M3 壞掉的 `zk.xml` 會提示，且頁面照常渲染（Scenario 5、D15）
 
