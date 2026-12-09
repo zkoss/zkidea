@@ -433,7 +433,9 @@ resolved and is kept here only so the ID does not get reused.
     resources, for one) is applied unfiltered, as before #81. One that sets
     `org.zkoss.zk.config.path` now stops the launcher (FR-25).
   - On ZK older than 8.0.2, `<library-property>` accepts only `<value>`: a kept `<list>` form makes
-    ZK skip that property and the project's later settings. The isolation hooks are unaffected.
+    ZK skip that property and the project's later settings. The isolation hooks should be unaffected,
+    since those versions also read the config path in a separate step; that comes from their
+    bytecode, and the launcher has not been run on them.
 
 ### 4.4 Known gaps carried from the design record
 - **L-12 Addon-only classpaths.** The ZK-jar *presence* gate (`isZkJar`) recognizes core + known
