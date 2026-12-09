@@ -63,7 +63,7 @@ class ProjectZkXmlTest {
         return Variants.both();
     }
 
-    // ---- T1 / T2: the planned settings reach the page -----------------------------------------
+    // ---- T1 / T2: the allowed settings reach the page -----------------------------------------
 
     @ParameterizedTest(name = "T1 theme-uri links the project stylesheet, which is served [{0}]")
     @MethodSource("variants")
@@ -159,9 +159,9 @@ class ProjectZkXmlTest {
         }
     }
 
-    @ParameterizedTest(name = "T5b settings ZK would reject are dropped, isolation stays on [{0}]")
+    @ParameterizedTest(name = "T5b settings ZK would reject are dropped, so later settings still apply [{0}]")
     @MethodSource("variants")
-    void settingsZkWouldRejectCannotSwitchIsolationOff(Variants.Named variant, @TempDir Path docroot)
+    void rejectedShapesAreDroppedSoLaterSettingsStillApply(Variants.Named variant, @TempDir Path docroot)
             throws Exception {
         ZkClasspathResolver.Resolution res = resolve(variant);
         writeZkXml(docroot, "<zk>"
@@ -214,7 +214,8 @@ class ProjectZkXmlTest {
     }
 
     /**
-     * T9's positive control (lessons #23): the same property and page, set through a classpath
+     * T9's positive control ({@code doc/lessons.md}, "## 23. Measure a marker on the classpath the test
+     * runs on"): the same property and page, set through a classpath
      * {@code metainfo/zk/zk.xml}, which the launcher does not filter, does make ZK load the class. So
      * T9's empty tracker means the filter dropped the property, not that the page never reads it.
      */
@@ -240,7 +241,14 @@ class ProjectZkXmlTest {
 
     /**
      * The JDK parser accepts an XML 1.1 file and its {@code &#1;}, but the file ZK reads is written
-     * as XML 1.0, where that character is illegal, so ZK's own parser rejects the whole file.
+     * as XML 1.0, where that character is illegal, so ZK's own parser would reject the whole file.
+     * Defence in depth, with two layers, so this test stays green while either one holds:
+     * <ul>
+     *   <li>the overlay ignores an XML 1.1 file as a whole, pinned alone by
+     *   {@code ProjectZkXmlOverlayTest.xml11ProjectFileIsIgnoredWithAWarning};</li>
+     *   <li>the hooks sit in their own file, which a rejected {@code /WEB-INF/zk.xml} cannot take
+     *   along, pinned alone by {@link #rejectedWebInfZkXmlKeepsTheHooks}.</li>
+     * </ul>
      */
     @ParameterizedTest(name = "T11 an XML 1.1 zk.xml with a control character keeps isolation [{0}]")
     @MethodSource("variants")
@@ -538,7 +546,8 @@ class ProjectZkXmlTest {
     /**
      * The variant's jars plus a classes directory holding a {@code metainfo/zk/zk.xml} with
      * {@code settings}. ZK orders such files by {@code <depends>}, and theme setup needs this one to
-     * come after {@code zul} (lessons #23).
+     * come after {@code zul} ({@code doc/lessons.md}, "## 23. Measure a marker on the classpath the
+     * test runs on").
      */
     private static List<File> withClasspathZkXml(ZkClasspathResolver.Resolution res, Path classes, String settings)
             throws Exception {
