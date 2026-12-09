@@ -185,8 +185,9 @@ public abstract class AbstractRenderEngine implements RenderEngine {
         Class<?> uiFactory = (Class<?>) config.getClass().getMethod("getUiFactoryClass").invoke(config);
         if (uiFactory == null || !ISOLATION_UI_FACTORY.equals(uiFactory.getName())) {
             throw new IllegalStateException("ZK did not register the preview's isolation hooks (ui factory: "
-                    + uiFactory + "), so the preview will not render. A metainfo/zk/zk.xml on the project's"
-                    + " classpath that sets " + CONFIG_PATH_PROPERTY + " causes this.");
+                    + uiFactory + "), so the preview will not render. Possible causes: a metainfo/zk/zk.xml or"
+                    + " metainfo/zk/config.xml on the project's classpath that sets " + CONFIG_PATH_PROPERTY
+                    + ", or a damaged launcher jar.");
         }
     }
 
