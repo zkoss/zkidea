@@ -22,6 +22,7 @@ public class ZkRenamedCssVariableInspectionTest extends BasePlatformTestCase {
 
     private static final String SHORT_NAME = "ZkRenamedCssVariable";
     private static final String FIX_ALL = "Fix all 'CSS variable renamed in ZK 11' problems in file";
+    private static final String REPLACE_WITH_DISABLED_COLOR = "Replace with '--zk-input-disabled-color'";
     private static final String MESSAGE_PREFIX = "Renamed in ZK 11 to ";
     private static final String CSS_WITH_OLD_NAMES = ".a {\n"
             + "  --zk-input-disable-color: red;\n"
@@ -38,7 +39,8 @@ public class ZkRenamedCssVariableInspectionTest extends BasePlatformTestCase {
     public void testRegistration_isAWarningEnabledByDefault() {
         LocalInspectionEP registration = registeredInspection();
 
-        assertEquals(ZkRenamedCssVariableInspection.class.getName(), registration.implementationClass);
+        assertEquals(ZkRenamedCssVariableInspection.class.getName(),
+                registration.implementationClass);
         assertEquals("CSS variable renamed in ZK 11", registration.displayName);
         assertEquals("ZK", registration.groupDisplayName);
         assertTrue(registration.enabledByDefault);
@@ -116,7 +118,8 @@ public class ZkRenamedCssVariableInspectionTest extends BasePlatformTestCase {
         myFixture.configureByText("theme.css", ".a { background: var(--zk-checked-color); }\n");
 
         assertEquals(List.of("--zk-checked-color"), flaggedNames());
-        assertEquals("Renamed in ZK 11 to '--zk-checked-accent-color'", renamedVariableWarnings().get(0).getDescription());
+        assertEquals("Renamed in ZK 11 to '--zk-checked-accent-color'",
+                renamedVariableWarnings().get(0).getDescription());
     }
 
     public void testSingleFix_replacesOnlyThatOldName() {
@@ -126,7 +129,7 @@ public class ZkRenamedCssVariableInspectionTest extends BasePlatformTestCase {
                 + "  color: var(<caret>--zk-input-disable-color, black);\n"
                 + "}\n");
 
-        myFixture.launchAction(myFixture.findSingleIntention("Replace with '--zk-input-disabled-color'"));
+        myFixture.launchAction(myFixture.findSingleIntention(REPLACE_WITH_DISABLED_COLOR));
 
         myFixture.checkResult(".a {\n"
                 + "  --zk-input-disable-color: red;\n"
@@ -185,7 +188,8 @@ public class ZkRenamedCssVariableInspectionTest extends BasePlatformTestCase {
         myFixture.configureByText("page.zul", "<zk>\n  <div style=\"--zk-menu-background: #fff\"/>\n</zk>\n");
 
         assertEquals(List.of("--zk-menu-background"), flaggedNames());
-        assertEquals("Renamed in ZK 11 to '--zk-menu-background-color'", renamedVariableWarnings().get(0).getDescription());
+        assertEquals("Renamed in ZK 11 to '--zk-menu-background-color'",
+                renamedVariableWarnings().get(0).getDescription());
     }
 
     public void testStyleElementContentInZul_isWarned() {
@@ -204,7 +208,7 @@ public class ZkRenamedCssVariableInspectionTest extends BasePlatformTestCase {
                 + "  <div style=\"--zk-input-disable-color: red; color: var(<caret>--zk-input-disable-color)\"/>\n"
                 + "</zk>\n");
 
-        myFixture.launchAction(myFixture.findSingleIntention("Replace with '--zk-input-disabled-color'"));
+        myFixture.launchAction(myFixture.findSingleIntention(REPLACE_WITH_DISABLED_COLOR));
 
         myFixture.checkResult("<zk>\n"
                 + "  <div style=\"--zk-input-disable-color: red; color: var(--zk-input-disabled-color)\"/>\n"
@@ -239,7 +243,7 @@ public class ZkRenamedCssVariableInspectionTest extends BasePlatformTestCase {
         return LocalInspectionEP.LOCAL_INSPECTION.getExtensionList().stream()
                 .filter(registration -> SHORT_NAME.equals(registration.getShortName()))
                 .findFirst()
-                .orElseThrow(() -> new AssertionError(SHORT_NAME + " is not registered in plugin.xml"));
+                .orElseThrow(() -> new AssertionError(SHORT_NAME + " is not in plugin.xml"));
     }
 
     private Disposable attach(String version) {
@@ -248,7 +252,8 @@ public class ZkRenamedCssVariableInspectionTest extends BasePlatformTestCase {
 
     private List<HighlightInfo> renamedVariableWarnings() {
         return myFixture.doHighlighting().stream()
-                .filter(info -> info.getDescription() != null && info.getDescription().startsWith(MESSAGE_PREFIX))
+                .filter(info -> info.getDescription() != null
+                        && info.getDescription().startsWith(MESSAGE_PREFIX))
                 .toList();
     }
 

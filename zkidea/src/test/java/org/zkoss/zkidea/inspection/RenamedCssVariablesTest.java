@@ -36,7 +36,8 @@ class RenamedCssVariablesTest {
 
         assertEquals(DIRECT_RENAMES_ROW_COUNT, renames.size());
         for (String oldName : renames.stringPropertyNames()) {
-            assertEquals(Optional.of(renames.getProperty(oldName)), RenamedCssVariables.newNameOf(oldName));
+            assertEquals(Optional.of(renames.getProperty(oldName)),
+                    RenamedCssVariables.newNameOf(oldName));
         }
     }
 
@@ -44,7 +45,8 @@ class RenamedCssVariablesTest {
     void noNewName_isAlsoAnOldName() throws IOException {
         Properties renames = loadDataFile();
 
-        for (String newName : renames.stringPropertyNames().stream().map(renames::getProperty).toList()) {
+        for (String oldName : renames.stringPropertyNames()) {
+            String newName = renames.getProperty(oldName);
             assertEquals(Optional.empty(), RenamedCssVariables.newNameOf(newName), newName);
         }
     }

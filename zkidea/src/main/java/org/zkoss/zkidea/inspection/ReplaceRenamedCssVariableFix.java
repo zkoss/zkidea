@@ -7,6 +7,7 @@ import com.intellij.openapi.project.Project;
 import com.intellij.openapi.util.TextRange;
 import com.intellij.psi.PsiDocumentManager;
 import com.intellij.psi.PsiElement;
+import com.intellij.psi.PsiFile;
 import org.jetbrains.annotations.NotNull;
 
 import java.util.Optional;
@@ -36,10 +37,10 @@ final class ReplaceRenamedCssVariableFix implements LocalQuickFix {
 	}
 
 	/**
-	 * Replaces the occurrence of the old name nearest the reported one, not the reported range as is.
-	 * "Fix all" applies the problems of one line and one element in no fixed order, so an earlier fix
-	 * of a different length can have moved this one; each fix still replaces one occurrence of its own
-	 * name, which is all that "fix all" needs.
+	 * Replaces the occurrence of the old name nearest the reported one, not the reported range as
+	 * is. "Fix all" applies the problems of one line and one element in no fixed order, so an
+	 * earlier fix of a different length can have moved this one; each fix still replaces one
+	 * occurrence of its own name, which is all that "fix all" needs.
 	 */
 	@Override
 	public void applyFix(@NotNull Project project, @NotNull ProblemDescriptor descriptor) {
@@ -47,25 +48,28 @@ final class ReplaceRenamedCssVariableFix implements LocalQuickFix {
 		if (element == null) {
 			return;
 		}
-		Document document = PsiDocumentManager.getInstance(project).getDocument(element.getContainingFile());
+		PsiFile file = element.getContainingFile();
+		Document document = PsiDocumentManager.getInstance(project).getDocument(file);
 		if (document == null) {
 			return;
 		}
 		int elementStart = element.getTextRange().getStartOffset();
 		int reportedStart = descriptor.getTextRangeInElement().getStartOffset();
-		findNearestOldName(element.getText(), reportedStart).ifPresent(found -> document.replaceString(
-				elementStart + found.getStartOffset(), elementStart + found.getEndOffset(), newName));
+		findNearestOldName(element.getText(), reportedStart).ifPresent(found ->
+				document.replaceString(elementStart + found.getStartOffset(),
+						elementStart + found.getEndOffset(), newName));
 	}
 
 	@NotNull
 	private Optional<TextRange> findNearestOldName(@NotNull String text, int reportedStart) {
 		TextRange nearest = null;
+		int nearestDistance = Integer.MAX_VALUE;
 		Matcher variable = ZkRenamedCssVariableInspection.ZK_VARIABLE.matcher(text);
 		while (variable.find()) {
-			boolean closer = nearest == null
-					|| Math.abs(variable.start() - reportedStart) < Math.abs(nearest.getStartOffset() - reportedStart);
-			if (oldName.equals(variable.group()) && closer) {
+			int distance = Math.abs(variable.start() - reportedStart);
+			if (oldName.equals(variable.group()) && distance < nearestDistance) {
 				nearest = new TextRange(variable.start(), variable.end());
+				nearestDistance = distance;
 			}
 		}
 		return Optional.ofNullable(nearest);
