@@ -14,9 +14,11 @@ import com.intellij.openapi.vfs.VirtualFile;
 import com.intellij.openapi.vfs.VirtualFileManager;
 import com.intellij.openapi.vfs.newvfs.BulkFileListener;
 import com.intellij.openapi.vfs.newvfs.events.VFileContentChangeEvent;
+import com.intellij.openapi.vfs.newvfs.events.VFileCopyEvent;
 import com.intellij.openapi.vfs.newvfs.events.VFileCreateEvent;
 import com.intellij.openapi.vfs.newvfs.events.VFileDeleteEvent;
 import com.intellij.openapi.vfs.newvfs.events.VFileEvent;
+import com.intellij.openapi.vfs.newvfs.events.VFileMoveEvent;
 import com.intellij.openapi.vfs.newvfs.events.VFilePropertyChangeEvent;
 import com.intellij.testFramework.LightVirtualFile;
 import com.intellij.ui.EditorNotificationPanel;
@@ -357,17 +359,29 @@ final class ZulPreviewFileEditor extends UserDataHolderBase implements FileEdito
     }
 
     /**
-     * Whether {@code event} writes, creates, deletes or renames the file at {@code path} (a VFS path,
-     * {@code /} separators). A rename counts from either side: renaming {@code zk.xml} away removes
-     * it, renaming a file to {@code zk.xml} brings it back.
+     * Whether {@code event} can change the file at {@code path} (a VFS path, {@code /} separators):
+     * it writes, creates, deletes, renames, moves or copies that file or a directory above it. A
+     * rename or move counts from either side: moving {@code zk.xml} away removes it, moving one in
+     * brings it back. A copy counts only at its destination; its source is left as it was.
      */
     static boolean touchesFile(String path, VFileEvent event) {
+        return changedPaths(event).stream().anyMatch(changed -> isSameOrAbove(changed, path));
+    }
+
+    private static List<String> changedPaths(VFileEvent event) {
         if (event instanceof VFilePropertyChangeEvent change) {
-            return change.isRename() && (path.equals(change.getOldPath()) || path.equals(change.getNewPath()));
+            return change.isRename() ? List.of(change.getOldPath(), change.getNewPath()) : List.of();
         }
-        boolean writesFile = event instanceof VFileContentChangeEvent || event instanceof VFileCreateEvent
-                || event instanceof VFileDeleteEvent;
-        return writesFile && path.equals(event.getPath());
+        if (event instanceof VFileMoveEvent move) {
+            return List.of(move.getOldPath(), move.getNewPath());
+        }
+        boolean changesPath = event instanceof VFileContentChangeEvent || event instanceof VFileCreateEvent
+                || event instanceof VFileDeleteEvent || event instanceof VFileCopyEvent;
+        return changesPath ? List.of(event.getPath()) : List.of();
+    }
+
+    private static boolean isSameOrAbove(String changed, String path) {
+        return path.equals(changed) || path.startsWith(changed + "/");
     }
 
     /**
