@@ -59,6 +59,15 @@ public class UnknownUtilityClassInspectionTest extends BasePlatformTestCase {
         myFixture.checkResult("<div sclass=\"z-p-4 z-d-flex z-vstack\"/>");
     }
 
+    public void testFixAll_replacesEveryMisspellingInOneValue() throws Exception {
+        attachZk11(realManifest());
+        myFixture.configureByText("test.zul", "<div sclass=\"z-p-55 z-d-fl<caret>x z-gap-22\"/>");
+
+        myFixture.launchAction(myFixture.findSingleIntention("Fix all 'Unknown ZK utility class' problems in file"));
+
+        myFixture.checkResult("<div sclass=\"z-p-5 z-d-flex z-gap-2\"/>");
+    }
+
     public void testSwappedAdjacentLetters_countAsOneEdit() throws Exception {
         attachZk11(realManifest());
 

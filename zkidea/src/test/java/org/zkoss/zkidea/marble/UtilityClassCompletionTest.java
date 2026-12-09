@@ -89,14 +89,14 @@ public class UtilityClassCompletionTest extends BasePlatformTestCase {
     }
 
     public void testSelectedClass_replacesOnlyTheWordAtTheCaret() throws Exception {
-        attachZk11(MANIFEST);
+        attachZk11(ZulLibraries.manifest(ZulLibraries.entry("z-d-flex", "layout", "display: flex"),
+                ZulLibraries.entry("z-d-grid", "layout", "display: grid"),
+                ZulLibraries.entry("z-p-4", "spacing", "padding: 16px")));
         myFixture.configureByText("test.zul", "<div sclass=\"z-p-4 z-d-<caret>\"/>");
 
-        LookupElement[] items = myFixture.completeBasic();
-        if (items != null) {
-            myFixture.getLookup().setCurrentItem(lookupItem("z-d-flex"));
-            myFixture.finishLookup('\n');
-        }
+        myFixture.completeBasic();
+        myFixture.getLookup().setCurrentItem(lookupItem("z-d-flex"));
+        myFixture.finishLookup('\n');
 
         myFixture.checkResult("<div sclass=\"z-p-4 z-d-flex\"/>");
     }

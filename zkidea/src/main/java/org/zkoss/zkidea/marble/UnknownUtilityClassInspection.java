@@ -5,6 +5,7 @@ import com.intellij.codeInspection.LocalQuickFix;
 import com.intellij.codeInspection.ProblemDescriptor;
 import com.intellij.codeInspection.ProblemsHolder;
 import com.intellij.openapi.project.Project;
+import com.intellij.openapi.util.TextRange;
 import com.intellij.psi.ElementManipulators;
 import com.intellij.psi.PsiElementVisitor;
 import com.intellij.psi.XmlElementVisitor;
@@ -49,16 +50,21 @@ public class UnknownUtilityClassInspection extends LocalInspectionTool {
 
     private static void reportMisspellings(@NotNull ProblemsHolder holder, @NotNull XmlAttributeValue value,
                                            @NotNull ClassListValue classes, @NotNull UtilityClassCatalog catalog) {
-        int valueStartInElement = value.getValueTextRange().getStartOffset() - value.getTextRange().getStartOffset();
         for (ClassListValue.Token token : classes.tokens()) {
             if (!mayBeUtilityClass(token.text())) {
                 continue;
             }
             catalog.closestMatch(token.text()).ifPresent(suggestion -> holder.registerProblem(value,
-                    token.range().shiftRight(valueStartInElement),
+                    rangeInElement(value, token),
                     "Unknown utility class '" + token.text() + "'. Did you mean '" + suggestion.name() + "'?",
-                    new ReplaceWithSuggestionFix(suggestion.name())));
+                    new ReplaceWithSuggestionFix(token.text(), suggestion.name())));
         }
+    }
+
+    @NotNull
+    private static TextRange rangeInElement(@NotNull XmlAttributeValue value, @NotNull ClassListValue.Token token) {
+        int valueStartInElement = value.getValueTextRange().getStartOffset() - value.getTextRange().getStartOffset();
+        return token.range().shiftRight(valueStartInElement);
     }
 
     private static boolean mayBeUtilityClass(@NotNull String className) {
@@ -67,9 +73,11 @@ public class UnknownUtilityClassInspection extends LocalInspectionTool {
 
     private static final class ReplaceWithSuggestionFix implements LocalQuickFix {
 
+        private final String misspelled;
         private final String suggestion;
 
-        ReplaceWithSuggestionFix(@NotNull String suggestion) {
+        ReplaceWithSuggestionFix(@NotNull String misspelled, @NotNull String suggestion) {
+            this.misspelled = misspelled;
             this.suggestion = suggestion;
         }
 
@@ -85,10 +93,20 @@ public class UnknownUtilityClassInspection extends LocalInspectionTool {
             return "Replace with the suggested utility class";
         }
 
+        /**
+         * Finds the class again instead of using the range of the problem: "Fix all" applies the
+         * fixes of one value in turn, and each replacement shifts the classes after it.
+         */
         @Override
         public void applyFix(@NotNull Project project, @NotNull ProblemDescriptor descriptor) {
-            ElementManipulators.handleContentChange(descriptor.getPsiElement(),
-                    descriptor.getTextRangeInElement(), suggestion);
+            if (!(descriptor.getPsiElement() instanceof XmlAttributeValue value)) {
+                return;
+            }
+            ClassListValue.parse(value.getValue()).tokens().stream()
+                    .filter(token -> token.text().equals(misspelled))
+                    .findFirst()
+                    .ifPresent(token -> ElementManipulators.handleContentChange(value,
+                            rangeInElement(value, token), suggestion));
         }
     }
 }
