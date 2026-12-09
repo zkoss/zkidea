@@ -85,6 +85,8 @@ public class MockServletContextCore {
             try {
                 return zkXml.openStream();
             } catch (IOException e) {
+                // ZK treats null as "no zk.xml" and says nothing, so say why here.
+                System.err.println("[zk-preview] could not open the preview's /WEB-INF/zk.xml (" + zkXml + "): " + e);
                 return null;
             }
         }
