@@ -35,8 +35,8 @@ public class ZkConfigSchemaProvider implements StandardResourceProvider {
 
 		var path = "/" + ZK_CONFIG_PROJECT_SCHEMA_PATH;
 		// zk config
+		// ZK_CONFIG_SCHEMA_URL itself is resolved by ZkLibrarySchemaProvider, per module (issue #96).
 		registrar.addStdResource("zk", path, getClass());
-		registrar.addStdResource(ZK_CONFIG_SCHEMA_URL, path, getClass());
 		registrar.addStdResource(ZK_CONFIG_PROJECT_SCHEMA_URL, path, getClass());
 	}
 }

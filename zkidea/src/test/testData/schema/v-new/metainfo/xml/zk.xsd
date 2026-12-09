@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Test stand-in for the zk.xsd of a newer zul jar (issue #96): it has csp-enabled. -->
+<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema" xmlns="http://www.zkoss.org/2005/zk/config"
+	targetNamespace="http://www.zkoss.org/2005/zk/config" elementFormDefault="qualified" version="11.0.0">
+	<xs:element name="zk">
+		<xs:complexType>
+			<xs:choice minOccurs="0" maxOccurs="unbounded">
+				<xs:element ref="system-config" />
+			</xs:choice>
+		</xs:complexType>
+	</xs:element>
+	<xs:element name="system-config">
+		<xs:complexType>
+			<xs:choice minOccurs="0" maxOccurs="unbounded">
+				<xs:element ref="au-decoder-class" />
+				<xs:element ref="au-writer-class" />
+				<xs:element ref="csp-enabled" />
+			</xs:choice>
+		</xs:complexType>
+	</xs:element>
+	<xs:element name="au-decoder-class" type="xs:string" />
+	<xs:element name="au-writer-class" type="xs:string" />
+	<xs:element name="csp-enabled" type="xs:boolean" />
+</xs:schema>

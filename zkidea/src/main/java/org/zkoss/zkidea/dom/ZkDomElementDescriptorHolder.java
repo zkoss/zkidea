@@ -14,7 +14,10 @@ package org.zkoss.zkidea.dom;
 
 import com.intellij.javaee.ExternalResourceManager;
 import com.intellij.openapi.diagnostic.Logger;
+import com.intellij.openapi.module.Module;
+import com.intellij.openapi.module.ModuleUtilCore;
 import com.intellij.openapi.project.Project;
+import com.intellij.openapi.util.Key;
 import com.intellij.openapi.vfs.VfsUtil;
 import com.intellij.openapi.vfs.VirtualFile;
 import com.intellij.psi.PsiFile;
@@ -22,7 +25,6 @@ import com.intellij.psi.PsiManager;
 import com.intellij.psi.util.CachedValue;
 import com.intellij.psi.util.CachedValueProvider;
 import com.intellij.psi.util.CachedValuesManager;
-import com.intellij.psi.util.PsiModificationTracker;
 import com.intellij.psi.xml.XmlFile;
 import com.intellij.psi.xml.XmlTag;
 import com.intellij.xml.XmlElementDescriptor;
@@ -37,61 +39,38 @@ import java.net.MalformedURLException;
 import java.net.URI;
 import java.net.URL;
 import java.nio.file.Path;
-import java.util.HashMap;
-import java.util.Map;
 
 /**
- * Project-level service that manages and caches XML element descriptors for ZK Framework files.
- * This service provides schema-based validation and code completion for both ZUL files and
- * ZK configuration files (zk.xml) with automatic default namespace support.
+ * Project-level service that supplies schema-based XML element descriptors for ZK files
+ * ({@code .zul}, {@code zk.xml}, {@code lang-addon.xml}), so they get completion and validation
+ * without an {@code xmlns} declaration.
  *
- * <p>This class acts as a bridge between IntelliJ's XML infrastructure and ZK-specific schemas,
- * enabling seamless code completion and validation without requiring explicit namespace declarations
- * in ZK files.</p>
- *
- * <h3>Architecture and IntelliJ Integration:</h3>
+ * <h3>Which schema a file uses (issue #96)</h3>
  * <ol>
- *   <li><strong>Service Registration:</strong> Registered as a project-level service in plugin.xml</li>
- *   <li><strong>File Type Detection:</strong> Uses {@link ZulDomUtil#isZKFile} to identify ZK files</li>
- *   <li><strong>Schema Resolution:</strong> Loads XSD schemas via {@link ExternalResourceManager}</li>
- *   <li><strong>Descriptor Caching:</strong> Uses {@link CachedValue} for performance optimization</li>
- *   <li><strong>Default Namespace:</strong> Provides automatic namespace resolution like native XML support</li>
+ *   <li>For a {@code .zul} file or {@code zk.xml}: the {@code metainfo/xml/zul.xsd} or
+ *       {@code zk.xsd} of the first library on the file's module classpath that has one
+ *       ({@link ZkLibrarySchemaLocator}), so the file follows the module's ZK version.</li>
+ *   <li>Otherwise, and always for {@code lang-addon.xml}: {@link #findSchemaFile(FileKind)},
+ *       which is the {@link ExternalResourceManager} location, then the copy bundled in the
+ *       plugin.</li>
  * </ol>
+ * {@link ZkLibrarySchemaProvider} applies the same rule wherever the platform resolves the ZUL or
+ * {@code zk.xml} namespace itself.
  *
- * <h3>Supported File Types:</h3>
- * <ul>
- *   <li><strong>ZUL_FILE:</strong> .zul files using zul.xsd schema with namespace "http://www.zkoss.org/2005/zul"</li>
- *   <li><strong>ZK_CONFIG_FILE:</strong> zk.xml files using zk.xsd schema with namespace "http://www.zkoss.org/2005/zk/config"</li>
- *   <li><strong>LANG_ADDON_FILE:</strong> lang-addon.xml files using lang-addon.xsd schema with namespace "http://www.zkoss.org/2005/zk/lang-addon"</li>
- * </ul>
+ * <h3>Caching</h3>
+ * The library lookup is cached per module until the project roots change. The parsed schema is
+ * cached on the schema file itself, so editing a ZK file does not parse it again and modules that
+ * share a jar share one descriptor. The fallback lookup is not cached, so a schema that is not
+ * reachable yet (cold start) is retried on the next call.
  *
- * <h3>How Default Namespace Works:</h3>
- * <p>Similar to how IntelliJ handles HTML files without explicit namespace declarations,
- * this service enables ZK files to work without {@code xmlns} declarations by:</p>
- * <ol>
- *   <li>Detecting file types based on filename/extension patterns</li>
- *   <li>Loading appropriate XSD schema descriptors</li>
- *   <li>Calling {@code XmlNSDescriptorImpl.getElementDescriptor(tagName, defaultNamespace)}</li>
- *   <li>Providing schema-aware completion and validation automatically</li>
- * </ol>
- *
- * <h3>Performance Considerations:</h3>
- * <ul>
- *   <li>XSD descriptors are cached per project using {@link CachedValuesManager}</li>
- *   <li>Cache invalidation tied to {@link PsiModificationTracker#MODIFICATION_COUNT}</li>
- *   <li>Thread-safe descriptor creation with synchronized access</li>
- * </ul>
- *
- * @see ExternalResourceManager IntelliJ service for resolving schema locations
- * @see XmlNSDescriptorImpl IntelliJ's XSD-based namespace descriptor implementation
- * @see <a href="https://plugins.jetbrains.com/docs/intellij/xml-dom-api.html">IntelliJ Platform XML DOM API</a>
- * @see <a href="https://plugins.jetbrains.com/docs/intellij/plugin-services.html">IntelliJ Platform Plugin Services</a>
+ * @see ZkDomElementDescriptorProvider
  * @author jumperchen
  */
 public class ZkDomElementDescriptorHolder {
 	private static final Logger LOG = Logger.getInstance(ZkDomElementDescriptorHolder.class);
+	private static final Key<CachedValue<XmlNSDescriptorImpl>> SCHEMA_DESCRIPTOR_KEY =
+			Key.create("zkidea.schemaDescriptor");
 	private final Project myProject;
-	private final Map<ZkDomElementDescriptorHolder.FileKind, CachedValue<XmlNSDescriptorImpl>> myDescriptorsMap = new HashMap<>();
 
 	public ZkDomElementDescriptorHolder(Project project) {
 		this.myProject = project;
@@ -103,46 +82,49 @@ public class ZkDomElementDescriptorHolder {
 
 	@Nullable
 	public XmlElementDescriptor getDescriptor(@NotNull XmlTag tag) {
-		ZkDomElementDescriptorHolder.FileKind kind = getFileKind(tag.getContainingFile());
+		PsiFile file = tag.getContainingFile();
+		FileKind kind = getFileKind(file);
 		if (kind == null) {
 			return null;
-		} else {
-			XmlNSDescriptorImpl desc;
-			synchronized (this) {
-				desc = this.tryGetOrCreateDescriptor(kind);
-				if (desc == null) {
-					return null;
-				}
-			}
-
-			LOG.assertTrue(tag.isValid());
-			LOG.assertTrue(desc.isValid());
-			XmlElementDescriptor descriptor = desc.getElementDescriptor(tag.getName(), desc.getDefaultNamespace());
-			if (kind == FileKind.ZUL_FILE && descriptor != null) {
-				return new ZulChildCompletionDescriptor(descriptor);
-			}
-			return descriptor;
 		}
+		XmlNSDescriptorImpl desc = getSchemaDescriptor(file, kind);
+		if (desc == null) {
+			return null;
+		}
+
+		LOG.assertTrue(tag.isValid());
+		LOG.assertTrue(desc.isValid());
+		XmlElementDescriptor descriptor = desc.getElementDescriptor(tag.getName(), desc.getDefaultNamespace());
+		if (kind == FileKind.ZUL_FILE && descriptor != null) {
+			return new ZulChildCompletionDescriptor(descriptor);
+		}
+		return descriptor;
 	}
 
+	/** The parsed schema {@code file} is checked against. Package-private for tests. */
 	@Nullable
-	private XmlNSDescriptorImpl tryGetOrCreateDescriptor(final ZkDomElementDescriptorHolder.FileKind kind) {
-		CachedValue<XmlNSDescriptorImpl> result = this.myDescriptorsMap.get(kind);
-		if (result == null) {
-			result = CachedValuesManager.getManager(this.myProject)
-					.createCachedValue(() ->
-							CachedValueProvider.Result.create(ZkDomElementDescriptorHolder.this.doCreateDescriptor(kind),
-									PsiModificationTracker.MODIFICATION_COUNT), false);
-			XmlNSDescriptorImpl value = result.getValue();
-			if (value != null) {
-				// Only cache on success. If null (e.g. VFS hasn't indexed the plugin JAR yet on
-				// cold start), don't store so the next completion attempt retries doCreateDescriptor().
-				this.myDescriptorsMap.put(kind, result);
-			}
-			return value;
+	XmlNSDescriptorImpl getSchemaDescriptor(@NotNull PsiFile file, @NotNull FileKind kind) {
+		VirtualFile schema = findSchemaFile(ModuleUtilCore.findModuleForPsiElement(file), kind);
+		PsiFile schemaFile = schema == null ? null : PsiManager.getInstance(myProject).findFile(schema);
+		if (!(schemaFile instanceof XmlFile)) {
+			return null;
 		}
+		return CachedValuesManager.getCachedValue(schemaFile, SCHEMA_DESCRIPTOR_KEY,
+				() -> CachedValueProvider.Result.create(parseSchema((XmlFile) schemaFile), schemaFile));
+	}
 
-		return result.getValue();
+	/** The schema for {@code kind} in {@code module}: its ZK jar's copy, else the fallback. */
+	@Nullable
+	VirtualFile findSchemaFile(@Nullable Module module, @NotNull FileKind kind) {
+		VirtualFile librarySchema = module == null ? null : ZkLibrarySchemaLocator.find(module, kind);
+		return librarySchema != null ? librarySchema : findSchemaFile(kind);
+	}
+
+	@NotNull
+	private static XmlNSDescriptorImpl parseSchema(@NotNull XmlFile schemaFile) {
+		XmlNSDescriptorImpl descriptor = new XmlNSDescriptorImpl();
+		descriptor.init(schemaFile);
+		return descriptor;
 	}
 
 	/**
@@ -198,23 +180,6 @@ public class ZkDomElementDescriptorHolder {
 	}
 
 	@Nullable
-	private XmlNSDescriptorImpl doCreateDescriptor(ZkDomElementDescriptorHolder.FileKind kind) {
-		VirtualFile schema = findSchemaFile(kind);
-		if (schema == null) {
-			return null;
-		}
-
-		PsiFile psiFile = PsiManager.getInstance(this.myProject).findFile(schema);
-		if (!(psiFile instanceof XmlFile)) {
-			return null;
-		}
-
-		XmlNSDescriptorImpl result = new XmlNSDescriptorImpl();
-		result.init(psiFile);
-		return result;
-	}
-
-	@Nullable
 	private static ZkDomElementDescriptorHolder.FileKind getFileKind(PsiFile file) {
 		if (ZulDomUtil.isLangAddonFile(file)) {
 			return FileKind.LANG_ADDON_FILE;
@@ -235,6 +200,9 @@ public class ZkDomElementDescriptorHolder {
 			public String getSchemaClassPath() {
 				return ZulSchemaProvider.ZUL_PROJECT_SCHEMA_PATH;
 			}
+			public String getLibrarySchemaPath() {
+				return "metainfo/xml/zul.xsd";
+			}
 		},
 		ZK_CONFIG_FILE {
 			public String getSchemaUrl() {
@@ -242,6 +210,9 @@ public class ZkDomElementDescriptorHolder {
 			}
 			public String getSchemaClassPath() {
 				return ZkConfigSchemaProvider.ZK_CONFIG_PROJECT_SCHEMA_PATH;
+			}
+			public String getLibrarySchemaPath() {
+				return "metainfo/xml/zk.xsd";
 			}
 		},
 		LANG_ADDON_FILE {
@@ -251,6 +222,9 @@ public class ZkDomElementDescriptorHolder {
 			public String getSchemaClassPath() {
 				return LangAddonSchemaProvider.LANG_ADDON_PROJECT_SCHEMA_PATH;
 			}
+			public String getLibrarySchemaPath() {
+				return null;
+			}
 		};
 
 		FileKind() {
@@ -258,5 +232,8 @@ public class ZkDomElementDescriptorHolder {
 
 		public abstract String getSchemaUrl();
 		public abstract String getSchemaClassPath();
+		/** Where a ZK jar keeps this kind's schema; {@code null} if only the bundled one applies. */
+		@Nullable
+		public abstract String getLibrarySchemaPath();
 	}
 }

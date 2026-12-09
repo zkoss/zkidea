@@ -17,21 +17,32 @@ Treats `.zul` files as XML with ZK-specific enhancements: code completion for ZK
 |-------|------|------|
 | `ZulLanguage` | `lang/ZulLanguage.java` | Defines ZUL as a language extending `XMLLanguage`. Singleton `INSTANCE`. |
 | `ZulFileType` | `lang/ZulFileType.java` | Registers the `.zul` file extension and associates it with `ZulLanguage`. |
-| `ZulSchemaProvider` | `lang/ZulSchemaProvider.java` | Implements `StandardResourceProvider` to register the bundled `zul.xsd` schema with IntelliJ's `ResourceRegistrar`. Maps the namespace `http://www.zkoss.org/2005/zul` to the local XSD. |
+| `ZulSchemaProvider` | `lang/ZulSchemaProvider.java` | Implements `StandardResourceProvider` to register the bundled `zul.xsd` under the `zul` shorthand and the remote schema URL. The namespace `http://www.zkoss.org/2005/zul` itself is deliberately not registered: `ZkLibrarySchemaProvider` resolves it per module. |
 | `ZkDomElementDescriptorProvider` | `dom/ZkDomElementDescriptorProvider.java` | Implements `XmlElementDescriptorProvider`. Delegates to `ZkDomElementDescriptorHolder` to provide element descriptors for code completion and validation. |
-| `ZkDomElementDescriptorHolder` | `dom/ZkDomElementDescriptorHolder.java` | Project-level service. Loads the XSD schema via `ExternalResourceManager`, caches `XmlNSDescriptorImpl` instances per file kind (ZUL, zk.xml, lang-addon.xml), and provides element descriptors with default namespace support so ZUL files work without explicit `xmlns` declarations. |
+| `ZkDomElementDescriptorHolder` | `dom/ZkDomElementDescriptorHolder.java` | Project-level service. Picks the schema a file uses (see "Which schema a file uses" below), caches the parsed `XmlNSDescriptorImpl` on the schema file, and provides element descriptors with default namespace support so ZUL files work without explicit `xmlns` declarations. |
+| `ZkLibrarySchemaLocator` | `dom/ZkLibrarySchemaLocator.java` | Finds `metainfo/xml/zul.xsd` / `zk.xsd` in the first library root of a module's classpath that has one. No index, so it works in dumb mode; cached per module until the project roots change. |
+| `ZkLibrarySchemaProvider` | `dom/ZkLibrarySchemaProvider.java` | `XmlSchemaProvider` (dumb-aware) for the ZUL and `zk.xml` namespaces, applying the same rule wherever the platform resolves those namespaces itself: a declared `xmlns`, and a tag the module's schema does not know, which the schema's `xs:any` sends to the namespace. |
 | `ZulDomUtil` | `dom/ZulDomUtil.java` | Utility class. `isZKFile()` detects ZUL/zk.xml/lang-addon.xml files by name/extension. `hasViewModel()` walks the XML tag tree to check for `viewModel` attribute presence. |
 | `ZulIconProvider` | `lang/ZulIconProvider.java` | Implements `FileIconProvider`. Returns a custom ZUL icon for `.zul` files in the project tree. |
 | `ZulIcons` | `lang/ZulIcons.java` | Loads the ZUL file icon from `lang/icons/zul.png`. |
 | `ZulFileTypeRegistrar` | `project/ZulFileTypeRegistrar.java` | `ProjectActivity` that runs on startup. Works around IntelliJ bug [IJPL-39443](https://youtrack.jetbrains.com/issue/IJPL-39443) where the `*.zul → XML` file type association is lost after plugin reinstall. Checks and restores the association if missing. |
 
 ### Key resource
-- `zkidea/src/main/resources/org/zkoss/zkidea/lang/resources/zul.xsd` — The ZUL schema definition. The bundled copy is the ZK 11.0.0 schema, used until (or unless) the remote copy is downloaded on startup.
+- `zkidea/src/main/resources/org/zkoss/zkidea/lang/resources/zul.xsd` — The ZUL schema definition. The bundled copy is the ZK 11.0.0 schema. It is the fallback only: a module with a ZK jar uses that jar's schema.
+
+### Which schema a file uses (since 2.0.0, issue #96)
+For a `.zul` file (and likewise `zk.xml`, see section 2), in this order:
+1. **The module's ZK jar.** The `metainfo/xml/zul.xsd` of the first library on the file's module classpath that has one, in classpath order (every `zul-*.jar` ships the schema of its own version). Detection is by the entry, not by the jar name or version, so `FL`, `Eval`, `jakarta` and `SNAPSHOT` builds need no special case. Two modules on different ZK versions each get their own schema.
+2. **Fallback**, when the file is outside any module or its module has no such jar (none on the classpath, or declared but not downloaded yet): the `ExternalResourceManager` location of `https://www.zkoss.org/2005/zul/zul.xsd` (the copy downloaded at startup, see section 7), then the copy bundled in the plugin.
+
+The same rule applies with or without `xmlns="http://www.zkoss.org/2005/zul"`. Without an `xmlns`, no unknown tag is reported at all (the schema's `xs:any namespace="##other"` admits every no-namespace tag), so a component the module's ZK version lacks is simply not offered and gets no attribute completion; with the `xmlns`, it is reported as "not allowed here".
+
+Caching: the library lookup is cached per module until the project roots change (dependency change, re-import, jar download), so the next completion after such a change uses the new schema without a restart. The parsed schema is cached on the schema file, so editing a `.zul` file does not parse it again and modules sharing a jar share one parsed schema.
 
 ### How it works
 1. `plugin.xml` registers `<fileType name="XML" extensions="zul"/>`, telling IntelliJ to treat `.zul` as XML.
-2. `ZulSchemaProvider` registers the `zul.xsd` schema so IntelliJ can validate and provide completions.
-3. `ZkDomElementDescriptorProvider` → `ZkDomElementDescriptorHolder` provides element descriptors with a default namespace, enabling code completion without `xmlns` attributes.
+2. `ZkDomElementDescriptorProvider` → `ZkDomElementDescriptorHolder` provides element descriptors from the schema chosen above, with a default namespace, enabling code completion without `xmlns` attributes.
+3. `ZkLibrarySchemaProvider` resolves the ZUL namespace to the same schema when the platform looks the namespace up itself.
 4. `ZulFileTypeRegistrar` ensures the file type association survives plugin reinstalls.
 
 ---
@@ -45,20 +56,20 @@ Provides code completion and validation for `zk.xml` and `lang-addon.xml` config
 
 | Class | Path | Role |
 |-------|------|------|
-| `ZkConfigSchemaProvider` | `lang/ZkConfigSchemaProvider.java` | Registers the `zk.xsd` schema for namespace `http://www.zkoss.org/2005/zk/config`. |
+| `ZkConfigSchemaProvider` | `lang/ZkConfigSchemaProvider.java` | Registers the bundled `zk.xsd` under the `zk` shorthand and the remote schema URL. The namespace `http://www.zkoss.org/2005/zk/config` itself is resolved per module by `ZkLibrarySchemaProvider`. |
 | `LangAddonSchemaProvider` | `lang/LangAddonSchemaProvider.java` | Registers the `lang-addon.xsd` schema for namespace `http://www.zkoss.org/2005/zk/lang-addon`. |
 | `ZkXmlValidationAnnotator` | `lang/ZkXmlValidationAnnotator.java` | Custom `Annotator` for `lang-addon.xml`. Checks that the `<language-addon>` root element contains required child elements (`<addon-name>`, `<language-name>`) and reports errors if missing. |
-| `ZkDomElementDescriptorHolder` | `dom/ZkDomElementDescriptorHolder.java` | Handles descriptor caching for all three file kinds via the `FileKind` enum (`ZUL_FILE`, `ZK_CONFIG_FILE`, `LANG_ADDON_FILE`). |
+| `ZkDomElementDescriptorHolder` | `dom/ZkDomElementDescriptorHolder.java` | Picks and caches the schema for all three file kinds via the `FileKind` enum (`ZUL_FILE`, `ZK_CONFIG_FILE`, `LANG_ADDON_FILE`). |
 | `ZulDomUtil` | `dom/ZulDomUtil.java` | `isZkConfigFile()` matches files named `zk.xml`. `isLangAddonFile()` matches files named `lang-addon.xml`. |
 
 ### Key resources
-- `zkidea/src/main/resources/org/zkoss/zkidea/lang/resources/zk.xsd` — The ZK 11.0.0 `zk.xml` schema (including the `csp-*` elements); never updated at runtime.
-- `zkidea/src/main/resources/org/zkoss/zkidea/lang/resources/lang-addon.xsd`
+- `zkidea/src/main/resources/org/zkoss/zkidea/lang/resources/zk.xsd` — The ZK 11.0.0 `zk.xml` schema (including the `csp-*` elements); never updated at runtime. Fallback only: `zk.xml` follows the `metainfo/xml/zk.xsd` of the module's ZK jar by the same rule as `.zul` files (section 1, "Which schema a file uses").
+- `zkidea/src/main/resources/org/zkoss/zkidea/lang/resources/lang-addon.xsd` — Always used for `lang-addon.xml`; ZK jars are not consulted.
 
 ### How it works
 1. `plugin.xml` registers `<fileType name="XML" patterns="zk.xml"/>` and `<fileType name="XML" patterns="lang-addon.xml"/>`.
 2. Each `SchemaProvider` registers its XSD with IntelliJ's resource system.
-3. `ZkDomElementDescriptorHolder.getFileKind()` detects the file type and loads the appropriate schema.
+3. `ZkDomElementDescriptorHolder.getFileKind()` detects the file type; the holder then loads the module's jar schema or the fallback (`zk.xml`), or the bundled `lang-addon.xsd`.
 4. `ZkXmlValidationAnnotator` adds extra structural validation for `lang-addon.xml` beyond what XSD provides.
 
 ---
@@ -147,7 +158,7 @@ Provides ZK Maven archetype templates in IntelliJ's "New Project" wizard, enabli
 ## 7. ZK Schema Auto-Update (since 0.1.2)
 
 ### What it does
-Automatically downloads the latest `zul.xsd` schema from `https://www.zkoss.org/2005/zul/zul.xsd` and updates the local copy if the remote version is newer. This keeps code completion and validation up to date with the latest ZK components.
+Automatically downloads the latest `zul.xsd` schema from `https://www.zkoss.org/2005/zul/zul.xsd` and updates the local copy if the remote version is newer. Since 2.0.0 (issue #96) this copy only refreshes the **fallback** schema: a `.zul` file whose module has a ZK jar uses that jar's schema, and the downloaded copy never overrides it.
 
 ### Key classes
 
@@ -394,7 +405,8 @@ All extensions and actions are registered in `zkidea/src/main/resources/META-INF
 | `java.programPatcher` | `MavenRunnerPatcher` | Capture Jetty port |
 | `fileIconProvider` | `ZulIconProvider` | ZUL file icon |
 | `xml.elementDescriptorProvider` | `ZkDomElementDescriptorProvider` | XML element descriptors |
-| `projectService` | `ZkDomElementDescriptorHolder` | Descriptor caching |
+| `projectService` | `ZkDomElementDescriptorHolder` | Schema choice and descriptor caching |
+| `xml.schemaProvider` | `ZkLibrarySchemaProvider` | ZUL / zk.xml namespace → module's schema |
 | `annotator` | `ZkXmlValidationAnnotator` | lang-addon.xml validation |
 | `postStartupActivity` | `ZKProjectsManager` | Schema/archetype updates |
 | `postStartupActivity` | `ZKNews` | News notifications |

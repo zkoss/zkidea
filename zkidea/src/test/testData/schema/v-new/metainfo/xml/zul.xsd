@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Test stand-in for the zul.xsd of a newer zul jar (issue #96): it has codeeditor. -->
+<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema" xmlns="http://www.zkoss.org/2005/zul"
+	targetNamespace="http://www.zkoss.org/2005/zul" elementFormDefault="qualified" version="11.0.0">
+	<xs:group name="baseGroup">
+		<xs:choice>
+			<xs:element ref="zk" />
+			<xs:any namespace="##other" processContents="lax" />
+		</xs:choice>
+	</xs:group>
+	<xs:group name="anyGroup">
+		<xs:choice>
+			<xs:group ref="baseGroup" />
+			<xs:element ref="button" />
+			<xs:element ref="div" />
+			<xs:element ref="window" />
+			<xs:element ref="codeeditor" />
+		</xs:choice>
+	</xs:group>
+	<xs:complexType name="containerType" mixed="true">
+		<xs:group ref="anyGroup" minOccurs="0" maxOccurs="unbounded" />
+		<xs:anyAttribute processContents="lax" />
+	</xs:complexType>
+	<xs:element name="zk" type="containerType" />
+	<xs:element name="button" type="containerType" />
+	<xs:element name="div" type="containerType" />
+	<xs:element name="window" type="containerType" />
+	<xs:element name="codeeditor" type="containerType" />
+</xs:schema>

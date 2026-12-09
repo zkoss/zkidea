@@ -66,8 +66,9 @@ public class ZulSchemaProvider implements StandardResourceProvider {
 
 		var path = "/" + ZUL_PROJECT_SCHEMA_PATH;
 		// zul
+		// ZUL_SCHEMA_URL itself is resolved by ZkLibrarySchemaProvider, per module (issue #96):
+		// a mapping here would win over it and pin every module to the bundled copy.
 		registrar.addStdResource("zul", path, getClass());
-		registrar.addStdResource(ZUL_SCHEMA_URL, path, getClass());
 		registrar.addStdResource(ZUL_PROJECT_SCHEMA_URL, path, getClass());
 
 		// Namespaces ZK accepts but has no schema for: ignore them so IntelliJ does not
