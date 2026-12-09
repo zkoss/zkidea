@@ -57,6 +57,13 @@ class PreviewServerKeyTest {
                 ZulPreviewServerService.serverKey(docroot, "two"));
     }
 
+    /** The pane matches this against {@code VFileEvent.getPath()}, which uses {@code /} on every OS. */
+    @Test
+    void theWatchedZkXmlPathIsInVfsForm() {
+        assertEquals("/work/app/src/main/webapp/WEB-INF/zk.xml",
+                ZulPreviewServerService.zkXmlPath(Path.of("/work/app/src/main/webapp")));
+    }
+
     private void writeZkXml(String content) throws IOException {
         Path zkXml = docroot.resolve("WEB-INF/zk.xml");
         Files.createDirectories(zkXml.getParent());

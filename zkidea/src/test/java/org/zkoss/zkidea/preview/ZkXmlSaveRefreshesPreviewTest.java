@@ -80,6 +80,24 @@ public class ZkXmlSaveRefreshesPreviewTest extends BasePlatformTestCase {
                 visibleText(editor.getComponent()).contains("failed to start"));
     }
 
+    /** A re-prepare that fails shows the error card, and the pane keeps following zk.xml after it. */
+    public void testAFailedReprepareShowsTheErrorAndTheNextSaveTriesAgain() throws Exception {
+        VirtualFile zul = myFixture.addFileToProject("index.zul", "<zk/>").getVirtualFile();
+        VirtualFile zkXml = myFixture.addFileToProject("WEB-INF/zk.xml", "<zk/>").getVirtualFile();
+        List<Consumer<PreviewResult>> pending = holdPrepares();
+
+        ZulPreviewFileEditor editor = new ZulPreviewFileEditor(getProject(), zul);
+        Disposer.register(getTestRootDisposable(), editor);
+        fireShowingChanged(editor.getComponent());
+        pending.get(0).accept(PreviewResult.ready(FIRST_PORT, "/index.zul").withZkXml(zkXml.getPath()));
+        saveAndAwaitPrepare(zkXml, "<zk><desktop-config/></zk>", pending, 2);
+        pending.get(1).accept(PreviewResult.error("launcher exited before it reported a port"));
+
+        assertTrue("a failed re-prepare must show the error card",
+                visibleText(editor.getComponent()).contains("failed to start"));
+        saveAndAwaitPrepare(zkXml, "<zk/>", pending, 3);
+    }
+
     private static void saveAndAwaitPrepare(VirtualFile zkXml, String content,
                                             List<Consumer<PreviewResult>> pending, int expected) throws Exception {
         WriteAction.runAndWait(() -> VfsUtil.saveText(zkXml, content));

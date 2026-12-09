@@ -34,9 +34,9 @@
 
 1. 預覽開著時，把 `WEB-INF/zk.xml` 的 `sapphire` 改成 `iceblue`，存檔。
 2. 預期：**不必重開** `index.zul` 分頁，幾秒內預覽自動變成 iceblue 佈景。新 launcher 啟動要幾秒，這段時間仍顯示舊畫面，不會變成空白。
-3. 確認舊 launcher 已停：在終端機執行 `ps aux | grep '[z]k-preview-launcher' | grep manual-test-zkxml`，應只剩一個 process。
+3. 確認舊 launcher 已停：在 repo 根目錄的終端機執行 `pgrep -f "zk-preview-launcher.*--webapp $PWD/manual-test-zkxml"`，應只印出一個 PID。
 4. 同一 docroot 開兩個預覽：在 `src/main/webapp/` 新增 `second.zul`（內容 `<window title="second" border="normal"><button label="OK"/></window>`），打開它，讓 `index.zul` 與 `second.zul` 兩個預覽都顯示過一次。
-5. 把 `sapphire` 改回，存檔。預期：兩個分頁都自動變回 sapphire，第 3 步的指令仍只列出一個 process。
+5. 把 `sapphire` 改回，存檔。預期：兩個分頁都自動變回 sapphire，第 3 步的指令仍只印出一個 PID。
 6. 刪掉 `second.zul`。
 
 ### M3 壞掉的 `zk.xml` 會提示，且頁面照常渲染（Scenario 5、D15）
