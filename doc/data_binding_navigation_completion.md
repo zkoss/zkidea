@@ -52,7 +52,7 @@ This document provides a technical overview of the ZK MVVM data binding features
 ### Reference Resolution Flow
 1. **Detection**: `ZkBindingReferenceContributor` registers providers for `XmlAttributeValue`.
 2. **Parsing**: `ZkBindingReferenceProvider` uses regex to extract annotations and property chains.
-3. **Context**: `ZulDomUtil` locates the nearest `viewModel` declaration to establish the root class.
+3. **Context**: `ZulDomUtil` locates the nearest `viewModel` declaration and resolves the root class with `resolveViewModelClass(XmlTag)`: the `@init('...')` literal first, then the ViewModel hint comment.
 4. **Resolution**: `ViewModelPropertyReference` resolves property names to Java `PsiMethod` (getters) using IntelliJ's indexing.
 
 ### Deep Type Propagation
