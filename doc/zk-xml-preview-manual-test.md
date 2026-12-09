@@ -69,7 +69,7 @@
    ```
 2. 關掉再開 `index.zul` 分頁。
 3. 預期：頁面與 M1 完全相同（三項設定仍生效）、沒有錯誤頁、沒有提示列。
-   - 注意：這一步只確認「加了這些設定不會弄壞預覽」。這兩段確實沒被套用（專案 class 沒被載入），由自動測試 T4 以 canary class 證明，畫面上看不出來。
+   - 注意：這一步只確認「加了這些設定不會弄壞預覽」。這兩段確實沒被套用（專案 class 沒被載入），由自動測試 `ProjectZkXmlTest.projectHooksCannotReplaceTheIsolationHooks` 以 canary class 證明，畫面上看不出來。
 4. 移除這兩段。
 
 ### M6 既有專案不受影響（回歸）
@@ -77,14 +77,14 @@
 1. 在 sandbox IDE 開 `manual-test/`，打開 `src/main/webapp/index.zul`。
 2. 預期：預覽與改版前相同（`manual-test` 的 `zk.xml` 只有 `debug-js`，不在允許清單內，所以不影響畫面），沒有提示列。
 
-### M9 錯誤頁也顯示提示列
+### M7 錯誤頁也顯示提示列
 
 1. 照 M3 把 `WEB-INF/zk.xml` 弄壞（刪掉 `</desktop-config>`），存檔。
 2. 在 `index.zul` 的 `<vlayout>` 內加一個未關閉的標籤（例如 `<label value="x">`），存檔。
 3. 預期：預覽顯示格式化的錯誤頁，頁面頂端同時有黃色提示列，說明 `WEB-INF/zk.xml` 被忽略。
 4. 還原兩個檔案，預覽回到 M1 的樣子。
 
-### M10 改名或移動 `WEB-INF` 後預覽重新準備
+### M8 改名或移動 `WEB-INF` 後預覽重新準備
 
 1. 預覽開著時，在 Project 視窗把 `src/main/webapp/WEB-INF` 改名為 `WEB-INF-x`（Refactor → Rename）。
 2. 預期：幾秒內預覽重新準備，變成 iceblue、沒有紅框與黃底（找不到 `zk.xml`）。
@@ -92,7 +92,7 @@
 
 ## 選做：允許清單中較少用的兩項
 
-### M7 `label-location`
+### M9 `label-location`
 
 1. 新增 `src/main/webapp/WEB-INF/my-labels.properties`，內容：`greeting=Hello from label location`。
 2. 在 `WEB-INF/zk.xml` 加入：
@@ -105,7 +105,7 @@
 4. 關掉再開分頁。預期：出現 `Hello from label location`。
 5. 還原三個檔案。
 
-### M8 `data-handler`
+### M10 `data-handler`
 
 1. 在 `WEB-INF/zk.xml` 加入（格式見 ZK Configuration Reference 的 `client-config` 頁）：
    ```xml

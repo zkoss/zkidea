@@ -29,4 +29,4 @@ page stays on screen for the few seconds the new launcher takes to start. Break 
 closing tag) and save, and the preview shows a yellow notice bar at the top saying the file was
 ignored, while the page still renders.
 
-Step-by-step manual test cases (M1–M8), in Traditional Chinese: `doc/zk-xml-preview-manual-test.md`.
+Step-by-step manual test cases (M1–M10), in Traditional Chinese: `doc/zk-xml-preview-manual-test.md`.

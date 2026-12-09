@@ -166,9 +166,10 @@ lesson 17 asks, but on CE classpaths I resolved for the probe (`zkbind` 9.6.0.2 
 renders `cssflex:false` on its own, so `org.zkoss.zul.css.flex=false` was not visible on it; and
 `<disable-theme-uri>~./zul/css/zk.wcs</disable-theme-uri>` fails an EE render with an
 `IndexOutOfBoundsException` from zkmax's `TabletThemeURIHandler` (Jetty fails the same page the
-same way, so the preview is faithful; it only rules out that marker on EE). Each T10 case also renders a control docroot without the setting
-and asserts the marker's opposite there; that control assertion caught the first one before any
-implementation existed.
+same way, so the preview is faithful; it only rules out that marker on EE). Each case of
+`ProjectZkXmlTest.allowedCategoryChangesTheRenderedPage` also renders a control docroot without the
+setting and asserts the marker's opposite there; that control assertion caught the first one before
+any implementation existed.
 
 **Rule.** Measure a marker on the exact classpath the test resolves, not a convenient one. And
 keep the with/without comparison inside the test (a control render), so a marker that the setting
