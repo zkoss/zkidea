@@ -209,6 +209,20 @@ class ProjectZkXmlOverlayTest {
         assertTrue(merged.warning().get().contains("zk.xml"), merged.warning().get());
     }
 
+    /**
+     * The filtered file is written as XML 1.0, and a character an XML 1.1 file may hold (such as
+     * {@code &#1;}) would make ZK reject it; so an XML 1.1 file is ignored as a whole.
+     */
+    @Test
+    void xml11ProjectFileIsIgnoredWithAWarning() throws Exception {
+        ProjectZkXmlOverlay.FilteredZkXml filtered = ProjectZkXmlOverlay.filter(Optional.of(
+                "<?xml version=\"1.1\"?><zk><desktop-config><theme-uri>/a.css</theme-uri></desktop-config></zk>"));
+
+        assertEquals(List.of(), topLevelNames(filtered.xml()), filtered.xml());
+        assertTrue(filtered.warning().isPresent(), "an ignored XML 1.1 file must be reported");
+        assertTrue(filtered.warning().get().contains("1.1"), filtered.warning().get());
+    }
+
     @Test
     void namespacedProjectFileIsRecognisedAndEmittedWithoutTheNamespace() throws Exception {
         String merged = mergeXml("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"

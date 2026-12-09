@@ -100,6 +100,7 @@ final class ProjectZkXmlOverlay {
 
     private static final Pattern URL_SCHEME = Pattern.compile("^[A-Za-z][A-Za-z0-9+.-]*:");
     private static final String SOURCE = "WEB-INF/zk.xml";
+    private static final String XML_1_0 = "1.0";
 
     private ProjectZkXmlOverlay() {
     }
@@ -123,6 +124,12 @@ final class ProjectZkXmlOverlay {
             project = parseUntrusted(projectXml);
         } catch (SAXException | IOException e) {
             warnings.add(SOURCE + " could not be read (" + describe(e) + "), so the preview ignores it");
+            return;
+        }
+        // The output is XML 1.0, where a character an XML 1.1 file may hold (&#1;) is illegal.
+        if (!XML_1_0.equals(project.getXmlVersion())) {
+            warnings.add(SOURCE + " is XML " + project.getXmlVersion() + ", which the preview does not support,"
+                    + " so the preview ignores it");
             return;
         }
         for (Element el : children(project.getDocumentElement())) {
