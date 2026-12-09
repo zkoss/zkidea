@@ -10,7 +10,9 @@ import com.intellij.openapi.util.Disposer;
 import com.intellij.openapi.util.io.FileUtil;
 import com.intellij.openapi.vfs.LocalFileSystem;
 import com.intellij.psi.PsiFile;
+import com.intellij.testFramework.PsiTestUtil;
 import com.intellij.testFramework.fixtures.BasePlatformTestCase;
+import com.intellij.util.PathUtil;
 import com.intellij.xml.impl.schema.XmlNSDescriptorImpl;
 import org.zkoss.zkidea.lang.ZulSchemaProvider;
 
@@ -31,13 +33,17 @@ import static org.zkoss.zkidea.dom.ZkSchemaLibraries.OLD;
 public class LibrarySchemaCompletionTest extends BasePlatformTestCase {
 
     private static final String ZK_WITH_CARET = "<zk>\n  <<caret>\n</zk>\n";
-    private static final String ZK_WITH_CODEEDITOR = "<zk>\n  <codeeditor/>\n</zk>\n";
     private static final String CODEEDITOR_LANGUAGE_WITH_CARET =
             "<zk>\n  <codeeditor language=\"<caret>\"/>\n</zk>\n";
     private static final String ZUL_NAMESPACE_WITH_CARET =
             "<zk xmlns=\"http://www.zkoss.org/2005/zul\">\n  <<caret>\n</zk>\n";
     private static final String ZUL_NAMESPACE_WITH_CODEEDITOR =
             "<zk xmlns=\"http://www.zkoss.org/2005/zul\">\n  <codeeditor/>\n</zk>\n";
+    private static final String ZUL_SCHEMA_LOCATION_WITH_CODEEDITOR =
+            "<zk xmlns=\"http://www.zkoss.org/2005/zul\"\n"
+                    + "    xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\"\n"
+                    + "    xsi:schemaLocation=\"http://www.zkoss.org/2005/zul https://www.zkoss.org/2005/zul/zul.xsd\">\n"
+                    + "  <codeeditor/>\n</zk>\n";
     private static final String SYSTEM_CONFIG_WITH_CARET =
             "<zk>\n  <system-config>\n    <<caret>\n  </system-config>\n</zk>\n";
     private static final String SYSTEM_CONFIG_WITH_CSP =
@@ -81,15 +87,6 @@ public class LibrarySchemaCompletionTest extends BasePlatformTestCase {
         assertDoesntContain(names, "listbox");
     }
 
-    // AC-3
-    public void testNewLibrary_acceptsNewerComponent() {
-        attach(NEW);
-
-        myFixture.configureByText("test.zul", ZK_WITH_CODEEDITOR);
-
-        assertEquals(List.of(), errorDescriptions());
-    }
-
     // A declared default namespace resolves through the platform's schema lookup, not only
     // through ZkDomElementDescriptorProvider; it must still end at the library's schema.
     public void testDeclaredNamespace_oldLibrary_completionOmitsNewerComponents() {
@@ -109,6 +106,16 @@ public class LibrarySchemaCompletionTest extends BasePlatformTestCase {
         assertErrorMentions("codeeditor");
     }
 
+    // Same rule when the schema is named by its location instead of only by the namespace.
+    public void testSchemaLocation_oldLibrary_reportsNewerComponent() {
+        attach(OLD);
+
+        myFixture.configureByText("test.zul", ZUL_SCHEMA_LOCATION_WITH_CODEEDITOR);
+
+        assertErrorMentions("codeeditor");
+    }
+
+    // AC-3
     public void testDeclaredNamespace_newLibrary_acceptsNewerComponent() {
         attach(NEW);
 
@@ -181,6 +188,37 @@ public class LibrarySchemaCompletionTest extends BasePlatformTestCase {
         LocalFileSystem.getInstance().refreshAndFindFileByIoFile(root);
 
         assertDoesntContain(completeAgain(), "codeeditor");
+    }
+
+    // AC-1 with a real zul jar (jar:// root, ZK 10.0, from the test classpath).
+    public void testRealZk10Jar_completionFollowsJarSchema() {
+        String jar = PathUtil.getJarPathForClass(org.zkoss.zul.Window.class);
+        PsiTestUtil.addLibrary(getTestRootDisposable(), getModule(), "zul-10",
+                new File(jar).getParent(), new File(jar).getName());
+
+        List<String> names = completionsIn("test.zul", ZK_WITH_CARET);
+
+        assertContainsElements(names, "listbox", "window");
+        assertDoesntContain(names, "codeeditor");
+    }
+
+    // AC-7 with a declared namespace: no standard resource maps it any more, the fallback must.
+    public void testNoLibrary_declaredNamespaceUsesBundledSchema() {
+        assertContainsElements(completionsIn("test.zul", ZUL_NAMESPACE_WITH_CARET), "codeeditor", "listbox");
+
+        myFixture.configureByText("test.zul",
+                "<zk xmlns=\"http://www.zkoss.org/2005/zul\">\n  <window/>\n  <foobar/>\n</zk>\n");
+        assertEquals(List.of("Element foobar is not allowed here"), errorDescriptions());
+    }
+
+    // A zk.xml under another name is recognised by its namespace only.
+    public void testNoLibrary_customNamedConfigUsesBundledSchema() {
+        myFixture.configureByText("my-config.xml",
+                "<zk xmlns=\"http://www.zkoss.org/2005/zk/config\">\n"
+                        + "  <system-config><csp-enabled>true</csp-enabled></system-config>\n"
+                        + "  <foobar/>\n</zk>\n");
+
+        assertEquals(List.of("Element foobar is not allowed here"), errorDescriptions());
     }
 
     // AC-9: a location registered for the remote schema URL (what the startup download does)

@@ -189,4 +189,27 @@ class ZkDomElementDescriptorProviderTest {
             assertSame(correctSchemaVF, result);
         }
     }
+
+    /**
+     * Cold start: the bundled schema may not be reachable through the VFS on the first call. The
+     * fallback must not remember that miss, or completion stays empty for the whole session.
+     */
+    @Test
+    void findSchemaFile_withoutModule_retriesFallbackAfterMiss() {
+        Project project = mock(Project.class);
+        ExternalResourceManager ermMock = mock(ExternalResourceManager.class);
+        VirtualFile schemaVF = mock(VirtualFile.class);
+        when(ermMock.getResourceLocation(ZulSchemaProvider.ZUL_PROJECT_SCHEMA_URL, ""))
+                .thenReturn(ZulSchemaProvider.ZUL_PROJECT_SCHEMA_URL);
+        ZkDomElementDescriptorHolder holder = new ZkDomElementDescriptorHolder(project);
+
+        try (MockedStatic<ExternalResourceManager> ermStatic = mockStatic(ExternalResourceManager.class);
+             MockedStatic<VfsUtil> vfsStatic = mockStatic(VfsUtil.class)) {
+            ermStatic.when(ExternalResourceManager::getInstance).thenReturn(ermMock);
+            vfsStatic.when(() -> VfsUtil.findFileByURL(any(URL.class))).thenReturn(null, schemaVF);
+
+            assertNull(holder.findSchemaFile(null, ZkDomElementDescriptorHolder.FileKind.ZUL_FILE));
+            assertSame(schemaVF, holder.findSchemaFile(null, ZkDomElementDescriptorHolder.FileKind.ZUL_FILE));
+        }
+    }
 }
