@@ -6,7 +6,10 @@ import com.intellij.openapi.roots.LibraryOrderEntry;
 import com.intellij.openapi.roots.ModuleRootModificationUtil;
 import com.intellij.openapi.roots.OrderEntry;
 import com.intellij.openapi.util.Disposer;
+import com.intellij.openapi.vfs.LocalFileSystem;
+import com.intellij.openapi.vfs.VfsUtil;
 import com.intellij.openapi.vfs.VfsUtilCore;
+import com.intellij.openapi.vfs.VirtualFile;
 import com.intellij.openapi.vfs.newvfs.impl.VfsRootAccess;
 import com.intellij.testFramework.PsiTestUtil;
 
@@ -18,11 +21,18 @@ import java.util.List;
  * directory holding {@code metainfo/xml/zul.xsd} and {@code metainfo/xml/zk.xsd}, laid out like
  * the jar: {@link #OLD} has neither {@code codeeditor} nor {@code csp-enabled}, {@link #NEW} has
  * both, and neither has {@code listbox}, which the bundled schema does.
+ *
+ * <p>For the ZK version (issue #89-A) each also holds {@code org/zkoss/zul/Version.class} and
+ * {@code metainfo/zk/lang.xml}: {@link #OLD} is 10.3.1 and {@link #NEW} is 11.0.0 with the
+ * utility-class manifest. {@link #EARLY_FL} is an 11.0 FL build without the manifest, and
+ * {@link #ZHTML} stands for the {@code zhtml} jar, whose own {@code lang.xml} says 11.0.0.
  */
 final class ZkSchemaLibraries {
 
     static final String OLD = "v-old";
     static final String NEW = "v-new";
+    static final String EARLY_FL = "v-fl-early";
+    static final String ZHTML = "zhtml-11";
 
     private ZkSchemaLibraries() {
     }
@@ -39,6 +49,17 @@ final class ZkSchemaLibraries {
 
     static void allowAccess(Disposable parent) {
         VfsRootAccess.allowRootAccess(parent, dir());
+        refreshFixtures();
+    }
+
+    /**
+     * The test sandbox keeps its VFS between runs, which would hide fixture files added since. A
+     * recursive refresh only visits directories already loaded in this run, so load them all first.
+     */
+    private static void refreshFixtures() {
+        VirtualFile fixtures = LocalFileSystem.getInstance().refreshAndFindFileByPath(dir());
+        VfsUtilCore.iterateChildrenRecursively(fixtures, null, file -> true);
+        VfsUtil.markDirtyAndRefresh(false, true, true, fixtures);
     }
 
     /**

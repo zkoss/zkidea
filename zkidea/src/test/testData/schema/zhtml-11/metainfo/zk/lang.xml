@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<language>
+	<language-name>xhtml</language-name>
+	<version>
+		<version-class>org.zkoss.zhtml.Version</version-class>
+		<version-uid>11.0.0</version-uid>
+	</version>
+</language>

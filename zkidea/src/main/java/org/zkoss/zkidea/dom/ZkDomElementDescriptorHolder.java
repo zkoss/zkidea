@@ -49,7 +49,7 @@ import java.nio.file.Path;
  * <ol>
  *   <li>For a {@code .zul} file or {@code zk.xml}: the {@code metainfo/xml/zul.xsd} or
  *       {@code zk.xsd} of the first library on the file's module classpath that has one
- *       ({@link ZkLibrarySchemaLocator}), so the file follows the module's ZK version.</li>
+ *       ({@link ZkLibraryFileLocator}), so the file follows the module's ZK version.</li>
  *   <li>Otherwise, and always for {@code lang-addon.xml}: {@link #findSchemaFile(FileKind)},
  *       which is the {@link ExternalResourceManager} location, then the copy bundled in the
  *       plugin.</li>
@@ -116,7 +116,7 @@ public class ZkDomElementDescriptorHolder {
 	/** The schema for {@code kind} in {@code module}: its ZK jar's copy, else the fallback. */
 	@Nullable
 	VirtualFile findSchemaFile(@Nullable Module module, @NotNull FileKind kind) {
-		VirtualFile librarySchema = module == null ? null : ZkLibrarySchemaLocator.find(module, kind);
+		VirtualFile librarySchema = module == null ? null : ZkLibraryFileLocator.find(module, kind);
 		return librarySchema != null ? librarySchema : findSchemaFile(kind);
 	}
 

@@ -142,3 +142,17 @@ remembered document tests the memory, not the tool — and when it fails, the fi
 **Rule.** Before asserting behaviour, run it or read the code that implements it. A doc sentence is
 a claim to verify, not a specification to encode. This is the same mistake as lesson 20 above: an
 assertion about something else's behaviour is a claim about that thing's code.
+
+## 22. The test sandbox's VFS outlives the run, so new fixture files can stay invisible
+
+**What happened.** Issue #89-A added `org/zkoss/zul/Version.class` and `metainfo/zk/lang.xml` to
+the existing `v-old` / `v-new` fixture directories. The brand-new `v-fl-early` directory was seen at
+once, but every test on `v-new` still found no `Version.class`: `.sandbox/system-test` keeps the VFS
+between runs, and it still listed `v-new` as it was before the files were added. A recursive
+`VfsUtil.markDirtyAndRefresh` on the fixture root fixed the light tests but not a heavy test run on
+its own, because a recursive refresh only visits directories already loaded in this JVM.
+Reproduced both ways by moving the new files out, running once, and moving them back.
+
+**Rule.** Fixture code that reads directories under `src/test/testData` must refresh them first,
+after loading every child (`ZkSchemaLibraries.allowAccess` does this). When a test fails only on
+fixture files you just added to an existing directory, suspect the persisted VFS before the code.

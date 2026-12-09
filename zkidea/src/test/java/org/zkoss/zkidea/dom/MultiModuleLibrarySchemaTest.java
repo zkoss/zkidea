@@ -82,6 +82,11 @@ public class MultiModuleLibrarySchemaTest extends UsefulTestCase {
         assertCodeeditorReported();
     }
 
+    public void testZk11Detection_followsEachModule() {
+        assertFalse(ZkVersionDetector.isZk11(myOldModule.getModule()));
+        assertTrue(ZkVersionDetector.isZk11(myNewModule.getModule()));
+    }
+
     private ModuleFixture addModule(TestFixtureBuilder<IdeaProjectTestFixture> projectBuilder, String name) {
         String root = myFixture.getTempDirPath() + "/" + name;
         assertTrue(new File(root).mkdirs());
