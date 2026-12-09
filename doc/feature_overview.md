@@ -416,7 +416,7 @@ navigation keys, e.g. $#f1`.
   or none at all (`#`); a repeated modifier in one token (`^^k`); a modifier with no key at the
   end of the value (`^`, `^k@`); a key with no modifier (`k`); any other character (space, `-`).
 - Not warned: different modifiers combined (`^@k`, `^$a`), which ZK's parser accepts; an empty
-  value; a binding or EL value, i.e. the trimmed value starts with `@name(` or contains `${`.
+  value; a binding or EL value, i.e. the trimmed value starts with `@name(` (spaces allowed before the parenthesis) or contains `${`.
 - Where ZK's parser stops at the first error, the check reports every invalid token. A modifier
   left at the end of the value is reported although the parser ignores it.
 - Function keys are exactly `#f1`–`#f12`. ZK's parser reads the number with JavaScript

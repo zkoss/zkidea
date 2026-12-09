@@ -29,7 +29,7 @@ public final class CtrlKeysSyntax {
     private static final char NAVIGATION_KEY_MARK = '#';
 
     /** A binding annotation such as {@code @load(}; a plain {@code @k} is the Alt modifier. */
-    private static final Pattern BINDING_START = Pattern.compile("@[A-Za-z-]+\\(");
+    private static final Pattern BINDING_START = Pattern.compile("@[A-Za-z-]+\\s*\\(");
 
     private static final String EL_START = "${";
 

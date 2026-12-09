@@ -31,6 +31,7 @@ class CtrlKeysSyntaxTest {
             "^$a",
             "@load(vm.keys)",
             "  @init(vm.keys)",
+            "@load (vm.keys)",
             "@global-command('x')",
             "${keys}",
             "^k${more}",
