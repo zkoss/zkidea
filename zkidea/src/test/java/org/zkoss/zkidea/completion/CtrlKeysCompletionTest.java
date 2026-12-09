@@ -2,7 +2,6 @@ package org.zkoss.zkidea.completion;
 
 import com.intellij.codeInsight.lookup.LookupElement;
 import com.intellij.testFramework.fixtures.BasePlatformTestCase;
-import org.zkoss.zkidea.lang.CtrlKeysSyntax;
 
 import java.util.Arrays;
 import java.util.List;
@@ -18,14 +17,20 @@ public class CtrlKeysCompletionTest extends BasePlatformTestCase {
     private static final Set<String> FUNCTION_KEYS = Set.of(
             "f1", "f2", "f3", "f4", "f5", "f6", "f7", "f8", "f9", "f10", "f11", "f12");
 
+    /** The names listed in the issue, spelled out so that a key missing from the code fails. */
+    private static final Set<String> NAVIGATION_KEYS = Set.of(
+            "home", "end", "ins", "del", "left", "right", "up", "down", "pgup", "pgdn", "bak",
+            "tab", "space",
+            "f1", "f2", "f3", "f4", "f5", "f6", "f7", "f8", "f9", "f10", "f11", "f12");
+
     public void testHash_listsAllNavigationKeys() {
         assertTrue(complete("test.zul", "<window ctrlKeys=\"#<caret>\"/>")
-                .containsAll(CtrlKeysSyntax.NAVIGATION_KEYS));
+                .containsAll(NAVIGATION_KEYS));
     }
 
     public void testHashAfterOtherTokens_listsNavigationKeys() {
         assertTrue(complete("test.zul", "<window ctrlKeys=\"^k$#<caret>\"/>")
-                .containsAll(CtrlKeysSyntax.NAVIGATION_KEYS));
+                .containsAll(NAVIGATION_KEYS));
     }
 
     public void testHashUnderViewModel_listsNavigationKeys() {
@@ -33,7 +38,7 @@ public class CtrlKeysCompletionTest extends BasePlatformTestCase {
                 "<window viewModel=\"@id('vm') @init('foo.VM')\">\n" +
                 "  <textbox ctrlKeys=\"^#<caret>\"/>\n" +
                 "</window>")
-                .containsAll(CtrlKeysSyntax.NAVIGATION_KEYS));
+                .containsAll(NAVIGATION_KEYS));
     }
 
     public void testFunctionKeyPrefix_listsOnlyFunctionKeys() {
@@ -85,7 +90,7 @@ public class CtrlKeysCompletionTest extends BasePlatformTestCase {
 
     private static void assertNoNavigationKey(List<String> names) {
         assertEquals(List.of(), names.stream()
-                .filter(CtrlKeysSyntax.NAVIGATION_KEYS::contains)
+                .filter(NAVIGATION_KEYS::contains)
                 .collect(Collectors.toList()));
     }
 }

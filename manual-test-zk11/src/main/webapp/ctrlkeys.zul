@@ -17,7 +17,7 @@
     <window ctrlKeys="${keys}"/>
     <window ctrlKeys=""/>
 
-    <!-- Invalid: one warning over each invalid token, e.g. "k", "$a" and "#pageup" in the last one. -->
+    <!-- Invalid: one warning over each invalid token, e.g. " ", "k", "$a" and "#pageup" in the last one. -->
     <window ctrlKeys="$a"/>
     <window ctrlKeys="#f13"/>
     <window ctrlKeys="#pageup"/>
