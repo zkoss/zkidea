@@ -493,6 +493,75 @@ the ZK 10 / 11 test libraries) and `RenamedCssVariablesTest`. Manual fixtures:
 
 ---
 
+## Marble utility classes (since 2.0.0, issue #89)
+
+### What it does
+In a `.zul` file of a ZK 11+ project that uses the Marble theme, the CSS-class attributes get the
+Marble utility classes (`z-*`) that the project's own `zul` jar declares in
+`web/zul/css/utility-classes.json`:
+- **Completion** (Ctrl+Space) of every class, filtered by the word at the caret. Picking an item
+  replaces only that word, and a class already in the value is not offered again. Each item shows its
+  `category` and its `css`.
+- **Quick Documentation** (Ctrl+Q), on a completion item or on a class written in the value: the
+  `css` and `category`, plus the `media` condition, the full `selector` and the CSS variables to set
+  (`inputs`) where the manifest gives them. The manifest has no prose description.
+- **A weak warning** with a quick fix on a class that is very likely misspelled, e.g.
+  `Unknown utility class 'z-d-flx'. Did you mean 'z-d-flex'?`
+
+Covered attributes: `sclass` and every `*Sclass` attribute (`iconSclass`, `contentSclass`, ...) on a
+ZUL component, and `class` on elements in the `native` / `xhtml` namespaces (short or full URI).
+`class`, `zclass` and `style` on a ZUL component are not CSS class lists and are left alone, as are
+binding and EL values (`@load(...)`, `${...}`).
+
+### Key classes (`marble` package)
+
+| Class | Role |
+|-------|------|
+| `UtilityClassCatalogs` | The single rule that decides whether a file gets utility classes and from which list (see "Which list a file uses"). Completion, documentation and the inspection all ask here. Takes the element's original file, so it also works on the completion copy. |
+| `UtilityClassCatalog` / `UtilityClass` | The list (by name, in manifest order) with its source (`PROJECT_JAR` or `BUNDLED`), and one manifest entry. `closestMatch` gives the typo suggestion. |
+| `UtilityClassManifests` | Parses a manifest with the platform's Gson. A project manifest is parsed once per file content and shared by every module using the jar (kept as user data on the `VirtualFile` with its modification stamp; the platform forbids a `CachedValue` there). A manifest that cannot be read, has an unknown `schemaVersion` or an entry without `name`, `category` or `css` gives no list and is logged once as a warning. Also loads the bundled copy. |
+| `MarbleTheme` | Reads `org.zkoss.theme.preferred` from the page's `zk.xml` through PSI, so an unsaved edit counts. Cached on the page until any PSI change, VFS structure change or root change, so editing or adding `zk.xml` takes effect at the next completion. |
+| `DeclaredZulJars` | Tells when no `zul` library is on disk but a declared one is named as version 11 or later (`zul-11.0.0.jar`, `zul-11.0.0-Beta.jar`), i.e. Maven has not downloaded it yet. Cached per module until the roots change. |
+| `UtilityClassAttributes` | Which attribute values hold CSS classes (rules above). The ZUL tag test mirrors `CtrlKeysAnnotator.isZulTag`: empty namespace, the ZUL namespace or its `zul` shorthand, not `custom-attributes` / `variables`. |
+| `ClassListValue` | Splits a value into whitespace-separated classes with their ranges and marks binding/EL values as dynamic. |
+| `UtilityClassCompletionContributor` | The completion. `DumbAware`: nothing it reads needs an index. |
+| `UtilityClassDocumentationProvider` | The Quick Documentation (`lang.documentationProvider` for XML); `Target` is the fake PSI element carrying one class. |
+| `UnknownUtilityClassInspection` | The misspelling check (`localInspection`, short name `UnknownUtilityClass`, WEAK WARNING, on by default) and its quick fix. |
+| `EditDistance` | One-edit test where swapping two adjacent characters counts as one edit. |
+
+### Which list a file uses
+| Case | Result |
+|------|--------|
+| Not a `.zul` file (`zk.xml`, `lang-addon.xml`, ...), or no module | Nothing |
+| `org.zkoss.theme.preferred` set to anything but `marble` | Nothing |
+| ZK 11+ by `ZkVersionDetector.isZk11` and the jar has a readable manifest with `schemaVersion` 1 | The project's list: completion, documentation, warnings |
+| ZK 11+ but the manifest is unreadable or has an unknown `schemaVersion` | Nothing, one log entry; the bundled list does not stand in |
+| ZK 11+ but the jar has no manifest (11.0 FL builds before 2026-10-28) | Nothing |
+| Not ZK 11 by version, no `zul` library on disk, a declared `zul-<major>.*.jar` with major 11+ | The bundled list (`marble/utility-classes.json`, from `zul-11.0.0-Beta`): completion and documentation only, items marked "(bundled)", no warnings |
+| Anything else (ZK 10 or older, no ZK) | Nothing |
+
+`zk.xml` is the first `WEB-INF/zk.xml` in the page's directory or above it, within the project
+content; otherwise `metainfo/zk/zk.xml` in a source or resource root of the module (Spring Boot).
+A theme chosen at run time by cookie or by theme-jar priority cannot be seen and counts as Marble.
+
+### Misspelling rule
+A class is reported only when it starts with `z-` but not `z-icon-`, is not in the manifest, and a
+manifest name is exactly one edit away (insert, delete, replace, or swap two adjacent characters);
+the suggestion is the first such name in manifest order. The issue asked for distance 2, but with 2
+ZK component classes such as `z-grid`, `z-panel`, `z-menu` or `z-a` were taken for typos of
+`z-d-grid`, `z-paper`, `z-me-0` or `z-h1`; with 1, none of the 197 element names of the bundled
+`zul.xsd` written as `z-<element>` is reported against the 11.0.0-Beta manifest.
+
+### Tests
+`UtilityClassCatalogsTest` (one test per row of the table above, malformed manifests, caching and
+refresh), `UtilityClassCompletionTest`, `UtilityClassDocumentationTest` and
+`UnknownUtilityClassInspectionTest` (enabled through its `plugin.xml` registration) are fixture tests
+on fake `zul` library roots built per test (`ZulLibraries`). `CompletionCopyZk11Test` confirms that
+`ZkVersionDetector.isZk11` also holds on the completion copy's element. Manual fixture:
+`manual-test-zk11/src/main/webapp/utility-classes.zul`.
+
+---
+
 ## Shared Utilities
 
 | Class | Path | Role |

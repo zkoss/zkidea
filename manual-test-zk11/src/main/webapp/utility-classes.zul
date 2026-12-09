@@ -1,0 +1,34 @@
+<?page title="Marble utility classes manual test"?>
+<!-- #89: Marble utility classes (z-*) in class attributes. The project uses ZK 11.0.0-Beta, whose zul jar
+     ships the utility-class manifest, and no theme is set in zk.xml, so the theme is Marble. -->
+<zk xmlns="http://www.zkoss.org/2005/zul" xmlns:n="native">
+    <!-- Completion: put the caret after the last z-d- and press Ctrl+Space. Only z-d-* classes are listed,
+         each with its category and CSS; z-p-4, already in the value, is not offered again. Press Ctrl+Q on
+         an item, or on z-vstack below, to see its CSS and selector. -->
+    <div sclass="z-p-4 z-d-">
+        <label value="completion"/>
+    </div>
+
+    <!-- Valid: no warning. -->
+    <vlayout sclass="z-vstack z-p-4">
+        <div sclass="z-d-flex z-gap-2">
+            <label value="flex child 1"/>
+            <label value="flex child 2"/>
+        </div>
+        <div sclass="z-grid-cols-auto my-card z-button">
+            <label value="Ctrl+Q on z-grid-cols-auto lists the CSS variables it reads"/>
+        </div>
+        <button label="Home" iconSclass="z-icon-home"/>
+        <n:div class="z-p-4">native element</n:div>
+    </vlayout>
+
+    <!-- Misspelled: a weak warning over each, with a quick fix (Alt+Enter) to the suggested class. -->
+    <div sclass="z-p-4 z-d-flx">
+        <label value="z-d-flx: did you mean z-d-flex?"/>
+    </div>
+    <window contentSclass="z-d-felx" title="z-d-felx: did you mean z-d-flex?"/>
+    <n:div class="z-gap-22">z-gap-22: did you mean z-gap-2?</n:div>
+
+    <!-- Bindings and EL are not checked or completed. -->
+    <div sclass="${empty param.cls ? 'z-p-4' : param.cls}"/>
+</zk>

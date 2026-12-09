@@ -159,7 +159,8 @@ public class UtilityClassCatalogsTest extends BasePlatformTestCase {
         for (String manifest : malformed) {
             Disposable library = attachZk11(manifest);
 
-            List<String> warnings = warningsWhile(() -> assertEquals(manifest, Optional.empty(), catalogAtCaret("test.zul")));
+            List<String> warnings = warningsWhile(
+                    () -> assertEquals(manifest, Optional.empty(), catalogAtCaret("test.zul")));
 
             assertEquals(manifest + " " + warnings, 1, warnings.size());
             Disposer.dispose(library);
