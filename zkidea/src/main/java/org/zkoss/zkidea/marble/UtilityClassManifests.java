@@ -36,17 +36,26 @@ final class UtilityClassManifests {
 
     /**
      * The catalog of a project jar's manifest, parsed once per file content and shared by every
-     * module using that jar. An unreadable manifest gives none and is logged once; the bundled list
-     * does not stand in for it, since the project jar is there and says something else.
+     * module using that jar. An invalid manifest gives none and is logged once; the bundled list
+     * does not stand in for it, since the project jar is there and says something else. A manifest
+     * that cannot be read gives none too, but is read again next time: the jar may still be downloading.
      */
     @NotNull
     static synchronized Optional<UtilityClassCatalog> load(@NotNull VirtualFile manifest) {
         // Kept as plain user data: the platform forbids a CachedValue on a VirtualFile.
         ParsedManifest parsed = manifest.getUserData(PARSED_KEY);
-        if (parsed == null || parsed.modificationStamp() != manifest.getModificationStamp()) {
-            parsed = new ParsedManifest(manifest.getModificationStamp(), read(manifest));
-            manifest.putUserData(PARSED_KEY, parsed);
+        if (parsed != null && parsed.modificationStamp() == manifest.getModificationStamp()) {
+            return parsed.catalog();
         }
+        String text;
+        try {
+            text = VfsUtilCore.loadText(manifest);
+        } catch (IOException e) {
+            LOG.warn("Cannot read the utility-class manifest " + manifest.getPath() + ": " + e.getMessage());
+            return Optional.empty();
+        }
+        parsed = new ParsedManifest(manifest.getModificationStamp(), parseCatalog(manifest, text));
+        manifest.putUserData(PARSED_KEY, parsed);
         return parsed.catalog();
     }
 
@@ -56,11 +65,10 @@ final class UtilityClassManifests {
     }
 
     @NotNull
-    private static Optional<UtilityClassCatalog> read(@NotNull VirtualFile manifest) {
+    private static Optional<UtilityClassCatalog> parseCatalog(@NotNull VirtualFile manifest, @NotNull String text) {
         try {
-            Map<String, UtilityClass> classes = parse(VfsUtilCore.loadText(manifest));
-            return Optional.of(new UtilityClassCatalog(UtilityClassCatalog.Source.PROJECT_JAR, classes));
-        } catch (IOException | JsonParseException | ManifestFormatException e) {
+            return Optional.of(new UtilityClassCatalog(UtilityClassCatalog.Source.PROJECT_JAR, parse(text)));
+        } catch (JsonParseException | ManifestFormatException e) {
             LOG.warn("Ignoring the utility-class manifest " + manifest.getPath() + ": " + e.getMessage());
             return Optional.empty();
         }

@@ -7,12 +7,16 @@ import com.intellij.psi.PsiElement;
 import com.intellij.psi.PsiFile;
 import com.intellij.psi.PsiFileFactory;
 import com.intellij.testFramework.DumbModeTestUtils;
+import com.intellij.testFramework.LightVirtualFile;
 import com.intellij.testFramework.LoggedErrorProcessor;
 import com.intellij.testFramework.fixtures.BasePlatformTestCase;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
 import java.io.File;
+import java.io.IOException;
+import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
@@ -125,6 +129,16 @@ public class UtilityClassCatalogsTest extends BasePlatformTestCase {
         });
 
         assertEquals(warnings.toString(), 1, warnings.size());
+    }
+
+    public void testManifestReadFailure_isNotCached() {
+        FailsOnceManifest manifest = new FailsOnceManifest(MANIFEST);
+
+        List<String> warnings = warningsWhile(() -> assertEquals(Optional.empty(), UtilityClassManifests.load(manifest)));
+
+        assertEquals(warnings.toString(), 1, warnings.size());
+        assertTrue("a jar that could not be read, e.g. while downloading, is read again",
+                UtilityClassManifests.load(manifest).isPresent());
     }
 
     public void testUnknownSchemaVersion_noCatalogNotEvenBundled() throws Exception {
@@ -290,5 +304,41 @@ public class UtilityClassCatalogsTest extends BasePlatformTestCase {
             }
         }, action::run);
         return warnings;
+    }
+
+    /** A manifest whose first read fails, as one in a jar still being written can, then succeeds. */
+    private static final class FailsOnceManifest extends LightVirtualFile {
+
+        private final byte[] bytes;
+        private boolean failed;
+
+        FailsOnceManifest(String json) {
+            super("utility-classes.json", json);
+            bytes = json.getBytes(StandardCharsets.UTF_8);
+        }
+
+        @Override
+        public long getLength() {
+            return bytes.length;
+        }
+
+        @Override
+        public byte @NotNull [] contentsToByteArray() throws IOException {
+            failIfFirstRead();
+            return super.contentsToByteArray();
+        }
+
+        @Override
+        public @NotNull InputStream getInputStream() throws IOException {
+            failIfFirstRead();
+            return super.getInputStream();
+        }
+
+        private void failIfFirstRead() throws IOException {
+            if (!failed) {
+                failed = true;
+                throw new IOException("truncated jar entry");
+            }
+        }
     }
 }
