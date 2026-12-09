@@ -595,6 +595,9 @@ All extensions and actions are registered in `zkidea/src/main/resources/META-INF
 | `annotator` | `CtrlKeysAnnotator` | `ctrlKeys` syntax warnings |
 | `completion.contributor` | `CtrlKeysCompletionContributor` | `ctrlKeys` navigation key completion |
 | `annotator` | `StubonlyDescendantsAnnotator` | Unknown and managed-child names in `stubonlyDescendants` (#94) |
+| `completion.contributor` | `UtilityClassCompletionContributor` | Marble utility class completion in `sclass`, `*Sclass` and native `class` (#89) |
+| `lang.documentationProvider` | `UtilityClassDocumentationProvider` | Quick Documentation for Marble utility classes (#89) |
+| `localInspection` | `UnknownUtilityClassInspection` | Misspelled Marble utility class warning and quick fix (#89) |
 | `postStartupActivity` | `ZKProjectsManager` | Schema/archetype updates |
 | `postStartupActivity` | `ZKNews` | News notifications |
 | `postStartupActivity` | `ZulFileTypeRegistrar` | File type association fix |
