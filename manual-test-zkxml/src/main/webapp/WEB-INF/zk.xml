@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Issue #81: each setting below changes how index.zul looks, so the Layout Preview
+     must show the same page as Jetty. See manual-test-zkxml/README.md for what to look for. -->
+<zk xmlns="http://www.zkoss.org/2005/zk/config">
+    <library-property>
+        <name>org.zkoss.theme.preferred</name>
+        <value>sapphire</value>
+    </library-property>
+    <desktop-config>
+        <theme-uri>/css/custom.css</theme-uri>
+    </desktop-config>
+    <device-config>
+        <device-type>ajax</device-type>
+        <embed><![CDATA[
+            <style>.zkxml-embed { background: #fff3b0; padding: 8px; }</style>
+        ]]></embed>
+    </device-config>
+</zk>

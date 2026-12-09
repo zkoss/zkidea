@@ -16,6 +16,7 @@ This project uses Gradle with the IntelliJ Plugin development plugin.
 - `zk-preview-launcher/` - Standalone ZUL rendering core bundled into the plugin (Gradle subproject `:zk-preview-launcher`)
 - `manual-test/`, `manual-test-springboot/` - Standalone Maven apps used as fixtures for manual and seam tests (not part of the Gradle build)
 - `manual-test-zk11/` - Minimal ZK 11 (`11.0.0-Beta`) Maven app for manually checking ZK 11 editor features (not part of the Gradle build)
+- `manual-test-zkxml/` - Minimal ZK 10 Maven app whose `WEB-INF/zk.xml` sets a preferred theme, `theme-uri` and `embed`, for manually checking that the Layout Preview applies them (#81; not part of the Gradle build)
 - The root only aggregates (`settings.gradle`); run the commands below from it. A task name without a project prefix runs in every subproject that has it (`./gradlew test` runs both suites).
 
 ### Common Commands
