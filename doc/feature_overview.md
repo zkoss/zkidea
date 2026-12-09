@@ -463,6 +463,7 @@ All extensions and actions are registered in `zkidea/src/main/resources/META-INF
 | `standardResourceProvider` | `LangAddonSchemaProvider` | lang-addon.xml XSD schema |
 | `typedHandler` | `ZulTypedHandler` | Auto-popup on `@` |
 | `completion.contributor` | `MVVMAnnotationCompletionProvider` | MVVM annotation completion |
+| `completion.contributor` | `StubonlyDescendantsCompletionContributor` | Component names in `stubonlyDescendants` (#94) |
 | `gotoDeclarationHandler` | `GotoJavaClassHandler` | Class navigation |
 | `webBrowserUrlProvider` | `WebBrowserUrlProvider` | Open in Browser URL |
 | `java.programPatcher` | `MavenRunnerPatcher` | Capture Jetty port |
@@ -473,6 +474,7 @@ All extensions and actions are registered in `zkidea/src/main/resources/META-INF
 | `annotator` | `ZkXmlValidationAnnotator` | lang-addon.xml validation |
 | `annotator` | `CtrlKeysAnnotator` | `ctrlKeys` syntax warnings |
 | `completion.contributor` | `CtrlKeysCompletionContributor` | `ctrlKeys` navigation key completion |
+| `annotator` | `StubonlyDescendantsAnnotator` | Unknown and managed-child names in `stubonlyDescendants` (#94) |
 | `postStartupActivity` | `ZKProjectsManager` | Schema/archetype updates |
 | `postStartupActivity` | `ZKNews` | News notifications |
 | `postStartupActivity` | `ZulFileTypeRegistrar` | File type association fix |
