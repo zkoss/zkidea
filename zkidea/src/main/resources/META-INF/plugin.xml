@@ -348,6 +348,8 @@
           <!-- #95 -->
           <annotator language="XML"
                implementationClass="org.zkoss.zkidea.lang.CtrlKeysAnnotator" />
+          <completion.contributor language="XML"
+               implementationClass="org.zkoss.zkidea.completion.CtrlKeysCompletionContributor" />
      </extensions>
 
      <extensions defaultExtensionNs="com.intellij">
