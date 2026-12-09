@@ -60,10 +60,11 @@ Feature: ViewModel hint comment
       When the user Ctrl+Clicks on "vm"
       Then no navigation occurs
 
-    Example: A hint naming a missing class is silently ignored
+    Example: A hint naming a missing class is reported, and vm does not navigate
       Given the hint "<!-- @init('com.example.Missing') -->"
+      Then "Missing" in the hint is highlighted as an error
       When the user Ctrl+Clicks on "vm"
-      Then no navigation occurs and no error is shown
+      Then no navigation occurs
 
     Example: Each component reads its own hint
       Given two components, hinted with "com.example.UserViewModel" and "com.example.OtherViewModel"

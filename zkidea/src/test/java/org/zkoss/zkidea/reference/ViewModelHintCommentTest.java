@@ -2,6 +2,7 @@ package org.zkoss.zkidea.reference;
 
 import java.util.List;
 
+import com.intellij.lang.annotation.HighlightSeverity;
 import com.intellij.psi.JavaPsiFacade;
 import com.intellij.psi.PsiClass;
 import com.intellij.psi.PsiElement;
@@ -324,6 +325,28 @@ public class ViewModelHintCommentTest extends LightJavaCodeInsightFixtureTestCas
                 "</window>\n");
 
         assertClass(USER_VM, target);
+    }
+
+    /** D23: a misspelled class name in the hint is reported as an error. */
+    public void testMisspelledClassNameInHintIsReported() {
+        String page =
+                "<window viewModel=\"" + RUNTIME_VIEW_MODEL + "\">\n" +
+                "    <!-- @init('%s') -->\n" +
+                "    <label value=\"@load(vm.greetings)\"/>\n" +
+                "</window>\n";
+
+        configure(String.format(page, "com.example.UserViewModle"));
+        assertTrue("the misspelled hint class must be highlighted as an error",
+                hasErrorOn("UserViewModle"));
+        configure(String.format(page, USER_VM));
+        assertFalse("twin: an existing hint class is not an error", hasErrorOn("UserViewModel"));
+    }
+
+    private boolean hasErrorOn(String text) {
+        String fileText = myFixture.getFile().getText();
+        return myFixture.doHighlighting(HighlightSeverity.ERROR).stream()
+                .anyMatch(info -> fileText.substring(info.getStartOffset(), info.getEndOffset())
+                        .contains(text));
     }
 
     /** T13: renaming the class rewrites the hint, and only the hint. */

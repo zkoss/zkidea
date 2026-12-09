@@ -30,12 +30,6 @@ public class ViewModelHintReferenceContributor extends PsiReferenceContributor {
         private final JavaClassReferenceProvider classReferenceProvider =
                 new JavaClassReferenceProvider();
 
-        HintClassReferenceProvider() {
-            // A missing hint class only disables the hint, like a missing @init class does,
-            // so it is not reported as an error.
-            classReferenceProvider.setSoft(true);
-        }
-
         @Override
         public PsiReference @NotNull [] getReferencesByElement(@NotNull PsiElement element,
                                                                @NotNull ProcessingContext context) {

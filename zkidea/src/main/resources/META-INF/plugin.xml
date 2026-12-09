@@ -343,6 +343,8 @@
           <!-- #57 -->
           <psi.referenceContributor language="XML"
                implementation="org.zkoss.zkidea.reference.ViewModelHintReferenceContributor" />
+          <annotator language="XML"
+               implementationClass="org.zkoss.zkidea.reference.ViewModelHintAnnotator" />
      </extensions>
 
      <extensions defaultExtensionNs="com.intellij">
