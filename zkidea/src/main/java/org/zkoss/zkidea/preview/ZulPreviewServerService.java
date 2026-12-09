@@ -39,6 +39,7 @@ import java.util.HexFormat;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
 import java.util.stream.Collectors;
@@ -75,7 +76,10 @@ public final class ZulPreviewServerService implements Disposable {
     static final JavaSdkVersion MINIMUM_LAUNCHER_SDK = JavaSdkVersion.JDK_17;
 
     private final Project project;
-    /** Guarded by {@code this}: {@link #serverFor} reads, starts and stops as one step. */
+    /**
+     * Guarded by {@code this}. The lock covers reading {@code zk.xml} and the map, never a launcher
+     * start: {@link #dispose()} takes it on the EDT.
+     */
     private final Map<ServerKey, ManagedPreviewServer> serversByKey = new HashMap<>();
     /** Set by {@link #dispose()}; guarded by {@code this}, like {@link #serversByKey}. */
     private boolean disposed;
@@ -157,25 +161,69 @@ public final class ZulPreviewServerService implements Disposable {
      *
      * <p>Every open pane on the docroot re-prepares after a saved {@code zk.xml}, so this runs once
      * per pane. The first call starts the new server and stops the old one; later calls find the
-     * new server running and nothing left to stop. Reading the file, starting and stopping happen
-     * under one lock, so a slower caller that read the file earlier cannot stop the newer server.
+     * new server running and nothing left to stop.
      *
-     * <p>After {@link #dispose()} nothing starts: a prepare still running when the project closed
-     * would otherwise leave a launcher JVM that nobody stops.
+     * <p>{@code start} runs outside the lock, so two panes can start a server for the same key at
+     * once; the one that registers first wins and the other destroys its own. Every registration
+     * and every stop uses a key whose {@code zk.xml} was read in the same hold of the lock, so the
+     * stops follow the order of those reads: a caller that read an older {@code zk.xml} before it
+     * started cannot stop a server registered for a newer one.
+     *
+     * <p>After {@link #dispose()} nothing starts, and a server that was starting is destroyed: a
+     * prepare still running when the project closed would otherwise leave a launcher JVM that
+     * nobody stops.
      */
-    synchronized ManagedPreviewServer serverFor(Path docroot, String classpathSignature,
-                                                Supplier<ManagedPreviewServer> start) {
+    ManagedPreviewServer serverFor(Path docroot, String classpathSignature, Supplier<ManagedPreviewServer> start) {
+        Optional<ManagedPreviewServer> existing = serverWithoutStarting(docroot, classpathSignature);
+        if (existing.isPresent()) {
+            return existing.get();
+        }
+        return registerOrDestroy(docroot, classpathSignature, start.get());
+    }
+
+    /**
+     * The live server for the docroot's current {@code zk.xml}, or a failure once the project is
+     * closing; empty when a server must start.
+     */
+    private synchronized Optional<ManagedPreviewServer> serverWithoutStarting(Path docroot,
+                                                                              String classpathSignature) {
         if (disposed) {
-            return ManagedPreviewServer.failed(new IllegalStateException("the project is closing"));
+            return Optional.of(projectClosing());
         }
         ServerKey key = serverKey(docroot, classpathSignature);
         ManagedPreviewServer server = serversByKey.get(key);
         if (server == null || !server.isAlive()) {
-            server = start.get();
-            serversByKey.put(key, server);
+            return Optional.empty();
+        }
+        stopServersSupersededBy(key);
+        return Optional.of(server);
+    }
+
+    /**
+     * Registers {@code candidate} for the docroot's current {@code zk.xml} and returns it, unless
+     * another caller registered a live server for that key while it started, or the project is
+     * closing; then {@code candidate} is destroyed and the winner or a failure is returned.
+     */
+    private synchronized ManagedPreviewServer registerOrDestroy(Path docroot, String classpathSignature,
+                                                                ManagedPreviewServer candidate) {
+        if (disposed) {
+            candidate.destroy();
+            return projectClosing();
+        }
+        ServerKey key = serverKey(docroot, classpathSignature);
+        ManagedPreviewServer server = serversByKey.get(key);
+        if (server != null && server.isAlive()) {
+            candidate.destroy();
+        } else {
+            serversByKey.put(key, candidate);
+            server = candidate;
         }
         stopServersSupersededBy(key);
         return server;
+    }
+
+    private static ManagedPreviewServer projectClosing() {
+        return ManagedPreviewServer.failed(new IllegalStateException("the project is closing"));
     }
 
     private void stopServersSupersededBy(ServerKey current) {
