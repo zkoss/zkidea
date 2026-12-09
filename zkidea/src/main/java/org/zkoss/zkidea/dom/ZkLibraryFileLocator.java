@@ -13,29 +13,23 @@ import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 import org.zkoss.zkidea.dom.ZkDomElementDescriptorHolder.FileKind;
 
-import java.util.EnumMap;
 import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 
 /**
- * Finds the schema that a ZK jar on a module's classpath ships ({@code metainfo/xml/zul.xsd},
+ * Finds a file that a ZK jar on a module's classpath ships: the schema ({@code metainfo/xml/zul.xsd},
  * {@code metainfo/xml/zk.xsd}), so a file is checked against the ZK version its module uses
- * (issue #96). Every library root counts, in classpath order, as ZK itself would load it.
+ * (issue #96), or the files {@link ZkVersionDetector} reads. Every library root
+ * counts, in classpath order, as ZK itself would load it.
  *
  * <p>Walks library roots only, no index, so it also works in dumb mode. The result is cached per
- * module and kind until the project's roots change (re-import, dependency change, jar download).
+ * module and path until the project's roots change (re-import, dependency change, jar download).
  */
-final class ZkLibrarySchemaLocator {
+final class ZkLibraryFileLocator {
 
-	private static final Map<FileKind, Key<CachedValue<VirtualFile>>> CACHE_KEYS =
-			new EnumMap<>(FileKind.class);
+	private static final Map<String, Key<CachedValue<VirtualFile>>> CACHE_KEYS = new ConcurrentHashMap<>();
 
-	static {
-		for (FileKind kind : FileKind.values()) {
-			CACHE_KEYS.put(kind, Key.create("zkidea.librarySchema." + kind));
-		}
-	}
-
-	private ZkLibrarySchemaLocator() {
+	private ZkLibraryFileLocator() {
 	}
 
 	@Nullable
@@ -44,20 +38,27 @@ final class ZkLibrarySchemaLocator {
 		if (schemaPath == null) {
 			return null;
 		}
+		return find(module, schemaPath);
+	}
+
+	@Nullable
+	static VirtualFile find(@NotNull Module module, @NotNull String relativePath) {
+		Key<CachedValue<VirtualFile>> cacheKey =
+				CACHE_KEYS.computeIfAbsent(relativePath, path -> Key.create("zkidea.libraryFile." + path));
 		Project project = module.getProject();
-		return CachedValuesManager.getManager(project).getCachedValue(module, CACHE_KEYS.get(kind),
-				() -> CachedValueProvider.Result.create(findInLibraries(module, schemaPath),
+		return CachedValuesManager.getManager(project).getCachedValue(module, cacheKey,
+				() -> CachedValueProvider.Result.create(findInLibraries(module, relativePath),
 						ProjectRootManager.getInstance(project)),
 				false);
 	}
 
 	@Nullable
-	private static VirtualFile findInLibraries(@NotNull Module module, @NotNull String schemaPath) {
+	private static VirtualFile findInLibraries(@NotNull Module module, @NotNull String relativePath) {
 		OrderEnumerator libraries = OrderEnumerator.orderEntries(module).recursively().librariesOnly();
 		for (VirtualFile root : libraries.classes().getRoots()) {
-			VirtualFile schema = root.findFileByRelativePath(schemaPath);
-			if (schema != null) {
-				return schema;
+			VirtualFile file = root.findFileByRelativePath(relativePath);
+			if (file != null) {
+				return file;
 			}
 		}
 		return null;
