@@ -4,10 +4,12 @@ import com.intellij.openapi.Disposable;
 import com.intellij.openapi.util.Disposer;
 import com.intellij.openapi.util.io.FileUtil;
 import com.intellij.openapi.vfs.LocalFileSystem;
+import com.intellij.openapi.vfs.VfsUtil;
 import com.intellij.openapi.vfs.VirtualFile;
 import com.intellij.psi.PsiFile;
 import com.intellij.psi.PsiFileFactory;
 import com.intellij.ide.highlighter.XmlFileType;
+import com.intellij.testFramework.DumbModeTestUtils;
 import com.intellij.testFramework.PsiTestUtil;
 import com.intellij.testFramework.fixtures.BasePlatformTestCase;
 import com.intellij.util.PathUtil;
@@ -81,6 +83,37 @@ public class ZkVersionDetectorTest extends BasePlatformTestCase {
         attachRoot(root);
 
         assertFalse(ZkVersionDetector.isZk11(getModule()));
+    }
+
+    public void testLangDefinitionRewritten_changesAnswer() throws IOException {
+        File root = zulRootWithVersionClass();
+        File langDefinition = new File(root, LANG_DEFINITION);
+        FileUtil.writeToFile(langDefinition, zulLangDefinition("10.3.1"));
+        attachRoot(root);
+        assertFalse(ZkVersionDetector.isZk11(getModule()));
+
+        // A different length, so the refresh notices the change within the same second.
+        FileUtil.writeToFile(langDefinition, zulLangDefinition("11.0.0.FL.20261028"));
+        VfsUtil.markDirtyAndRefresh(false, false, false, langDefinition);
+
+        assertTrue(ZkVersionDetector.isZk11(getModule()));
+    }
+
+    public void testDumbMode_stillDetectsZk11() {
+        attach(NEW);
+
+        assertTrue(DumbModeTestUtils.computeInDumbModeSynchronously(getProject(),
+                () -> ZkVersionDetector.isZk11(getModule())));
+    }
+
+    public void testDifferentPaths_eachFindTheirOwnFile() {
+        attach(NEW);
+
+        VirtualFile manifest = ZkLibraryFileLocator.find(getModule(), ZkVersionDetector.UTILITY_CLASS_MANIFEST_PATH);
+        VirtualFile langDefinition = ZkLibraryFileLocator.find(getModule(), LANG_DEFINITION);
+
+        assertEquals("utility-classes.json", manifest.getName());
+        assertEquals("lang.xml", langDefinition.getName());
     }
 
     public void testNoLibrary_isNotZk11() {

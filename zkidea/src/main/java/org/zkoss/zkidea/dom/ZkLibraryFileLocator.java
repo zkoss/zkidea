@@ -13,8 +13,8 @@ import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 import org.zkoss.zkidea.dom.ZkDomElementDescriptorHolder.FileKind;
 
-import java.util.EnumMap;
 import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * Finds a file that a ZK jar on a module's classpath ships: the schema ({@code metainfo/xml/zul.xsd},
@@ -27,14 +27,7 @@ import java.util.Map;
  */
 final class ZkLibraryFileLocator {
 
-	private static final Map<FileKind, Key<CachedValue<VirtualFile>>> CACHE_KEYS =
-			new EnumMap<>(FileKind.class);
-
-	static {
-		for (FileKind kind : FileKind.values()) {
-			CACHE_KEYS.put(kind, Key.create("zkidea.librarySchema." + kind));
-		}
-	}
+	private static final Map<String, Key<CachedValue<VirtualFile>>> CACHE_KEYS = new ConcurrentHashMap<>();
 
 	private ZkLibraryFileLocator() {
 	}
@@ -45,12 +38,13 @@ final class ZkLibraryFileLocator {
 		if (schemaPath == null) {
 			return null;
 		}
-		return find(module, schemaPath, CACHE_KEYS.get(kind));
+		return find(module, schemaPath);
 	}
 
 	@Nullable
-	static VirtualFile find(@NotNull Module module, @NotNull String relativePath,
-			@NotNull Key<CachedValue<VirtualFile>> cacheKey) {
+	static VirtualFile find(@NotNull Module module, @NotNull String relativePath) {
+		Key<CachedValue<VirtualFile>> cacheKey =
+				CACHE_KEYS.computeIfAbsent(relativePath, path -> Key.create("zkidea.libraryFile." + path));
 		Project project = module.getProject();
 		return CachedValuesManager.getManager(project).getCachedValue(module, cacheKey,
 				() -> CachedValueProvider.Result.create(findInLibraries(module, relativePath),
