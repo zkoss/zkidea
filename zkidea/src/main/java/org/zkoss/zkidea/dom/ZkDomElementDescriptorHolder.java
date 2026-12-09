@@ -126,6 +126,11 @@ public class ZkDomElementDescriptorHolder {
 	}
 
 	@Nullable
+	synchronized XmlNSDescriptorImpl getSchemaDescriptor(@NotNull PsiFile file, @NotNull FileKind kind) {
+		return tryGetOrCreateDescriptor(kind);
+	}
+
+	@Nullable
 	private XmlNSDescriptorImpl tryGetOrCreateDescriptor(final ZkDomElementDescriptorHolder.FileKind kind) {
 		CachedValue<XmlNSDescriptorImpl> result = this.myDescriptorsMap.get(kind);
 		if (result == null) {
