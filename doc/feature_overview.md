@@ -213,7 +213,8 @@ It uses the platform's own `com.intellij.diagnostic.JetBrainsMarketplaceErrorRep
 registered as an `errorHandler` extension in `plugin.xml`; the plugin has no Java class for it.
 Users see each report in the IDE error dialog and choose whether to send it, unless they have
 enabled automatic error reporting to JetBrains, in which case reports are sent without asking.
-Locked by `MarketplaceErrorHandlerTest`.
+Locked by `MarketplaceErrorHandlerTest`; manual check in
+[marketplace-exception-reporting-manual-test.md](marketplace-exception-reporting-manual-test.md).
 
 ---
 
