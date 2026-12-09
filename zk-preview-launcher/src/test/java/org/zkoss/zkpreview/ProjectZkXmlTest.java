@@ -262,12 +262,13 @@ class ProjectZkXmlTest {
 
     /**
      * A {@code metainfo/zk/zk.xml} on the project's classpath is parsed unfiltered, before
-     * {@code /WEB-INF/zk.xml}, and a library property set there outranks a system property of the
-     * same name. Pointing {@code org.zkoss.zk.config.path} elsewhere must still not drop the hooks.
+     * {@code /WEB-INF/zk.xml}, and a library property set there outranks the system property the
+     * launcher sets. Pointing {@code org.zkoss.zk.config.path} elsewhere therefore drops the hooks,
+     * so the engine must refuse to start rather than render without them.
      */
-    @ParameterizedTest(name = "T11 a classpath zk.xml that sets the config path keeps the hooks [{0}]")
+    @ParameterizedTest(name = "T11 a classpath zk.xml that moves the config path stops the engine [{0}]")
     @MethodSource("variants")
-    void classpathConfigPathKeepsTheHooks(Variants.Named variant, @TempDir Path temp) throws Exception {
+    void classpathConfigPathStopsTheEngine(Variants.Named variant, @TempDir Path temp) throws Exception {
         ZkClasspathResolver.Resolution res = resolve(variant);
         Path docroot = temp.resolve("docroot");
         write(docroot.resolve("page.zul"), VIEWMODEL_PAGE);
@@ -276,11 +277,10 @@ class ProjectZkXmlTest {
                 library("org.zkoss.zk.config.path", "/WEB-INF/elsewhere.xml"));
         ForbiddenLoadTracker tracker = new ForbiddenLoadTracker(CANARY_PREFIX);
 
-        try (RenderEngine engine = RenderEngineFactory.create(classpath, docroot, tracker)) {
-            RenderResult r = engine.renderZul("/page.zul");
-            assertTrue(r.isSuccess(), () -> describe(r));
-            assertTrue(r.getHtml().contains(PLACEHOLDER), r::getHtml);
-        }
+        IllegalStateException refused = assertThrows(IllegalStateException.class,
+                () -> RenderEngineFactory.create(classpath, docroot, tracker).close());
+
+        assertTrue(refused.getMessage().contains("isolation hooks"), refused::getMessage);
         assertTrue(tracker.getAttempts().isEmpty(), "no project class may be loaded: " + tracker.getAttempts());
     }
 

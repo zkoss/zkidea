@@ -26,18 +26,30 @@ import java.util.concurrent.ConcurrentHashMap;
  * one implementation and only add the servlet-typed stubs.
  *
  * <p>Resolves resources from a real {@code webappDir} (the user's own directory containing the ZUL
- * files), except {@code /WEB-INF/zk.xml}: ZK reads that once, at bootstrap, and gets a file built
- * here instead -- the allow-listed, rendering-only settings of the project's own
- * {@code <webappDir>/WEB-INF/zk.xml}, if it has one, followed by the launcher's bundled
- * {@code /preview/zk.xml}, which registers the isolation hooks (ui-factory-class, the
- * placeholder listener). See {@link ProjectZkXmlOverlay} for what is kept and why the bundled part
- * comes last. A project file that cannot be read or parsed is ignored as a whole, and
- * {@link #configWarning()} says so.
+ * files), except two configuration files ZK reads once, at bootstrap:
+ * <ul>
+ *   <li>{@code /WEB-INF/zk.xml} is a file built here: the allow-listed, rendering-only settings of the
+ *   project's own {@code <webappDir>/WEB-INF/zk.xml}, if it has one (see {@link ProjectZkXmlOverlay}).
+ *   A project file that cannot be read or parsed is ignored as a whole, and {@link #configWarning()}
+ *   says so.</li>
+ *   <li>{@link #ISOLATION_HOOKS_PATH} is the launcher's bundled {@code /preview/zk.xml}, which
+ *   registers the isolation hooks (ui-factory-class, the placeholder listener).</li>
+ * </ul>
  */
 public class MockServletContextCore {
 
+    /**
+     * Where ZK finds the isolation hooks: the path {@code AbstractRenderEngine} gives ZK as
+     * {@code org.zkoss.zk.config.path}. ZK parses that file after {@code /WEB-INF/zk.xml} and in a
+     * try block of its own, so the hooks still win every setting they share with the project, and a
+     * project file ZK rejects no longer takes them along. Only {@link #getResourceAsStream} answers
+     * it, because that is how ZK reads a config path; a project file at the same path is shadowed.
+     */
+    public static final String ISOLATION_HOOKS_PATH = "/WEB-INF/zkpreview-isolation-hooks.xml";
+
     private static final String ZK_XML_PATH = "/WEB-INF/zk.xml";
-    private static final String ZK_XML_OVERLAY_RESOURCE = "/preview/zk.xml";
+    private static final String ISOLATION_HOOKS_RESOURCE = "/preview/zk.xml";
+    private static final String NO_SETTINGS = "<zk/>";
 
     private final Path webappDir;
     private final Map<String, Object> attributes = new ConcurrentHashMap<>();
@@ -47,9 +59,9 @@ public class MockServletContextCore {
 
     public MockServletContextCore(Path webappDir) {
         this.webappDir = webappDir;
-        ProjectZkXmlOverlay.MergedZkXml merged = mergedZkXml(webappDir.resolve(ZK_XML_PATH.substring(1)));
-        this.zkXml = writeTempFile(merged.xml());
-        this.configWarning = merged.warning();
+        ProjectZkXmlOverlay.FilteredZkXml settings = projectSettings(webappDir.resolve(ZK_XML_PATH.substring(1)));
+        this.zkXml = writeTempFile(settings.xml());
+        this.configWarning = settings.warning();
     }
 
     /** Why the project's {@code WEB-INF/zk.xml} was not (fully) applied, if it was not. */
@@ -66,6 +78,9 @@ public class MockServletContextCore {
     }
 
     public InputStream getResourceAsStream(String path) {
+        if (ISOLATION_HOOKS_PATH.equals(path)) {
+            return isolationHooks();
+        }
         if (isZkXml(path)) {
             try {
                 return zkXml.openStream();
@@ -225,30 +240,26 @@ public class MockServletContextCore {
     public void declareRoles(String... roleNames) {
     }
 
-    private static String bundledZkXml() {
-        try (InputStream in = MockServletContextCore.class.getResourceAsStream(ZK_XML_OVERLAY_RESOURCE)) {
-            if (in == null) {
-                throw new IllegalStateException(ZK_XML_OVERLAY_RESOURCE + " is missing from the launcher jar");
-            }
-            return new String(in.readAllBytes(), StandardCharsets.UTF_8);
-        } catch (IOException e) {
-            throw new UncheckedIOException("could not read " + ZK_XML_OVERLAY_RESOURCE, e);
+    private static InputStream isolationHooks() {
+        InputStream in = MockServletContextCore.class.getResourceAsStream(ISOLATION_HOOKS_RESOURCE);
+        if (in == null) {
+            throw new IllegalStateException(ISOLATION_HOOKS_RESOURCE + " is missing from the launcher jar");
         }
+        return in;
     }
 
     /**
      * A project file that exists but cannot be read (permissions, not UTF-8) is ignored and reported,
      * like an unparseable one, rather than failing the whole launcher.
      */
-    private static ProjectZkXmlOverlay.MergedZkXml mergedZkXml(Path projectFile) {
-        String bundled = bundledZkXml();
+    private static ProjectZkXmlOverlay.FilteredZkXml projectSettings(Path projectFile) {
         if (!Files.isRegularFile(projectFile)) {
-            return ProjectZkXmlOverlay.merge(bundled, Optional.empty());
+            return ProjectZkXmlOverlay.filter(Optional.empty());
         }
         try {
-            return ProjectZkXmlOverlay.merge(bundled, Optional.of(Files.readString(projectFile, StandardCharsets.UTF_8)));
+            return ProjectZkXmlOverlay.filter(Optional.of(Files.readString(projectFile, StandardCharsets.UTF_8)));
         } catch (IOException e) {
-            return new ProjectZkXmlOverlay.MergedZkXml(bundled,
+            return new ProjectZkXmlOverlay.FilteredZkXml(NO_SETTINGS,
                     Optional.of("WEB-INF/zk.xml could not be read (" + e + "), so the preview ignores it"));
         }
     }

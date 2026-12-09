@@ -36,18 +36,20 @@ import java.util.regex.Pattern;
 
 /**
  * Builds the {@code /WEB-INF/zk.xml} ZK sees in the preview (#81): the rendering-relevant settings
- * of the project's own {@code WEB-INF/zk.xml}, followed by the launcher's bundled
- * {@code /preview/zk.xml}. Pure: no I/O, so {@link MockServletContextCore} owns reading and writing.
+ * of the project's own {@code WEB-INF/zk.xml}, and nothing else. Pure: no I/O, so
+ * {@link MockServletContextCore} owns reading and writing. The launcher's isolation hooks are not
+ * part of this file; ZK reads them from a separate file afterwards (see
+ * {@link MockServletContextCore#ISOLATION_HOOKS_PATH}), so nothing in this one can cost them.
  *
  * <p>An allow-list, not a deny-list: {@code zk.xml} has dozens of settings that name a class ZK
  * instantiates at startup or render time, any one of which would run project code behind the
- * isolation hooks' back ({@code tasks/81-config-survey.md}). Everything not listed here is dropped.
+ * isolation hooks' back ({@code doc/zul_preview_spec.md}, "Project WEB-INF/zk.xml"). Everything not
+ * listed here is dropped.
  *
- * <p>The bundled block goes last so the launcher wins every setter it shares with the project. That
- * makes the project part dangerous in one more way: ZK abandons the rest of a {@code zk.xml} at the
- * first element it rejects, bundled hooks included, and only logs it. So a kept element must also
- * have a shape ZK accepts ({@link #ZK_ACCEPTS}); one that does not is dropped and reported. An
- * unparseable project file is ignored as a whole (fail closed).
+ * <p>ZK abandons the rest of a {@code zk.xml} at the first element it rejects and only logs it. So a
+ * kept element must also have a shape ZK accepts ({@link #ZK_ACCEPTS}); one that does not is dropped
+ * and reported, and the project's later settings still apply. An unparseable project file is
+ * ignored as a whole (fail closed).
  */
 final class ProjectZkXmlOverlay {
 
@@ -87,7 +89,7 @@ final class ProjectZkXmlOverlay {
     /** {@code <component class>.mold}: ZK only looks these up for component classes it already loaded. */
     static final String MOLD_SUFFIX = ".mold";
 
-    /** Shapes ZK's ConfigParser and Devices throw on, so would cost the bundled hooks. */
+    /** Shapes ZK's ConfigParser and Devices throw on, which would cost the project's later settings. */
     private static final Map<String, Predicate<Element>> ZK_ACCEPTS = Map.of(
             LIBRARY_PROPERTY, ProjectZkXmlOverlay::isWellFormedLibraryProperty,
             "device-config", el -> hasText(el, DEVICE_TYPE),
@@ -102,22 +104,16 @@ final class ProjectZkXmlOverlay {
     private ProjectZkXmlOverlay() {
     }
 
-    record MergedZkXml(String xml, Optional<String> warning) {
+    record FilteredZkXml(String xml, Optional<String> warning) {
     }
 
-    static MergedZkXml merge(String bundledXml, Optional<String> projectXml) {
-        Document bundled = parseTrusted(bundledXml);
+    static FilteredZkXml filter(Optional<String> projectXml) {
         Document out = newDocument();
         Element root = out.createElementNS(null, "zk");
         out.appendChild(root);
         List<String> warnings = new ArrayList<>();
-        if (projectXml.isPresent()) {
-            appendProjectSettings(projectXml.get(), root, warnings);
-        }
-        for (Element el : children(bundled.getDocumentElement())) {
-            root.appendChild(out.importNode(el, true));
-        }
-        return new MergedZkXml(serialize(out),
+        projectXml.ifPresent(xml -> appendProjectSettings(xml, root, warnings));
+        return new FilteredZkXml(serialize(out),
                 warnings.isEmpty() ? Optional.empty() : Optional.of(String.join("; ", warnings)));
     }
 
@@ -206,7 +202,7 @@ final class ProjectZkXmlOverlay {
     // ---- DOM plumbing --------------------------------------------------------------------------
 
     /**
-     * A namespace-free copy: the bundled part has no namespace, and ZK matches on names. Only the
+     * A namespace-free copy: ZK matches on names, and the output declares no namespace. Only the
      * {@link #CONTAINERS} keep child elements; every other element keeps its attributes and its own
      * text, which is all ZK reads from it, so what ZK sees is exactly what the checks above saw.
      */
@@ -291,16 +287,6 @@ final class ProjectZkXmlOverlay {
         }
     }
 
-    private static Document parseTrusted(String xml) {
-        try {
-            DocumentBuilderFactory f = DocumentBuilderFactory.newInstance();
-            f.setNamespaceAware(true);
-            return quiet(f.newDocumentBuilder()).parse(new InputSource(new StringReader(xml)));
-        } catch (ParserConfigurationException | SAXException | IOException e) {
-            throw new IllegalStateException("the launcher's bundled /preview/zk.xml is not valid XML", e);
-        }
-    }
-
     /** The default handler prints "[Fatal Error]" to stderr before throwing; the caller reports it. */
     private static DocumentBuilder quiet(DocumentBuilder builder) {
         builder.setErrorHandler(new ErrorHandler() {
@@ -337,7 +323,7 @@ final class ProjectZkXmlOverlay {
             t.transform(new DOMSource(doc), new StreamResult(out));
             return out.toString();
         } catch (TransformerException e) {
-            throw new IllegalStateException("could not write the merged zk.xml", e);
+            throw new IllegalStateException("could not write the filtered zk.xml", e);
         }
     }
 }

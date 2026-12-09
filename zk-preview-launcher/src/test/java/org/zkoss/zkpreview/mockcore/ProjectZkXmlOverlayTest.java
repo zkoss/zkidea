@@ -20,32 +20,16 @@ import java.util.Optional;
 import static org.junit.jupiter.api.Assertions.*;
 
 /**
- * T8 (#81): the pure merge of the bundled {@code /preview/zk.xml} with the project's
- * {@code WEB-INF/zk.xml}. Only allow-listed settings survive, and the bundled isolation block
- * stays last so it wins every setter it shares with the project.
+ * T8 (#81): the pure filter over the project's {@code WEB-INF/zk.xml}. Only allow-listed settings
+ * survive; the isolation hooks are served from a file of their own and never appear here.
  */
 class ProjectZkXmlOverlayTest {
 
-    private static final String BUNDLED = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
-            + "<!-- bundled -->\n"
-            + "<zk>\n"
-            + "    <system-config>\n"
-            + "        <disable-event-thread>true</disable-event-thread>\n"
-            + "        <ui-factory-class>org.zkoss.zkpreview.hooks.PreviewUiFactory</ui-factory-class>\n"
-            + "    </system-config>\n"
-            + "    <listener>\n"
-            + "        <listener-class>org.zkoss.zkpreview.hooks.PlaceholderInjector</listener-class>\n"
-            + "    </listener>\n"
-            + "</zk>\n";
-
-    private static final String BUNDLED_UI_FACTORY = "org.zkoss.zkpreview.hooks.PreviewUiFactory";
-
     @Test
-    void noProjectFileYieldsTheBundledSettingsAloneAndNoWarning() throws Exception {
-        ProjectZkXmlOverlay.MergedZkXml merged = ProjectZkXmlOverlay.merge(BUNDLED, Optional.empty());
+    void noProjectFileYieldsNoSettingsAndNoWarning() throws Exception {
+        ProjectZkXmlOverlay.FilteredZkXml merged = ProjectZkXmlOverlay.filter(Optional.empty());
 
-        assertEquals(List.of("system-config", "listener"), topLevelNames(merged.xml()));
-        assertEquals(BUNDLED_UI_FACTORY, text(merged.xml(), "/zk/system-config/ui-factory-class"));
+        assertEquals(List.of(), topLevelNames(merged.xml()));
         assertTrue(merged.warning().isEmpty(), () -> "unexpected warning: " + merged.warning());
     }
 
@@ -95,10 +79,7 @@ class ProjectZkXmlOverlayTest {
         assertEquals(List.of("device-type", "embed"), childNames(merged, "/zk/device-config"));
         assertEquals(0, count(merged, "/zk/client-config"),
                 "a client-config left with nothing allowed must not be emitted");
-        assertEquals(1, count(merged, "/zk/system-config"),
-                "only the bundled system-config may remain: " + merged);
-        assertEquals(BUNDLED_UI_FACTORY, text(merged, "/zk/system-config/ui-factory-class"));
-        assertEquals("true", text(merged, "/zk/system-config/disable-event-thread"));
+        assertEquals(0, count(merged, "/zk/system-config"), "no project system-config may remain: " + merged);
     }
 
     @Test
@@ -116,8 +97,7 @@ class ProjectZkXmlOverlayTest {
                 + "<session-config><session-timeout>1</session-timeout></session-config>"
                 + "</zk>");
 
-        assertEquals(List.of("system-config", "listener"), topLevelNames(merged));
-        assertEquals("org.zkoss.zkpreview.hooks.PlaceholderInjector", text(merged, "/zk/listener/listener-class"));
+        assertEquals(List.of(), topLevelNames(merged));
     }
 
     @ParameterizedTest
@@ -220,22 +200,11 @@ class ProjectZkXmlOverlayTest {
     }
 
     @Test
-    void bundledIsolationBlockComesLast() throws Exception {
-        String merged = mergeXml("<zk><desktop-config><theme-uri>/a.css</theme-uri></desktop-config>"
-                + libraryProperty("org.zkoss.theme.preferred", "sapphire")
-                + "<system-config><label-location>/WEB-INF/l.properties</label-location></system-config></zk>");
-
-        List<String> names = topLevelNames(merged);
-        assertEquals(List.of("system-config", "listener"), names.subList(names.size() - 2, names.size()), merged);
-        assertEquals(BUNDLED_UI_FACTORY, text(merged, "/zk/system-config[last()]/ui-factory-class"));
-    }
-
-    @Test
-    void unparseableProjectFileFallsBackToTheBundledSettingsWithAWarning() throws Exception {
-        ProjectZkXmlOverlay.MergedZkXml merged = ProjectZkXmlOverlay.merge(BUNDLED,
+    void unparseableProjectFileYieldsNoSettingsAndAWarning() throws Exception {
+        ProjectZkXmlOverlay.FilteredZkXml merged = ProjectZkXmlOverlay.filter(
                 Optional.of("<zk><desktop-config><theme-uri>/a.css</theme-uri></zk>"));
 
-        assertEquals(List.of("system-config", "listener"), topLevelNames(merged.xml()));
+        assertEquals(List.of(), topLevelNames(merged.xml()));
         assertTrue(merged.warning().isPresent(), "an unparseable zk.xml must be reported");
         assertTrue(merged.warning().get().contains("zk.xml"), merged.warning().get());
     }
@@ -256,7 +225,7 @@ class ProjectZkXmlOverlayTest {
 
     @Test
     void externalEntitiesAreNeverResolved() throws Exception {
-        ProjectZkXmlOverlay.MergedZkXml merged = ProjectZkXmlOverlay.merge(BUNDLED, Optional.of(
+        ProjectZkXmlOverlay.FilteredZkXml merged = ProjectZkXmlOverlay.filter( Optional.of(
                 "<?xml version=\"1.0\"?>\n<!DOCTYPE zk [<!ENTITY leak SYSTEM \"file:///etc/hosts\">]>\n"
                         + "<zk><desktop-config><theme-uri>&leak;</theme-uri></desktop-config></zk>"));
 
@@ -265,9 +234,9 @@ class ProjectZkXmlOverlayTest {
     }
 
     /**
-     * ZK aborts the rest of a zk.xml on the first element it rejects, and the bundled isolation block
-     * sits after the project's settings, so any kept element ZK would reject would switch isolation
-     * off. Each shape here is one of ConfigParser's / Devices' throw sites.
+     * ZK aborts the rest of a zk.xml on the first element it rejects, so any kept element ZK would
+     * reject would silently cost the project's later settings. Each shape here is one of
+     * ConfigParser's / Devices' throw sites.
      */
     @ParameterizedTest
     @ValueSource(strings = {
@@ -286,27 +255,27 @@ class ProjectZkXmlOverlayTest {
             "<client-config><data-handler><name/><name>x</name><script>var x;</script></data-handler>"
                     + "</client-config>"})
     void elementsZkWouldRejectAreDroppedAndReported(String element) throws Exception {
-        ProjectZkXmlOverlay.MergedZkXml merged = ProjectZkXmlOverlay.merge(BUNDLED,
+        ProjectZkXmlOverlay.FilteredZkXml merged = ProjectZkXmlOverlay.filter(
                 Optional.of("<zk>" + element + "</zk>"));
 
-        assertEquals(List.of("system-config", "listener"), topLevelNames(merged.xml()), merged.xml());
+        assertEquals(List.of(), topLevelNames(merged.xml()), merged.xml());
         assertTrue(merged.warning().isPresent(), "a setting ZK would reject must be reported: " + element);
     }
 
     @Test
     void deviceConfigWithoutEmbedIsDroppedSilently() throws Exception {
-        ProjectZkXmlOverlay.MergedZkXml merged = ProjectZkXmlOverlay.merge(BUNDLED,
+        ProjectZkXmlOverlay.FilteredZkXml merged = ProjectZkXmlOverlay.filter(
                 Optional.of("<zk><device-config><device-type>ajax</device-type>"
                         + "<timeout-uri>/t.zul</timeout-uri></device-config></zk>"));
 
-        assertEquals(List.of("system-config", "listener"), topLevelNames(merged.xml()));
+        assertEquals(List.of(), topLevelNames(merged.xml()));
         assertTrue(merged.warning().isEmpty(), () -> "unexpected warning: " + merged.warning());
     }
 
     // ---- helpers -------------------------------------------------------------------------------
 
     private static String mergeXml(String project) {
-        return ProjectZkXmlOverlay.merge(BUNDLED, Optional.of(project)).xml();
+        return ProjectZkXmlOverlay.filter(Optional.of(project)).xml();
     }
 
     private static String libraryProperty(String name, String value) {

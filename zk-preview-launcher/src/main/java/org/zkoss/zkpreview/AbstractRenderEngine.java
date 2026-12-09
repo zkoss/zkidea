@@ -40,6 +40,12 @@ public abstract class AbstractRenderEngine implements RenderEngine {
     /** ZK's library-wide "how often to re-stat a cached resource" knob (unit: seconds). */
     private static final String CHECK_PERIOD_PROPERTY = "org.zkoss.util.resource.checkPeriod";
 
+    /** ZK's "parse this file too, after {@code /WEB-INF/zk.xml}" knob. */
+    private static final String CONFIG_PATH_PROPERTY = "org.zkoss.zk.config.path";
+
+    /** The {@code ui-factory-class} the bundled {@code /preview/zk.xml} registers. */
+    private static final String ISOLATION_UI_FACTORY = "org.zkoss.zkpreview.hooks.PreviewUiFactory";
+
     /** Longest controller-failure line put on a response header / into a warning. */
     private static final int FAILURE_LINE_LIMIT = 300;
 
@@ -65,6 +71,7 @@ public abstract class AbstractRenderEngine implements RenderEngine {
     protected AbstractRenderEngine(List<File> zkJars, Path webappDir, ForbiddenLoadTracker forbiddenLoadTracker,
             ControllerPolicy controllerPolicy) {
         alwaysRecheckSourcesOnDisk();
+        readIsolationHooksAfterProjectSettings();
         this.controllerPolicy = controllerPolicy;
         this.zkLoader = IsolatedRuntime.buildZkClassLoader(zkJars, getClass().getClassLoader(),
                 forbiddenLoadTracker);
@@ -91,6 +98,7 @@ public abstract class AbstractRenderEngine implements RenderEngine {
             Object updateConfig = createServletConfig("auEngine", servletContext, Map.of());
             updateCls.getMethod("init", servletConfigClass()).invoke(updateServlet, updateConfig);
             updateServiceMethod = updateCls.getMethod("service", servletRequestClass(), servletResponseClass());
+            requireIsolationHooks();
 
             Class<?> scopeCls = zkLoader.loadClass("org.zkoss.zkpreview.hooks.IsolationScope");
             isolationScopeSet = scopeCls.getMethod("set", boolean.class);
@@ -144,6 +152,41 @@ public abstract class AbstractRenderEngine implements RenderEngine {
     private static void alwaysRecheckSourcesOnDisk() {
         if (System.getProperty(CHECK_PERIOD_PROPERTY) == null) {
             System.setProperty(CHECK_PERIOD_PROPERTY, "-1");
+        }
+    }
+
+    /**
+     * Makes ZK read the isolation hooks from their own file, {@link
+     * MockServletContextCore#ISOLATION_HOOKS_PATH}, instead of from {@code /WEB-INF/zk.xml} (#81).
+     * {@code WebManager} parses {@code /WEB-INF/zk.xml} and then the config path, each in its own
+     * try block: a project file ZK's parser rejects is logged and skipped, and the hooks still apply.
+     *
+     * <p>A system property because ZK's {@code Library} is not loaded yet, and
+     * {@code Library.getProperty} falls back to the system property of the same name. Set always,
+     * unlike {@link #alwaysRecheckSourcesOnDisk}: an explicit {@code -D} pointing elsewhere would
+     * drop the hooks, and isolation is not a setting the command line may turn off this way. The
+     * project's {@code WEB-INF/zk.xml} cannot set it either; {@code ProjectZkXmlOverlay} drops the key.
+     */
+    private static void readIsolationHooksAfterProjectSettings() {
+        System.setProperty(CONFIG_PATH_PROPERTY, MockServletContextCore.ISOLATION_HOOKS_PATH);
+    }
+
+    /**
+     * Refuses to run a webapp in which ZK did not register the isolation hooks. The launcher serves
+     * them so that no project file it reads can remove them, but a project's classpath
+     * {@code metainfo/zk/zk.xml} is parsed unfiltered, and a library property set there outranks the
+     * system property {@link #readIsolationHooksAfterProjectSettings} sets. Whatever the route, a
+     * preview without the hooks would run project classes, so it must fail instead of rendering.
+     * The hooks file sets the ui factory together with the other hooks, so it stands for all of them.
+     */
+    private void requireIsolationHooks() throws ReflectiveOperationException {
+        Object webApp = zkLoader.loadClass("org.zkoss.zk.ui.WebApps").getMethod("getCurrent").invoke(null);
+        Object config = zkLoader.loadClass("org.zkoss.zk.ui.WebApp").getMethod("getConfiguration").invoke(webApp);
+        Class<?> uiFactory = (Class<?>) config.getClass().getMethod("getUiFactoryClass").invoke(config);
+        if (uiFactory == null || !ISOLATION_UI_FACTORY.equals(uiFactory.getName())) {
+            throw new IllegalStateException("ZK did not register the preview's isolation hooks (ui factory: "
+                    + uiFactory + "), so the preview will not render. A metainfo/zk/zk.xml on the project's"
+                    + " classpath that sets " + CONFIG_PATH_PROPERTY + " causes this.");
         }
     }
 
