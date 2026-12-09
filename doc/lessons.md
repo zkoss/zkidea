@@ -164,8 +164,9 @@ lesson 17 asks, but on CE classpaths I resolved for the probe (`zkbind` 9.6.0.2 
 10.1.0-jakarta). The launcher tests run on `Variants`, which resolve EE classpaths (`zk9support`
 9.6.6 and `manual-test`'s 10.1.0-jakarta-Eval). Two markers did not carry over: an EE `<hbox>`
 renders `cssflex:false` on its own, so `org.zkoss.zul.css.flex=false` was not visible on it; and
-`<disable-theme-uri>~./zul/css/zk.wcs</disable-theme-uri>` makes ZK EE fail the render with an
-`IndexOutOfBoundsException`. Each T10 case also renders a control docroot without the setting
+`<disable-theme-uri>~./zul/css/zk.wcs</disable-theme-uri>` fails an EE render with an
+`IndexOutOfBoundsException` from zkmax's `TabletThemeURIHandler` (Jetty fails the same page the
+same way, so the preview is faithful; it only rules out that marker on EE). Each T10 case also renders a control docroot without the setting
 and asserts the marker's opposite there; that control assertion caught the first one before any
 implementation existed.
 

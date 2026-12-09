@@ -146,9 +146,11 @@ public final class ZulPreviewServerService implements Disposable {
 
     /**
      * Which running launcher serves a preview. The launcher reads {@code WEB-INF/zk.xml} once, at
-     * startup (#81), so the file's content is part of the key: a saved edit to it starts a new
-     * launcher on the next preview instead of being ignored until the project is reopened. As with a
-     * classpath change, the launcher for the old key keeps running until the project closes.
+     * startup (#81), so the file's content is part of the key: after a saved edit to it, the next
+     * preview that is started (a {@code .zul} editor opened, or closed and reopened) gets a new
+     * launcher instead of the stale one. An already open pane keeps its launcher; saving its
+     * {@code .zul} only reloads the same URL. As with a classpath change, the launcher for the old
+     * key keeps running until the project closes.
      */
     static String serverKey(Path docroot, String classpathSignature) {
         return docroot + "#" + classpathSignature + "#" + zkXmlFingerprint(docroot.resolve("WEB-INF/zk.xml"));

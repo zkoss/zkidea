@@ -22,7 +22,9 @@ mvn jetty:run
 | `<theme-uri>/css/custom.css</theme-uri>` | A red dashed border around the second box |
 | `<device-config><embed>` with a `<style>` | A yellow background on the third box |
 
-Then edit `WEB-INF/zk.xml`, for example change `sapphire` to `iceblue`, save, and reopen the
-preview: the theme follows the edit (the plugin starts a new launcher when the file changes).
-Break the file (delete a closing tag) and the preview shows a yellow notice bar at the top saying
-the file was ignored, while the page still renders.
+Then edit `WEB-INF/zk.xml`, for example change `sapphire` to `iceblue`, and save. An open preview
+does not follow the edit: saving `zk.xml` does not refresh it, and saving the `.zul` only reloads
+the page from the launcher that is already running. Close the `index.zul` tab and open it again:
+the plugin sees a changed `zk.xml`, starts a new launcher, and the theme follows the edit.
+Break the file (delete a closing tag), close and reopen the tab, and the preview shows a yellow
+notice bar at the top saying the file was ignored, while the page still renders.
