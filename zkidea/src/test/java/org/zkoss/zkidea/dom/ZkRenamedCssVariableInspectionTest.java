@@ -221,9 +221,11 @@ public class ZkRenamedCssVariableInspectionTest extends BasePlatformTestCase {
                 + "  <div sclass=\"--zk-menu-background\" style=\"color: var(--zk-checked-color)\"/>\n"
                 + "  <label value=\"var(--zk-input-disable-color)\"/>\n"
                 + "  <zscript>String name = \"--zk-menu-background\";</zscript>\n"
+                + "  <!-- --zk-menu-background -->\n"
+                + "  <style><!-- --zk-input-disable-color --> .a { color: var(--zk-checked-color); }</style>\n"
                 + "</zk>\n");
 
-        assertEquals(List.of("--zk-checked-color"), flaggedNames());
+        assertEquals(List.of("--zk-checked-color", "--zk-checked-color"), flaggedNames());
     }
 
     public void testZulInZk10Module_isNotWarnedButTheSamePageIsInZk11() {

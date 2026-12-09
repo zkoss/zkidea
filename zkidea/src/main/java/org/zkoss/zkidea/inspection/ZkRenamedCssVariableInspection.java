@@ -51,23 +51,24 @@ public final class ZkRenamedCssVariableInspection extends LocalInspectionTool {
 		if (InjectedLanguageManager.getInstance(file.getProject()).isInjectedFragment(file)) {
 			return ProblemDescriptor.EMPTY_ARRAY;
 		}
-		List<PsiElement> styleSources = findStyleSources(file);
-		if (styleSources.isEmpty() || !ZkVersionDetector.isZk11(file)) {
+		boolean holdsCss = isCssFile(file) || ZulDomUtil.isZKFile(file);
+		if (!holdsCss || !ZkVersionDetector.isZk11(file)) {
 			return ProblemDescriptor.EMPTY_ARRAY;
 		}
-		return styleSources.stream()
+		return findStyleSources(file).stream()
 				.flatMap(source -> findRenamedVariables(source, manager, isOnTheFly).stream())
 				.toArray(ProblemDescriptor[]::new);
+	}
+
+	private static boolean isCssFile(@NotNull PsiFile file) {
+		return CSS_EXTENSION.equalsIgnoreCase(FileUtilRt.getExtension(file.getName()));
 	}
 
 	/** The elements whose text is CSS: a whole {@code .css} file, or the style parts of a ZUL. */
 	@NotNull
 	private static List<PsiElement> findStyleSources(@NotNull PsiFile file) {
-		if (CSS_EXTENSION.equalsIgnoreCase(FileUtilRt.getExtension(file.getName()))) {
+		if (isCssFile(file)) {
 			return List.of(file);
-		}
-		if (!ZulDomUtil.isZKFile(file)) {
-			return List.of();
 		}
 		List<PsiElement> sources = new ArrayList<>(findStyleAttributeValues(file));
 		sources.addAll(findStyleElementTexts(file));
