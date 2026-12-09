@@ -22,8 +22,8 @@ import javax.xml.transform.TransformerException;
 import javax.xml.transform.TransformerFactory;
 import javax.xml.transform.dom.DOMSource;
 import javax.xml.transform.stream.StreamResult;
+import java.io.ByteArrayInputStream;
 import java.io.IOException;
-import java.io.StringReader;
 import java.io.StringWriter;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -108,7 +108,8 @@ final class ProjectZkXmlOverlay {
     record FilteredZkXml(String xml, Optional<String> warning) {
     }
 
-    static FilteredZkXml filter(Optional<String> projectXml) {
+    /** {@code projectXml} is the file's bytes, so the parser honours its byte order mark and declared encoding as ZK does. */
+    static FilteredZkXml filter(Optional<byte[]> projectXml) {
         Document out = newDocument();
         Element root = out.createElementNS(null, "zk");
         out.appendChild(root);
@@ -118,7 +119,7 @@ final class ProjectZkXmlOverlay {
                 warnings.isEmpty() ? Optional.empty() : Optional.of(String.join("; ", warnings)));
     }
 
-    private static void appendProjectSettings(String projectXml, Element root, List<String> warnings) {
+    private static void appendProjectSettings(byte[] projectXml, Element root, List<String> warnings) {
         Document project;
         try {
             project = parseUntrusted(projectXml);
@@ -280,7 +281,7 @@ final class ProjectZkXmlOverlay {
      * The project's file is untrusted input: no DOCTYPE at all, so no external entity or DTD can be
      * fetched. A {@code zk.xml} has no use for one.
      */
-    private static Document parseUntrusted(String xml) throws SAXException, IOException {
+    private static Document parseUntrusted(byte[] xml) throws SAXException, IOException {
         try {
             DocumentBuilderFactory f = DocumentBuilderFactory.newInstance();
             f.setNamespaceAware(true);
@@ -288,7 +289,7 @@ final class ProjectZkXmlOverlay {
             f.setFeature("http://apache.org/xml/features/disallow-doctype-decl", true);
             f.setXIncludeAware(false);
             f.setExpandEntityReferences(false);
-            return quiet(f.newDocumentBuilder()).parse(new InputSource(new StringReader(xml)));
+            return quiet(f.newDocumentBuilder()).parse(new InputSource(new ByteArrayInputStream(xml)));
         } catch (ParserConfigurationException e) {
             throw new IllegalStateException("the JDK XML parser lacks a standard feature", e);
         }

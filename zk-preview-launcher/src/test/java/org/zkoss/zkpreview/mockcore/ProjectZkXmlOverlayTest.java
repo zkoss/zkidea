@@ -201,8 +201,7 @@ class ProjectZkXmlOverlayTest {
 
     @Test
     void unparseableProjectFileYieldsNoSettingsAndAWarning() throws Exception {
-        ProjectZkXmlOverlay.FilteredZkXml merged = ProjectZkXmlOverlay.filter(
-                Optional.of("<zk><desktop-config><theme-uri>/a.css</theme-uri></zk>"));
+        ProjectZkXmlOverlay.FilteredZkXml merged = filter("<zk><desktop-config><theme-uri>/a.css</theme-uri></zk>");
 
         assertEquals(List.of(), topLevelNames(merged.xml()));
         assertTrue(merged.warning().isPresent(), "an unparseable zk.xml must be reported");
@@ -215,8 +214,8 @@ class ProjectZkXmlOverlayTest {
      */
     @Test
     void xml11ProjectFileIsIgnoredWithAWarning() throws Exception {
-        ProjectZkXmlOverlay.FilteredZkXml filtered = ProjectZkXmlOverlay.filter(Optional.of(
-                "<?xml version=\"1.1\"?><zk><desktop-config><theme-uri>/a.css</theme-uri></desktop-config></zk>"));
+        ProjectZkXmlOverlay.FilteredZkXml filtered = filter(
+                "<?xml version=\"1.1\"?><zk><desktop-config><theme-uri>/a.css</theme-uri></desktop-config></zk>");
 
         assertEquals(List.of(), topLevelNames(filtered.xml()), filtered.xml());
         assertTrue(filtered.warning().isPresent(), "an ignored XML 1.1 file must be reported");
@@ -239,9 +238,9 @@ class ProjectZkXmlOverlayTest {
 
     @Test
     void externalEntitiesAreNeverResolved() throws Exception {
-        ProjectZkXmlOverlay.FilteredZkXml merged = ProjectZkXmlOverlay.filter( Optional.of(
+        ProjectZkXmlOverlay.FilteredZkXml merged = filter(
                 "<?xml version=\"1.0\"?>\n<!DOCTYPE zk [<!ENTITY leak SYSTEM \"file:///etc/hosts\">]>\n"
-                        + "<zk><desktop-config><theme-uri>&leak;</theme-uri></desktop-config></zk>"));
+                        + "<zk><desktop-config><theme-uri>&leak;</theme-uri></desktop-config></zk>");
 
         assertEquals(0, count(merged.xml(), "/zk/desktop-config"), merged.xml());
         assertTrue(merged.warning().isPresent(), "a refused DOCTYPE must be reported");
@@ -269,8 +268,7 @@ class ProjectZkXmlOverlayTest {
             "<client-config><data-handler><name/><name>x</name><script>var x;</script></data-handler>"
                     + "</client-config>"})
     void elementsZkWouldRejectAreDroppedAndReported(String element) throws Exception {
-        ProjectZkXmlOverlay.FilteredZkXml merged = ProjectZkXmlOverlay.filter(
-                Optional.of("<zk>" + element + "</zk>"));
+        ProjectZkXmlOverlay.FilteredZkXml merged = filter("<zk>" + element + "</zk>");
 
         assertEquals(List.of(), topLevelNames(merged.xml()), merged.xml());
         assertTrue(merged.warning().isPresent(), "a setting ZK would reject must be reported: " + element);
@@ -278,9 +276,8 @@ class ProjectZkXmlOverlayTest {
 
     @Test
     void deviceConfigWithoutEmbedIsDroppedSilently() throws Exception {
-        ProjectZkXmlOverlay.FilteredZkXml merged = ProjectZkXmlOverlay.filter(
-                Optional.of("<zk><device-config><device-type>ajax</device-type>"
-                        + "<timeout-uri>/t.zul</timeout-uri></device-config></zk>"));
+        ProjectZkXmlOverlay.FilteredZkXml merged = filter("<zk><device-config><device-type>ajax</device-type>"
+                + "<timeout-uri>/t.zul</timeout-uri></device-config></zk>");
 
         assertEquals(List.of(), topLevelNames(merged.xml()));
         assertTrue(merged.warning().isEmpty(), () -> "unexpected warning: " + merged.warning());
@@ -288,8 +285,12 @@ class ProjectZkXmlOverlayTest {
 
     // ---- helpers -------------------------------------------------------------------------------
 
+    private static ProjectZkXmlOverlay.FilteredZkXml filter(String project) {
+        return ProjectZkXmlOverlay.filter(Optional.of(project.getBytes(StandardCharsets.UTF_8)));
+    }
+
     private static String mergeXml(String project) {
-        return ProjectZkXmlOverlay.filter(Optional.of(project)).xml();
+        return filter(project).xml();
     }
 
     private static String libraryProperty(String name, String value) {

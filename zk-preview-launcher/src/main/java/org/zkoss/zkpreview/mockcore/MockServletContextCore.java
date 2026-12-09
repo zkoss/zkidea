@@ -249,15 +249,15 @@ public class MockServletContextCore {
     }
 
     /**
-     * A project file that exists but cannot be read (permissions, not UTF-8) is ignored and reported,
-     * like an unparseable one, rather than failing the whole launcher.
+     * A project file that exists but cannot be read (permissions) is ignored and reported, like an
+     * unparseable one, rather than failing the whole launcher.
      */
     private static ProjectZkXmlOverlay.FilteredZkXml projectSettings(Path projectFile) {
         if (!Files.isRegularFile(projectFile)) {
             return ProjectZkXmlOverlay.filter(Optional.empty());
         }
         try {
-            return ProjectZkXmlOverlay.filter(Optional.of(Files.readString(projectFile, StandardCharsets.UTF_8)));
+            return ProjectZkXmlOverlay.filter(Optional.of(Files.readAllBytes(projectFile)));
         } catch (IOException e) {
             return new ProjectZkXmlOverlay.FilteredZkXml(NO_SETTINGS,
                     Optional.of("WEB-INF/zk.xml could not be read (" + e + "), so the preview ignores it"));
