@@ -4,10 +4,16 @@ import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.zkoss.zkpreview.jakarta.JakartaRenderEngine;
+import org.zkoss.zkpreview.javax.JavaxRenderEngine;
+import org.zkoss.zkpreview.mockcore.MockServletContextCore;
 import org.zkoss.zkpreview.testutil.Variants;
 import org.zkoss.zkpreview.testutil.ZkClasspathResolver;
 
+import java.io.File;
+import java.net.MalformedURLException;
 import java.net.URI;
+import java.net.URL;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
@@ -16,6 +22,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.FileTime;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.stream.Stream;
 
@@ -46,6 +53,8 @@ class ProjectZkXmlTest {
     private static final String PLACEHOLDER = "vm.greeting";
 
     private static final String NOTICE_ID = "zkpreviewConfigWarning";
+
+    private static final String WEB_INF_ZK_XML = "/WEB-INF/zk.xml";
 
     static Stream<Variants.Named> variants() {
         return Variants.both();
@@ -181,6 +190,98 @@ class ProjectZkXmlTest {
         assertTrue(html.contains("CLASSKEYREADMARK"), () -> "the project zk.xml was not read: " + html);
         assertTrue(tracker.getAttempts().isEmpty(),
                 "the ScriptErrorListener class must not be loaded: " + tracker.getAttempts());
+    }
+
+    /**
+     * T9's positive control (lessons #23): the same property and page, set through a classpath
+     * {@code metainfo/zk/zk.xml}, which the launcher does not filter, does make ZK load the class. So
+     * T9's empty tracker means the filter dropped the property, not that the page never reads it.
+     */
+    @ParameterizedTest(name = "T9 control: the same property on the classpath loads the class [{0}]")
+    @MethodSource("variants")
+    void classNamingLibraryPropertyOnTheClasspathIsLoaded(Variants.Named variant, @TempDir Path temp)
+            throws Exception {
+        ZkClasspathResolver.Resolution res = resolve(variant);
+        Path docroot = temp.resolve("docroot");
+        write(docroot.resolve("page.zul"), "<zk><button label=\"Hi\"/></zk>");
+        List<File> classpath = withClasspathZkXml(res, temp.resolve("classes"), library(
+                "org.zkoss.ui.script.ScriptErrorListener.class",
+                "org.zkoss.zkpreview.testcanary.ProjectScriptErrorListener"));
+        ForbiddenLoadTracker tracker = new ForbiddenLoadTracker(CANARY_PREFIX);
+
+        try (RenderEngine engine = RenderEngineFactory.create(classpath, docroot, tracker)) {
+            engine.renderZul("/page.zul");
+        }
+
+        assertTrue(tracker.getAttempts().contains("org.zkoss.zkpreview.testcanary.ProjectScriptErrorListener"),
+                () -> "the control route must load the class: " + tracker.getAttempts());
+    }
+
+    /**
+     * The JDK parser accepts an XML 1.1 file and its {@code &#1;}, but the file ZK reads is written
+     * as XML 1.0, where that character is illegal, so ZK's own parser rejects the whole file.
+     */
+    @ParameterizedTest(name = "T11 an XML 1.1 zk.xml with a control character keeps isolation [{0}]")
+    @MethodSource("variants")
+    void xml11ControlCharacterKeepsIsolation(Variants.Named variant, @TempDir Path docroot) throws Exception {
+        ZkClasspathResolver.Resolution res = resolve(variant);
+        writeZkXml(docroot, "<?xml version=\"1.1\"?><zk>"
+                + "<desktop-config><theme-uri>/css/a&#1;.css</theme-uri></desktop-config>"
+                + "</zk>");
+        write(docroot.resolve("page.zul"), VIEWMODEL_PAGE);
+        ForbiddenLoadTracker tracker = new ForbiddenLoadTracker(CANARY_PREFIX);
+
+        String html = renderOk(res, docroot, "/page.zul", tracker);
+
+        assertTrue(html.contains(PLACEHOLDER), () -> "the bundled PlaceholderInjector must still run: " + html);
+        assertTrue(tracker.getAttempts().isEmpty(), "no project class may be loaded: " + tracker.getAttempts());
+    }
+
+    /**
+     * Whatever makes ZK reject the {@code /WEB-INF/zk.xml} it reads, the isolation hooks must not go
+     * with it. The mock context here answers that path with a file ZK cannot parse, standing in for
+     * any project file the launcher's own checks let through.
+     */
+    @ParameterizedTest(name = "T11 a /WEB-INF/zk.xml that ZK rejects keeps the isolation hooks [{0}]")
+    @MethodSource("variants")
+    void rejectedWebInfZkXmlKeepsTheHooks(Variants.Named variant, @TempDir Path temp) throws Exception {
+        ZkClasspathResolver.Resolution res = resolve(variant);
+        Path docroot = temp.resolve("docroot");
+        write(docroot.resolve("page.zul"), VIEWMODEL_PAGE);
+        Path rejected = temp.resolve("rejected-zk.xml");
+        write(rejected, "<zk><desktop-config>");
+        ForbiddenLoadTracker tracker = new ForbiddenLoadTracker(CANARY_PREFIX);
+
+        try (RenderEngine engine = engineServingWebInfZkXml(res, docroot, rejected.toUri().toURL(), tracker)) {
+            RenderResult r = engine.renderZul("/page.zul");
+            assertTrue(r.isSuccess(), () -> describe(r));
+            assertTrue(r.getHtml().contains(PLACEHOLDER), r::getHtml);
+        }
+        assertTrue(tracker.getAttempts().isEmpty(), "no project class may be loaded: " + tracker.getAttempts());
+    }
+
+    /**
+     * A {@code metainfo/zk/zk.xml} on the project's classpath is parsed unfiltered, before
+     * {@code /WEB-INF/zk.xml}, and a library property set there outranks a system property of the
+     * same name. Pointing {@code org.zkoss.zk.config.path} elsewhere must still not drop the hooks.
+     */
+    @ParameterizedTest(name = "T11 a classpath zk.xml that sets the config path keeps the hooks [{0}]")
+    @MethodSource("variants")
+    void classpathConfigPathKeepsTheHooks(Variants.Named variant, @TempDir Path temp) throws Exception {
+        ZkClasspathResolver.Resolution res = resolve(variant);
+        Path docroot = temp.resolve("docroot");
+        write(docroot.resolve("page.zul"), VIEWMODEL_PAGE);
+        write(docroot.resolve("WEB-INF/elsewhere.xml"), "<zk/>");
+        List<File> classpath = withClasspathZkXml(res, temp.resolve("classes"),
+                library("org.zkoss.zk.config.path", "/WEB-INF/elsewhere.xml"));
+        ForbiddenLoadTracker tracker = new ForbiddenLoadTracker(CANARY_PREFIX);
+
+        try (RenderEngine engine = RenderEngineFactory.create(classpath, docroot, tracker)) {
+            RenderResult r = engine.renderZul("/page.zul");
+            assertTrue(r.isSuccess(), () -> describe(r));
+            assertTrue(r.getHtml().contains(PLACEHOLDER), r::getHtml);
+        }
+        assertTrue(tracker.getAttempts().isEmpty(), "no project class may be loaded: " + tracker.getAttempts());
     }
 
     // ---- T6: no project file -------------------------------------------------------------------
@@ -360,6 +461,49 @@ class ProjectZkXmlTest {
             assertTrue(r.isSuccess(), () -> describe(r));
             return r.getHtml();
         }
+    }
+
+    /** An engine like the production one, except that its context answers {@code /WEB-INF/zk.xml} with {@code zkXml}. */
+    private static RenderEngine engineServingWebInfZkXml(ZkClasspathResolver.Resolution res, Path docroot, URL zkXml,
+            ForbiddenLoadTracker tracker) throws Exception {
+        if (VariantDetector.detect(res.jars) == ZkVariant.JAKARTA) {
+            return new JakartaRenderEngine(res.jars, docroot, tracker) {
+                @Override
+                protected MockServletContextCore createServletContext(Path webappDir) {
+                    return new org.zkoss.zkpreview.jakarta.mock.MockServletContext(webappDir) {
+                        @Override
+                        public URL getResource(String path) throws MalformedURLException {
+                            return WEB_INF_ZK_XML.equals(path) ? zkXml : super.getResource(path);
+                        }
+                    };
+                }
+            };
+        }
+        return new JavaxRenderEngine(res.jars, docroot, tracker) {
+            @Override
+            protected MockServletContextCore createServletContext(Path webappDir) {
+                return new org.zkoss.zkpreview.javax.mock.MockServletContext(webappDir) {
+                    @Override
+                    public URL getResource(String path) throws MalformedURLException {
+                        return WEB_INF_ZK_XML.equals(path) ? zkXml : super.getResource(path);
+                    }
+                };
+            }
+        };
+    }
+
+    /**
+     * The variant's jars plus a classes directory holding a {@code metainfo/zk/zk.xml} with
+     * {@code settings}. ZK orders such files by {@code <depends>}, and theme setup needs this one to
+     * come after {@code zul} (lessons #23).
+     */
+    private static List<File> withClasspathZkXml(ZkClasspathResolver.Resolution res, Path classes, String settings)
+            throws Exception {
+        write(classes.resolve("metainfo/zk/zk.xml"), "<zk><config-name>zkpreviewprobe</config-name>"
+                + "<depends>zul</depends>" + settings + "</zk>");
+        List<File> classpath = new ArrayList<>(res.jars);
+        classpath.add(classes.toFile());
+        return classpath;
     }
 
     private static String describe(RenderResult r) {
