@@ -1,0 +1,8 @@
+/* #93: CSS variables renamed in ZK 11. Each old name below should be flagged with a quick fix. */
+.z-textbox[disabled] {
+	--zk-input-disable-color: gray;            /* renamed to --zk-input-disabled-color */
+}
+.my-panel {
+	background: var(--zk-container-background); /* renamed to --zk-container-background-color */
+	border-radius: var(--zk-button-border-radius); /* NOT renamed: must not be flagged */
+}

@@ -1,0 +1,11 @@
+<!-- #96: without an xmlns declaration, completion still follows the project's ZK 11 jar,
+     but unknown tags are never reported (zul.xsd admits any tag through xs:any). -->
+<zk>
+    <codeeditor language="sql"/>
+    <borderlayout height="200px" ctrlKeys="^k#f1">
+        <!-- #95: ctrlKeys on borderlayout is new in ZK 11. -->
+        <center>
+            <label value="Press Ctrl+K or F1"/>
+        </center>
+    </borderlayout>
+</zk>

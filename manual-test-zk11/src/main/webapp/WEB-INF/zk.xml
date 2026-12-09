@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<zk xmlns="http://www.zkoss.org/2005/zk/config">
+    <!-- #92: the ZK 11 CSP elements complete and are not reported. -->
+    <system-config>
+        <csp-enabled>false</csp-enabled>
+        <csp-report-only>false</csp-report-only>
+    </system-config>
+</zk>

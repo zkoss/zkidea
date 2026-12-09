@@ -15,6 +15,7 @@ This project uses Gradle with the IntelliJ Plugin development plugin.
 - `zkidea/` - The IntelliJ plugin (Gradle subproject `:zkidea`; its name is the plugin's install folder name, so keep it)
 - `zk-preview-launcher/` - Standalone ZUL rendering core bundled into the plugin (Gradle subproject `:zk-preview-launcher`)
 - `manual-test/`, `manual-test-springboot/` - Standalone Maven apps used as fixtures for manual and seam tests (not part of the Gradle build)
+- `manual-test-zk11/` - Minimal ZK 11 (`11.0.0-Beta`) Maven app for manually checking ZK 11 editor features (not part of the Gradle build)
 - The root only aggregates (`settings.gradle`); run the commands below from it. A task name without a project prefix runs in every subproject that has it (`./gradlew test` runs both suites).
 
 ### Common Commands

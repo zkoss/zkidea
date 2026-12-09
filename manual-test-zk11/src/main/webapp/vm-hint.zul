@@ -1,0 +1,9 @@
+<?page title="ViewModel hint"?>
+<zk xmlns="http://www.zkoss.org/2005/zul">
+    <!-- #57: the ViewModel class comes from a runtime argument, so the plugin cannot resolve it.
+         The comment hint below names the class for navigation only (no runtime effect). -->
+    <window viewModel="@id('vm') @init(arg.viewModel)">
+        <!-- @init('org.zkoss.zk11test.GreetingViewModel') -->
+        <label value="@load(vm.greeting)"/>
+    </window>
+</zk>

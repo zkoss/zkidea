@@ -1,0 +1,38 @@
+<?page title="ZK 11 manual test"?>
+<zk xmlns="http://www.zkoss.org/2005/zul">
+    <!-- #92 / #96: every tag below is a ZK 11 component; completion offers them and none is reported. -->
+    <vlayout sclass="z-p-4">
+        <avatargroup maxItems="3">
+            <avatar label="AB"/>
+            <avatar label="CD" shape="square"/>
+        </avatargroup>
+        <badge count="5">
+            <button label="Inbox"/>
+        </badge>
+        <chip label="ZK 11" severity="info"/>
+        <breadcrumb>
+            <breadcrumbitem label="Home"/>
+            <breadcrumbitem label="Docs"/>
+        </breadcrumb>
+        <carousel height="80px">
+            <carouselitem label="Slide 1"/>
+            <carouselitem label="Slide 2"/>
+        </carousel>
+        <button id="del" label="Delete"/>
+        <confirmpopup title="Delete?" message="This cannot be undone."/>
+        <daterangebox/>
+        <codeeditor language="java" value="class A {}" height="80px"/>
+
+        <!-- #92 attributes; #94 completes the names inside stubonlyDescendants. -->
+        <div stubonlyDescendants="label, separator" skeleton="rect">
+            <label value="Static heading"/>
+            <separator/>
+        </div>
+
+        <!-- #89: Marble utility classes in sclass. -->
+        <div sclass="z-d-flex z-gap-2">
+            <label value="flex child 1"/>
+            <label value="flex child 2"/>
+        </div>
+    </vlayout>
+</zk>
