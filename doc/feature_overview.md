@@ -26,7 +26,7 @@ Treats `.zul` files as XML with ZK-specific enhancements: code completion for ZK
 | `ZulFileTypeRegistrar` | `project/ZulFileTypeRegistrar.java` | `ProjectActivity` that runs on startup. Works around IntelliJ bug [IJPL-39443](https://youtrack.jetbrains.com/issue/IJPL-39443) where the `*.zul → XML` file type association is lost after plugin reinstall. Checks and restores the association if missing. |
 
 ### Key resource
-- `zkidea/src/main/resources/org/zkoss/zkidea/lang/resources/zul.xsd` — The ZUL schema definition (auto-updated from remote on startup).
+- `zkidea/src/main/resources/org/zkoss/zkidea/lang/resources/zul.xsd` — The ZUL schema definition. The bundled copy is the ZK 11.0.0 schema, used until (or unless) the remote copy is downloaded on startup.
 
 ### How it works
 1. `plugin.xml` registers `<fileType name="XML" extensions="zul"/>`, telling IntelliJ to treat `.zul` as XML.
@@ -52,7 +52,7 @@ Provides code completion and validation for `zk.xml` and `lang-addon.xml` config
 | `ZulDomUtil` | `dom/ZulDomUtil.java` | `isZkConfigFile()` matches files named `zk.xml`. `isLangAddonFile()` matches files named `lang-addon.xml`. |
 
 ### Key resources
-- `zkidea/src/main/resources/org/zkoss/zkidea/lang/resources/zk.xsd`
+- `zkidea/src/main/resources/org/zkoss/zkidea/lang/resources/zk.xsd` — The ZK 11.0.0 `zk.xml` schema (including the `csp-*` elements); never updated at runtime.
 - `zkidea/src/main/resources/org/zkoss/zkidea/lang/resources/lang-addon.xsd`
 
 ### How it works
