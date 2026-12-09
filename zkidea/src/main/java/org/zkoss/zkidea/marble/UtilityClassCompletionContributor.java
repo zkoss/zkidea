@@ -26,24 +26,21 @@ public class UtilityClassCompletionContributor extends CompletionContributor imp
     @Override
     public void fillCompletionVariants(@NotNull CompletionParameters parameters,
                                        @NotNull CompletionResultSet result) {
-        PsiElement value = parameters.getPosition().getParent();
-        if (!(value instanceof XmlAttributeValue attributeValue) || !UtilityClassAttributes.holdsClasses(value)) {
+        PsiElement parent = parameters.getPosition().getParent();
+        if (!(parent instanceof XmlAttributeValue value) || !UtilityClassAttributes.holdsClasses(value)) {
             return;
         }
-        ClassListValue classes = ClassListValue.parse(attributeValue.getValue());
+        ClassListValue classes = ClassListValue.parse(value.getValue());
         if (classes.dynamic()) {
             return;
         }
-        int caretInValue = parameters.getOffset() - attributeValue.getValueTextRange().getStartOffset();
+        int caretInValue = parameters.getOffset() - value.getValueTextRange().getStartOffset();
         UtilityClassCatalogs.forElement(value).ifPresent(catalog -> {
+            CompletionResultSet utilityClasses = result.withPrefixMatcher(typedPrefix(value.getValue(), caretInValue));
             Set<String> otherClasses = classesOtherThanAt(classes, caretInValue);
-            String typedPrefix = typedPrefix(attributeValue.getValue(), caretInValue);
-            CompletionResultSet utilityClasses = result.withPrefixMatcher(typedPrefix);
-            for (UtilityClass utilityClass : catalog.byName().values()) {
-                if (!otherClasses.contains(utilityClass.name())) {
-                    utilityClasses.addElement(lookupElement(utilityClass, catalog));
-                }
-            }
+            catalog.byName().values().stream()
+                    .filter(utilityClass -> !otherClasses.contains(utilityClass.name()))
+                    .forEach(utilityClass -> utilityClasses.addElement(lookupElement(utilityClass, catalog)));
         });
     }
 

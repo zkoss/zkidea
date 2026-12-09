@@ -41,9 +41,10 @@ final class EditDistance {
 
     /** Whether equal-length strings differ only by the characters at {@code index} and the next one swapped. */
     private static boolean isAdjacentSwap(@NotNull String first, @NotNull String second, int index) {
-        return index + 1 < first.length()
-                && first.charAt(index) == second.charAt(index + 1)
-                && first.charAt(index + 1) == second.charAt(index)
-                && first.substring(index + 2).equals(second.substring(index + 2));
+        int next = index + 1;
+        return next < first.length()
+                && first.charAt(index) == second.charAt(next)
+                && first.charAt(next) == second.charAt(index)
+                && first.substring(next + 1).equals(second.substring(next + 1));
     }
 }

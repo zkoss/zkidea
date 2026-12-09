@@ -143,6 +143,36 @@ public class UtilityClassCatalogsTest extends BasePlatformTestCase {
         assertEquals(warnings.toString(), 1, warnings.size());
     }
 
+    public void testOtherMalformedManifests_noCatalogAndOneLogEntryEach() throws Exception {
+        List<String> malformed = List.of(
+                "",
+                "[]",
+                "{\"schemaVersion\":1}",
+                "{\"classes\":[]}",
+                ZulLibraries.manifest("{\"category\":\"spacing\",\"css\":\"padding: 0\"}"),
+                ZulLibraries.manifest("{\"name\":\"z-p-0\",\"css\":\"padding: 0\"}"),
+                ZulLibraries.manifest("{\"name\":\"z-p-0\",\"category\":\"spacing\",\"css\":\"padding: 0\","
+                        + "\"inputs\":[null]}"),
+                ZulLibraries.manifest("{\"name\":\"z-p-0\",\"category\":\"spacing\",\"css\":\"padding: 0\","
+                        + "\"inputs\":\"--zk-x\"}"),
+                ZulLibraries.manifest("null"));
+        for (String manifest : malformed) {
+            Disposable library = attachZk11(manifest);
+
+            List<String> warnings = warningsWhile(() -> assertEquals(manifest, Optional.empty(), catalogAtCaret("test.zul")));
+
+            assertEquals(manifest + " " + warnings, 1, warnings.size());
+            Disposer.dispose(library);
+        }
+    }
+
+    public void testBlankThemeValue_projectCatalog() throws Exception {
+        attachZk11(MANIFEST);
+        myFixture.addFileToProject("WEB-INF/zk.xml", zkXml(" "));
+
+        assertTrue(catalogAtCaret("test.zul").isPresent());
+    }
+
     public void testZk11WithoutManifest_noCatalog() throws Exception {
         ZulLibraries.attachWithoutManifest(getTestRootDisposable(), getModule(), "11.0.0.FL.20260812");
 
@@ -240,7 +270,8 @@ public class UtilityClassCatalogsTest extends BasePlatformTestCase {
     }
 
     static String zkXml(String theme) {
-        return "<zk xmlns=\"http://www.zkoss.org/2005/zk/config\">\n  <library-property>\n    <name>org.zkoss.theme.preferred</name>\n"
+        return "<zk xmlns=\"http://www.zkoss.org/2005/zk/config\">\n  <library-property>\n"
+                + "    <name>org.zkoss.theme.preferred</name>\n"
                 + "    <value>" + theme + "</value>\n  </library-property>\n</zk>\n";
     }
 
