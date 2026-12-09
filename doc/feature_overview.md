@@ -440,6 +440,57 @@ navigation keys, e.g. $#f1`.
 - `#tab` (ZK 9.5.1+) and `#space` (ZK 10.0.0+) are accepted for every ZK version.
 - A character outside the Basic Multilingual Plane (an emoji) is one token, warned once.
 
+## Renamed CSS variable warning (since 2.0.0, issue #93)
+
+### What it does
+In a ZK 11 module, warns on a CSS variable that ZK 11 renamed, e.g. `--zk-input-disable-color`:
+"Renamed in ZK 11 to '--zk-input-disabled-color'". ZK 11 ignores an override of the old name
+without any error, so the style silently stops applying. The quick fix "Replace with '<new>'"
+changes that name only; the platform's "Fix all 'CSS variable renamed in ZK 11' problems in file"
+changes every one in the file. ZK 10 modules, and modules without a `zul` jar, get no warning.
+Users can turn it off or change its severity under Settings > Editor > Inspections > ZK.
+
+Places checked: the whole text of a `.css` file (declarations and `var()` references alike), and in a
+ZUL file the `style` attribute values and `<style>` content. Other ZUL attributes, comments and
+`zscript` are not checked. Not checked: `.css.dsp`, `.less` and other file types.
+
+### Key classes
+
+| Class | Path | Role |
+|-------|------|------|
+| `ZkRenamedCssVariableInspection` | `inspection/ZkRenamedCssVariableInspection.java` | `LocalInspectionTool` registered without a `language`, so it runs on any file. `checkFile` skips injected fragments (an IDE that injects CSS into a ZUL `style` attribute would report it twice), finds the CSS text of the file, and returns nothing unless `ZkVersionDetector.isZk11(file)`. |
+| `ReplaceRenamedCssVariableFix` | `inspection/ReplaceRenamedCssVariableFix.java` | The quick fix. Its family name is shared by every problem, which is what gives the "Fix all ... in file" action. |
+| `RenamedCssVariables` | `inspection/RenamedCssVariables.java` | Old name to new name, read once from the bundled data file. |
+
+### Key resources
+- `zkidea/src/main/resources/org/zkoss/zkidea/inspection/zk11-renamed-css-variables.properties` — the 49 rows
+  of the "Direct Renames" table of
+  [CSS Variables from ZK 10.3 to 11](https://docs.zkoss.org/zk_style_customization_guide/migration_guides/css_variables_10_3_to_11).
+  The "New Component-Specific Variables" table is left out because its old variables still exist
+  (e.g. `--zk-button-border-radius`); so is "Variables Without Compatibility Fallbacks".
+- `zkidea/src/main/resources/inspectionDescriptions/ZkRenamedCssVariable.html` — the description shown in Settings.
+
+### How it works
+1. **No CSS PSI.** IntelliJ Community has no CSS support: there a `.css` file is plain text (or
+   TextMate), while Ultimate gives it CSS PSI. The inspection therefore works on text: a `.css` file
+   is told by its extension, never by its language or PSI class, and the whole file is the one
+   element its problems are reported on. In a ZUL file (`ZulDomUtil.isZKFile`) the elements are each
+   `style` attribute value and the text elements of each `<style>` tag.
+2. **Whole-token match.** Each element's text is scanned for `(?<![\w-])--zk-[\w-]+` and each whole
+   name is looked up in the table. An old name is often a prefix of its new name
+   (`--zk-menu-background` → `--zk-menu-background-color`), so a substring match would flag new
+   names and a second fix would corrupt them.
+3. **Fix-all and offsets.** The platform applies "fix all" in reverse order of line, then element,
+   then message, so the problems of one line in one element (a `style` attribute, a one-line CSS
+   rule) run in no fixed order, and a fix of a different length moves the others' ranges. Each fix
+   therefore replaces the whole-token occurrence of its own old name nearest the reported offset:
+   with no earlier edit that is the reported one, and in "fix all" every fix replaces one remaining
+   occurrence of its name, so all of them are replaced.
+
+Tested by `ZkRenamedCssVariableInspectionTest` (fixture tests, in the `dom` test package to attach
+the ZK 10 / 11 test libraries) and `RenamedCssVariablesTest`. Manual fixtures:
+`manual-test-zk11/src/main/webapp/theme.css` and `renamed-css-variables.zul`.
+
 ---
 
 ## Shared Utilities

@@ -1,8 +1,13 @@
-/* #93: CSS variables renamed in ZK 11. Each old name below should be flagged with a quick fix. */
+/* #93: CSS variables renamed in ZK 11. Each old name below should be flagged with a quick fix;
+   "Fix all 'CSS variable renamed in ZK 11' problems in file" replaces all of them. */
 .z-textbox[disabled] {
-	--zk-input-disable-color: gray;            /* renamed to --zk-input-disabled-color */
+	--zk-input-disable-color: gray;            /* AC-1: renamed to --zk-input-disabled-color */
 }
 .my-panel {
-	background: var(--zk-container-background); /* renamed to --zk-container-background-color */
-	border-radius: var(--zk-button-border-radius); /* NOT renamed: must not be flagged */
+	background: var(--zk-container-background); /* AC-2: renamed to --zk-container-background-color */
+	border-radius: var(--zk-button-border-radius); /* AC-6: NOT renamed: must not be flagged */
 }
+/* AC-5: three old names of different lengths on one line; fix all must replace each one exactly. */
+.my-menu { color: var(--zk-text-color-default3); background: var(--zk-checked-color); --zk-menu-background: #fff; }
+/* AC-7: new names are not flagged, although each old name is a prefix of them. */
+.my-menu-new { --zk-input-disabled-color: gray; background: var(--zk-menu-background-color); }
