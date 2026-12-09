@@ -1,0 +1,12 @@
+<html>
+<body>
+Reports a <code>z-</code> class in a ZUL page that is not a Marble utility class of the project's ZK version
+but is one edit away from one, which is very likely a typo, and suggests the intended class.
+<p>Checks <code>sclass</code> and every <code>*Sclass</code> attribute of a ZUL component and <code>class</code> on
+native and XHTML elements, in ZK 11+ projects that use the Marble theme. The list of classes comes from the
+utility-class manifest in the project's <code>zul</code> jar.</p>
+<p>Icon classes (<code>z-icon-</code>), other ZK classes such as <code>z-button</code>, your own classes, and
+binding or EL values are not reported.</p>
+<p>Example: <code>&lt;div sclass="z-d-flx"/&gt;</code> is reported with the suggestion <code>z-d-flex</code>.</p>
+</body>
+</html>

@@ -1,6 +1,7 @@
 package org.zkoss.zkidea.marble;
 
 import java.util.Map;
+import java.util.Optional;
 
 /**
  * The utility classes a {@code .zul} file may use, and where the list came from.
@@ -23,5 +24,19 @@ record UtilityClassCatalog(Source source, Map<String, UtilityClass> byName) {
      */
     boolean checksSpelling() {
         return source == Source.PROJECT_JAR;
+    }
+
+    /**
+     * The suggested name for a class not in this catalog: the first, in manifest order, that is one
+     * edit away ({@link EditDistance}). One edit, not two, so that ZK component classes such as
+     * {@code z-grid} or {@code z-panel} are not taken for typos of {@code z-d-grid} or {@code z-paper}.
+     */
+    Optional<UtilityClass> closestMatch(String className) {
+        if (byName.containsKey(className)) {
+            return Optional.empty();
+        }
+        return byName.values().stream()
+                .filter(utilityClass -> EditDistance.isOneEditApart(className, utilityClass.name()))
+                .findFirst();
     }
 }
