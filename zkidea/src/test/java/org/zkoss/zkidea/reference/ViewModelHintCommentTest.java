@@ -51,6 +51,7 @@ public class ViewModelHintCommentTest extends LightJavaCodeInsightFixtureTestCas
                 "    public String getGreetings() { return null; }\n" +
                 "    public User getUser() { return null; }\n" +
                 "    @Command public void save() { }\n" +
+                "    @Command public void reset() { }\n" +
                 "}\n");
         myFixture.addClass(
                 "package com.example;\n" +
@@ -124,6 +125,25 @@ public class ViewModelHintCommentTest extends LightJavaCodeInsightFixtureTestCas
         assertMethod("save", target);
     }
 
+    /** T4: command name completion offers the hinted class's {@code @Command} methods. */
+    public void testCommandCompletionThroughHint() {
+        String page =
+                "<window viewModel=\"" + RUNTIME_VIEW_MODEL + "\">\n" +
+                "    <!-- %s -->\n" +
+                "    <button onClick=\"@command(<caret>)\"/>\n" +
+                "</window>\n";
+
+        List<String> withoutHint = completeAtCaret(String.format(page, "no hint here"));
+        assertFalse("twin: without a hint no command is offered, got " + withoutHint,
+                withoutHint != null && withoutHint.contains("save"));
+
+        String hint = "@init('com.example.UserViewModel')";
+        List<String> lookups = completeAtCaret(String.format(page, hint));
+        assertNotNull("expected a completion list", lookups);
+        assertTrue("completion should offer 'save', got " + lookups, lookups.contains("save"));
+        assertTrue("completion should offer 'reset', got " + lookups, lookups.contains("reset"));
+    }
+
     // ─────────────────────────────────────────────────────────────────────────
     // T5–T6: hint syntax and scope
     // ─────────────────────────────────────────────────────────────────────────
@@ -168,6 +188,17 @@ public class ViewModelHintCommentTest extends LightJavaCodeInsightFixtureTestCas
 
         assertClass(USER_VM, resolveAtCaret(String.format(twoComponents, "v<caret>m", "vm")));
         assertClass(OTHER_VM, resolveAtCaret(String.format(twoComponents, "vm", "v<caret>m")));
+    }
+
+    /** A binding on the viewModel tag itself works with a hint and is silent without one. */
+    public void testBindingOnViewModelTagItself() {
+        String label = "<label viewModel=\"" + RUNTIME_VIEW_MODEL + "\""
+                + " value=\"@load(v<caret>m.greetings)\"";
+        String hint = "<!-- @init('com.example.UserViewModel') -->";
+
+        assertNull("a self-closing tag has no hint", resolveAtCaret(label + "/>\n"));
+        assertClass("twin: the same tag with a hint child resolves vm",
+                USER_VM, resolveAtCaret(label + ">" + hint + "</label>\n"));
     }
 
     // ─────────────────────────────────────────────────────────────────────────
@@ -348,12 +379,41 @@ public class ViewModelHintCommentTest extends LightJavaCodeInsightFixtureTestCas
                 USER_VM, resolveAtCaret(String.format(page, hint)));
     }
 
+    /** T14: a comment outside any tag carries no class reference. */
+    public void testTopLevelCommentHasNoClassReference() {
+        configure(
+                "<!-- @init('com.example.UserView<caret>Model') -->\n" +
+                "<window viewModel=\"" + RUNTIME_VIEW_MODEL + "\"/>\n");
+
+        assertNull(myFixture.getReferenceAtCaretPosition());
+    }
+
+    /** The class reference is only added in ZK files. */
+    public void testHintInNonZkFileHasNoClassReference() {
+        String page =
+                "<window viewModel=\"" + RUNTIME_VIEW_MODEL + "\">\n" +
+                "    <!-- @init('com.example.UserView<caret>Model') -->\n" +
+                "</window>\n";
+
+        myFixture.configureByText("page.xml", page);
+        assertNull("a plain XML file must not reference the class",
+                myFixture.getReferenceAtCaretPosition());
+        assertClass("twin: the same text in a .zul file references the class",
+                USER_VM, resolveAtCaret(page));
+    }
+
     // ─────────────────────────────────────────────────────────────────────────
     // Helpers
     // ─────────────────────────────────────────────────────────────────────────
 
     private void configure(String zul) {
         myFixture.configureByText("test" + fileCount++ + ".zul", zul);
+    }
+
+    private List<String> completeAtCaret(String zul) {
+        configure(zul);
+        myFixture.completeBasic();
+        return myFixture.getLookupElementStrings();
     }
 
     /** @return the reference target at the caret, or null when there is none or it is unresolved */
