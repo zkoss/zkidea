@@ -121,6 +121,16 @@ class PreviewHttpServerTest {
         assertEquals(1, countOccurrences(out, "zkpreviewConfigWarning"), out);
     }
 
+    /** Fail-open: with no real body to put it in, the page is served as it is. */
+    @Test
+    void withConfigNotice_noRealBodyLeavesThePageUnchanged() {
+        String noBody = "<html><head></head><div>page</div></html>";
+        String unterminatedScript = "<html><head><script>var s = '<body>';</head><body>page</body></html>";
+
+        assertEquals(noBody, PreviewHttpServer.withConfigNotice(noBody, Optional.of("warning")));
+        assertEquals(unterminatedScript, PreviewHttpServer.withConfigNotice(unterminatedScript, Optional.of("warning")));
+    }
+
     @Test
     void withConfigNotice_noWarningLeavesThePageUnchanged() {
         String in = "<html><head></head><body><div>page</div></body></html>";

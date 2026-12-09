@@ -108,7 +108,10 @@ final class ProjectZkXmlOverlay {
     record FilteredZkXml(String xml, Optional<String> warning) {
     }
 
-    /** {@code projectXml} is the file's bytes, so the parser honours its byte order mark and declared encoding as ZK does. */
+    /**
+     * {@code projectXml} is the file's bytes, so the parser honours its byte order mark and declared
+     * encoding as ZK does.
+     */
     static FilteredZkXml filter(Optional<byte[]> projectXml) {
         Document out = newDocument();
         Element root = out.createElementNS(null, "zk");

@@ -477,7 +477,7 @@ class ProjectZkXmlTest {
         }
     }
 
-    /** An engine like the production one, except that its context answers {@code /WEB-INF/zk.xml} with {@code zkXml}. */
+    /** A production-like engine whose context answers {@code /WEB-INF/zk.xml} with {@code zkXml}. */
     private static RenderEngine engineServingWebInfZkXml(ZkClasspathResolver.Resolution res, Path docroot, URL zkXml,
             ForbiddenLoadTracker tracker) throws Exception {
         if (VariantDetector.detect(res.jars) == ZkVariant.JAKARTA) {
