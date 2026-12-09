@@ -57,6 +57,8 @@ class ProjectZkXmlTest {
 
     private static final String WEB_INF_ZK_XML = "/WEB-INF/zk.xml";
 
+    private static final String CONFIG_PATH_PROPERTY = "org.zkoss.zk.config.path";
+
     static Stream<Variants.Named> variants() {
         return Variants.both();
     }
@@ -303,6 +305,28 @@ class ProjectZkXmlTest {
         assertTrue(tracker.getAttempts().isEmpty(), "no project class may be loaded: " + tracker.getAttempts());
     }
 
+    /**
+     * The launcher points {@code org.zkoss.zk.config.path} at the hooks even when the JVM was started
+     * with another value: a {@code -D} must not be a way to run the preview without them.
+     */
+    @ParameterizedTest(name = "T11 a config path set on the command line cannot move the hooks [{0}]")
+    @MethodSource("variants")
+    void commandLineConfigPathCannotMoveTheHooks(Variants.Named variant, @TempDir Path docroot) throws Exception {
+        ZkClasspathResolver.Resolution res = resolve(variant);
+        write(docroot.resolve("page.zul"), VIEWMODEL_PAGE);
+        ForbiddenLoadTracker tracker = new ForbiddenLoadTracker(CANARY_PREFIX);
+        String configPathBefore = System.getProperty(CONFIG_PATH_PROPERTY);
+        System.setProperty(CONFIG_PATH_PROPERTY, "/elsewhere");
+        try {
+            String html = renderOk(res, docroot, "/page.zul", tracker);
+
+            assertTrue(html.contains(PLACEHOLDER), () -> "the bundled PlaceholderInjector must still run: " + html);
+        } finally {
+            restoreSystemProperty(CONFIG_PATH_PROPERTY, configPathBefore);
+        }
+        assertTrue(tracker.getAttempts().isEmpty(), "no project class may be loaded: " + tracker.getAttempts());
+    }
+
     // ---- T6: no project file -------------------------------------------------------------------
 
     @ParameterizedTest(name = "T6 without a zk.xml the page renders as before, with no notice [{0}]")
@@ -542,6 +566,14 @@ class ProjectZkXmlTest {
     private static String embed(String content) {
         return "<device-config><device-type>ajax</device-type><embed><![CDATA[" + content + "]]></embed>"
                 + "</device-config>";
+    }
+
+    private static void restoreSystemProperty(String key, String value) {
+        if (value == null) {
+            System.clearProperty(key);
+        } else {
+            System.setProperty(key, value);
+        }
     }
 
     private static void writeZkXml(Path docroot, String content) throws Exception {

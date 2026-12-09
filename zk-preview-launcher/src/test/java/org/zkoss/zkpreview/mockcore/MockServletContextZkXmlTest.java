@@ -14,7 +14,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * #81: the project's {@code WEB-INF/zk.xml} is read the way ZK's own parser reads it, as bytes whose
- * encoding the file itself declares (or marks with a byte order mark), not as UTF-8 text.
+ * encoding the file itself declares (or marks with a byte order mark), not as UTF-8 text; and the
+ * isolation hooks ZK reads next come from the launcher, whatever the docroot holds.
  */
 class MockServletContextZkXmlTest {
 
@@ -39,6 +40,20 @@ class MockServletContextZkXmlTest {
         writeProjectZkXml(zkXml("ISO-8859-1").getBytes(StandardCharsets.ISO_8859_1));
 
         assertThemeUriApplied(new MockServletContextCore(docroot));
+    }
+
+    /** ZK reads the hooks through this path, so a docroot file of the same name must not replace them. */
+    @Test
+    void theHooksPathServesTheBundledHooksEvenWhenTheDocrootHasThatFile() throws Exception {
+        Path shadowing = docroot.resolve(MockServletContextCore.ISOLATION_HOOKS_PATH.substring(1));
+        Files.createDirectories(shadowing.getParent());
+        Files.writeString(shadowing, "<zk/>", StandardCharsets.UTF_8);
+
+        MockServletContextCore context = new MockServletContextCore(docroot);
+        String served = read(context.getResourceAsStream(MockServletContextCore.ISOLATION_HOOKS_PATH),
+                StandardCharsets.UTF_8);
+
+        assertTrue(served.contains("PreviewUiFactory"), served);
     }
 
     private static String zkXml(String encoding) {
