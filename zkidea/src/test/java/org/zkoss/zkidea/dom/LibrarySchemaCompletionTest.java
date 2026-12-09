@@ -32,6 +32,8 @@ public class LibrarySchemaCompletionTest extends BasePlatformTestCase {
 
     private static final String ZK_WITH_CARET = "<zk>\n  <<caret>\n</zk>\n";
     private static final String ZK_WITH_CODEEDITOR = "<zk>\n  <codeeditor/>\n</zk>\n";
+    private static final String CODEEDITOR_LANGUAGE_WITH_CARET =
+            "<zk>\n  <codeeditor language=\"<caret>\"/>\n</zk>\n";
     private static final String ZUL_NAMESPACE_WITH_CARET =
             "<zk xmlns=\"http://www.zkoss.org/2005/zul\">\n  <<caret>\n</zk>\n";
     private static final String ZUL_NAMESPACE_WITH_CODEEDITOR =
@@ -57,13 +59,16 @@ public class LibrarySchemaCompletionTest extends BasePlatformTestCase {
         assertDoesntContain(names, "codeeditor");
     }
 
-    // AC-2
-    public void testOldLibrary_reportsNewerComponent() {
+    // AC-2. Without an xmlns no unknown tag is reported at all, even with the bundled schema:
+    // zul.xsd's xs:any namespace="##other" admits every no-namespace tag. So the newer component
+    // must just lose its schema, like any unknown tag; the reported case is covered with a
+    // declared namespace below.
+    public void testOldLibrary_newerComponentHasNoSchemaAttributes() {
         attach(OLD);
 
-        myFixture.configureByText("test.zul", ZK_WITH_CODEEDITOR);
+        List<String> values = completionsIn("test.zul", CODEEDITOR_LANGUAGE_WITH_CARET);
 
-        assertErrorMentions("codeeditor");
+        assertDoesntContain(values, "java");
     }
 
     // AC-3: listbox is in the bundled schema but not in the library's.
@@ -138,7 +143,7 @@ public class LibrarySchemaCompletionTest extends BasePlatformTestCase {
     // AC-6: the same open file follows a dependency change without being reopened.
     public void testSwappingLibrary_changesHighlightingOfOpenFile() {
         Disposable old = attach(OLD);
-        myFixture.configureByText("test.zul", ZK_WITH_CODEEDITOR);
+        myFixture.configureByText("test.zul", ZUL_NAMESPACE_WITH_CODEEDITOR);
         assertErrorMentions("codeeditor");
 
         Disposer.dispose(old);

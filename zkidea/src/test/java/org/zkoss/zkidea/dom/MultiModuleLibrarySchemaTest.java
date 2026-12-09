@@ -28,7 +28,9 @@ import static org.zkoss.zkidea.dom.ZkSchemaLibraries.OLD;
  */
 public class MultiModuleLibrarySchemaTest extends UsefulTestCase {
 
-    private static final String ZK_WITH_CODEEDITOR = "<zk>\n  <codeeditor/>\n</zk>\n";
+    // A declared namespace: without one no unknown tag is reported (see LibrarySchemaCompletionTest).
+    private static final String ZK_WITH_CODEEDITOR =
+            "<zk xmlns=\"http://www.zkoss.org/2005/zul\">\n  <codeeditor/>\n</zk>\n";
 
     private CodeInsightTestFixture myFixture;
     private ModuleFixture myOldModule;

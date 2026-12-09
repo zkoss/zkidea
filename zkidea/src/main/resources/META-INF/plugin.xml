@@ -331,6 +331,7 @@
           <xml.elementDescriptorProvider
                implementation="org.zkoss.zkidea.dom.ZkDomElementDescriptorProvider" />
           <projectService serviceImplementation="org.zkoss.zkidea.dom.ZkDomElementDescriptorHolder" />
+          <xml.schemaProvider implementation="org.zkoss.zkidea.dom.ZkLibrarySchemaProvider" />
           <annotator language="XML"
                implementationClass="org.zkoss.zkidea.lang.ZkXmlValidationAnnotator" />
           <defaultLiveTemplatesProvider
