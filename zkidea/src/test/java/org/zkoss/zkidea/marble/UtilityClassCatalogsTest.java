@@ -12,6 +12,7 @@ import com.intellij.testFramework.fixtures.BasePlatformTestCase;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
+import java.io.File;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
@@ -196,6 +197,26 @@ public class UtilityClassCatalogsTest extends BasePlatformTestCase {
         attachZk11(ZulLibraries.manifest(ZulLibraries.entry("z-only-b", "layout", "b: 1")));
 
         assertEquals("[z-only-b]", catalogAtCaret("test.zul").orElseThrow().byName().keySet().toString());
+    }
+
+    public void testManifestParsedOnce_sharedByEveryPage() throws Exception {
+        attachZk11(MANIFEST);
+
+        UtilityClassCatalog first = catalogAtCaret("first.zul").orElseThrow();
+        UtilityClassCatalog second = catalogAtCaret("second.zul").orElseThrow();
+
+        assertSame(first, second);
+    }
+
+    public void testManifestRewritten_followsNewContent() throws Exception {
+        File root = ZulLibraries.zulRoot(ZK11);
+        ZulLibraries.writeManifest(root, ZulLibraries.manifest(ZulLibraries.entry("z-only-a", "layout", "a: 1")));
+        ZulLibraries.attach(getTestRootDisposable(), getModule(), root);
+        assertEquals("[z-only-a]", catalogAtCaret("test.zul").orElseThrow().byName().keySet().toString());
+
+        ZulLibraries.writeManifest(root, ZulLibraries.manifest(ZulLibraries.entry("z-only-bb", "layout", "b: 1")));
+
+        assertEquals("[z-only-bb]", catalogAtCaret("test.zul").orElseThrow().byName().keySet().toString());
     }
 
     public void testDumbMode_stillDecides() throws Exception {

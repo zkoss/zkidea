@@ -2,8 +2,10 @@ package org.zkoss.zkidea.marble;
 
 import com.intellij.codeInsight.lookup.LookupElement;
 import com.intellij.codeInsight.lookup.LookupElementPresentation;
+import com.intellij.openapi.Disposable;
 import com.intellij.openapi.command.WriteCommandAction;
 import com.intellij.openapi.editor.Document;
+import com.intellij.openapi.util.Disposer;
 import com.intellij.psi.PsiDocumentManager;
 import com.intellij.psi.PsiFile;
 import com.intellij.testFramework.DumbModeTestUtils;
@@ -227,6 +229,19 @@ public class UtilityClassCompletionTest extends BasePlatformTestCase {
                 this::completeInCurrentFile);
 
         assertEquals(MANIFEST_NAMES, utilityNames(names));
+    }
+
+    public void testLibrarySwapped_nextCompletionUsesNewList() throws Exception {
+        Disposable first = ZulLibraries.attachZk11(getTestRootDisposable(), getModule(),
+                ZulLibraries.manifest(ZulLibraries.entry("z-only-a", "layout", "a: 1"),
+                        ZulLibraries.entry("z-only-a2", "layout", "a: 2")));
+        assertEquals(List.of("z-only-a", "z-only-a2"), complete("<div sclass=\"<caret>\"/>"));
+
+        Disposer.dispose(first);
+        attachZk11(ZulLibraries.manifest(ZulLibraries.entry("z-only-b", "layout", "b: 1"),
+                ZulLibraries.entry("z-only-b2", "layout", "b: 2")));
+
+        assertEquals(List.of("z-only-b", "z-only-b2"), complete("<div sclass=\"<caret>\"/>"));
     }
 
     private void attachZk11(String manifest) throws Exception {

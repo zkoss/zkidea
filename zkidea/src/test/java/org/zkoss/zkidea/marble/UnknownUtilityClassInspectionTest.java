@@ -5,6 +5,8 @@ import com.intellij.codeInsight.intention.IntentionAction;
 import com.intellij.codeInspection.LocalInspectionEP;
 import com.intellij.codeInspection.ex.LocalInspectionToolWrapper;
 import com.intellij.lang.annotation.HighlightSeverity;
+import com.intellij.openapi.Disposable;
+import com.intellij.openapi.util.Disposer;
 import com.intellij.testFramework.InspectionsKt;
 import com.intellij.testFramework.fixtures.BasePlatformTestCase;
 
@@ -139,6 +141,16 @@ public class UnknownUtilityClassInspectionTest extends BasePlatformTestCase {
         myFixture.configureByText("test.xml", "<div sclass=\"z-d-flx\"/>");
 
         assertEquals(List.of(), warnings());
+    }
+
+    public void testLibrarySwapped_nextCheckUsesNewList() throws Exception {
+        Disposable zk11 = ZulLibraries.attachZk11(getTestRootDisposable(), getModule(), MANIFEST);
+        assertWarningsOn("<div sclass=\"z-d-flx\"/>", "z-d-flx");
+
+        Disposer.dispose(zk11);
+        attachZk11(ZulLibraries.manifest(ZulLibraries.entry("z-p-4", "spacing", "padding: 16px")));
+
+        assertWarningsOn("<div sclass=\"z-d-flx z-p-5\"/>", "z-p-5");
     }
 
     private void attachZk11(String manifest) throws Exception {
