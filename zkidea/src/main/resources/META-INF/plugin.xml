@@ -362,6 +362,8 @@
           <!-- #89 -->
           <completion.contributor language="XML"
                implementationClass="org.zkoss.zkidea.marble.UtilityClassCompletionContributor" />
+          <lang.documentationProvider language="XML"
+               implementationClass="org.zkoss.zkidea.marble.UtilityClassDocumentationProvider" />
      </extensions>
 
      <extensions defaultExtensionNs="com.intellij">
