@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema" xmlns="http://www.zkoss.org/2005/zul"
-	targetNamespace="http://www.zkoss.org/2005/zul" elementFormDefault="qualified" version="10.0.0.202404301520">
+	targetNamespace="http://www.zkoss.org/2005/zul" elementFormDefault="qualified" version="11.0.0.202611241000">
 	<!--
 	SIMPLETYPE
 	-->
@@ -47,6 +47,53 @@
 				<xs:restriction base="xs:string">
 					<xs:enumeration value="normal" />
 					<xs:enumeration value="none" />
+				</xs:restriction>
+			</xs:simpleType>
+			<xs:simpleType>
+				<xs:restriction base="annotationType" />
+			</xs:simpleType>
+		</xs:union>
+	</xs:simpleType>
+	<xs:simpleType name="skeletonAttrType">
+		<xs:union>
+			<xs:simpleType>
+				<xs:restriction base="xs:string">
+					<xs:enumeration value="rect" />
+					<xs:enumeration value="circle" />
+					<xs:enumeration value="text" />
+				</xs:restriction>
+			</xs:simpleType>
+			<xs:simpleType>
+				<xs:restriction base="annotationType" />
+			</xs:simpleType>
+		</xs:union>
+	</xs:simpleType>
+	<xs:simpleType name="codeeditorLanguageAttrType">
+		<xs:union>
+			<xs:simpleType>
+				<xs:restriction base="xs:string">
+					<xs:enumeration value="plain" />
+					<xs:enumeration value="html" />
+					<xs:enumeration value="xml" />
+					<xs:enumeration value="java" />
+					<xs:enumeration value="javascript" />
+					<xs:enumeration value="css" />
+					<xs:enumeration value="json" />
+					<xs:enumeration value="sql" />
+					<xs:enumeration value="markdown" />
+				</xs:restriction>
+			</xs:simpleType>
+			<xs:simpleType>
+				<xs:restriction base="annotationType" />
+			</xs:simpleType>
+		</xs:union>
+	</xs:simpleType>
+	<xs:simpleType name="codeeditorColorSchemeAttrType">
+		<xs:union>
+			<xs:simpleType>
+				<xs:restriction base="xs:string">
+					<xs:enumeration value="light" />
+					<xs:enumeration value="dark" />
 				</xs:restriction>
 			</xs:simpleType>
 			<xs:simpleType>
@@ -235,6 +282,119 @@
 				<xs:restriction base="xs:string">
 					<xs:enumeration value="horizontal" />
 					<xs:enumeration value="vertical" />
+				</xs:restriction>
+			</xs:simpleType>
+			<xs:simpleType>
+				<xs:restriction base="annotationType" />
+			</xs:simpleType>
+		</xs:union>
+	</xs:simpleType>
+	<xs:simpleType name="severityAttrType">
+		<xs:union>
+			<xs:simpleType>
+				<xs:restriction base="xs:string">
+					<xs:enumeration value="info" />
+					<xs:enumeration value="success" />
+					<xs:enumeration value="warning" />
+					<xs:enumeration value="error" />
+					<xs:enumeration value="neutral" />
+				</xs:restriction>
+			</xs:simpleType>
+			<xs:simpleType>
+				<xs:restriction base="annotationType" />
+			</xs:simpleType>
+		</xs:union>
+	</xs:simpleType>
+	<xs:simpleType name="confirmpopupPlacementAttrType">
+		<xs:union>
+			<xs:simpleType>
+				<xs:restriction base="xs:string">
+					<xs:enumeration value="top" />
+					<xs:enumeration value="bottom" />
+					<xs:enumeration value="left" />
+					<xs:enumeration value="right" />
+				</xs:restriction>
+			</xs:simpleType>
+			<xs:simpleType>
+				<xs:restriction base="annotationType" />
+			</xs:simpleType>
+		</xs:union>
+	</xs:simpleType>
+	<xs:simpleType name="confirmpopupDefaultFocusAttrType">
+		<xs:union>
+			<xs:simpleType>
+				<xs:restriction base="xs:string">
+					<xs:enumeration value="ok" />
+					<xs:enumeration value="cancel" />
+				</xs:restriction>
+			</xs:simpleType>
+			<xs:simpleType>
+				<xs:restriction base="annotationType" />
+			</xs:simpleType>
+		</xs:union>
+	</xs:simpleType>
+	<xs:simpleType name="carouselEffectAttrType">
+		<xs:union>
+			<xs:simpleType>
+				<xs:restriction base="xs:string">
+					<xs:enumeration value="slide" />
+					<xs:enumeration value="fade" />
+					<xs:enumeration value="none" />
+				</xs:restriction>
+			</xs:simpleType>
+			<xs:simpleType>
+				<xs:restriction base="annotationType" />
+			</xs:simpleType>
+		</xs:union>
+	</xs:simpleType>
+	<xs:simpleType name="chipSizeAttrType">
+		<xs:union>
+			<xs:simpleType>
+				<xs:restriction base="xs:string">
+					<xs:enumeration value="small" />
+					<xs:enumeration value="medium" />
+				</xs:restriction>
+			</xs:simpleType>
+			<xs:simpleType>
+				<xs:restriction base="annotationType" />
+			</xs:simpleType>
+		</xs:union>
+	</xs:simpleType>
+	<xs:simpleType name="badgePlacementAttrType">
+		<xs:union>
+			<xs:simpleType>
+				<xs:restriction base="xs:string">
+					<xs:enumeration value="top_right" />
+					<xs:enumeration value="top_left" />
+					<xs:enumeration value="bottom_right" />
+					<xs:enumeration value="bottom_left" />
+				</xs:restriction>
+			</xs:simpleType>
+			<xs:simpleType>
+				<xs:restriction base="annotationType" />
+			</xs:simpleType>
+		</xs:union>
+	</xs:simpleType>
+	<xs:simpleType name="avatarShapeAttrType">
+		<xs:union>
+			<xs:simpleType>
+				<xs:restriction base="xs:string">
+					<xs:enumeration value="circle" />
+					<xs:enumeration value="square" />
+				</xs:restriction>
+			</xs:simpleType>
+			<xs:simpleType>
+				<xs:restriction base="annotationType" />
+			</xs:simpleType>
+		</xs:union>
+	</xs:simpleType>
+	<xs:simpleType name="avatarSizeAttrType">
+		<xs:union>
+			<xs:simpleType>
+				<xs:restriction base="xs:string">
+					<xs:enumeration value="small" />
+					<xs:enumeration value="medium" />
+					<xs:enumeration value="large" />
 				</xs:restriction>
 			</xs:simpleType>
 			<xs:simpleType>
@@ -469,7 +629,6 @@
 					<xs:enumeration value="Java" />
 					<xs:enumeration value="JavaScript" />
 					<xs:enumeration value="Groovy" />
-					<xs:enumeration value="Ruby" />
 					<xs:enumeration value="Python" />
 				</xs:restriction>
 			</xs:simpleType>
@@ -543,6 +702,7 @@
 		<xs:attribute name="onCreate" type="xs:string" use="optional" />
 		<xs:attribute name="onFulfill" type="xs:string" use="optional" />
 		<xs:attribute name="stubonly" type="xs:string" use="optional" />
+		<xs:attribute name="stubonlyDescendants" type="xs:string" use="optional" />
 		<xs:attribute name="use" type="xs:string" use="optional" />
 		<xs:attribute name="viewModel" type="xs:string" use="optional" />
 		<xs:attribute name="validationMessages" type="xs:string" use="optional" />
@@ -577,6 +737,7 @@
 		<xs:attribute name="hflex" type="xs:string" use="optional" />
 		<xs:attribute name="vflex" type="xs:string" use="optional" />
 		<xs:attribute name="tabindex" type="intType" use="optional" />
+		<xs:attribute name="skeleton" type="skeletonAttrType" use="optional" />
 	</xs:attributeGroup>
 	<xs:attributeGroup name="xulElementAttrGroup">
 		<xs:attributeGroup ref="htmlBasedComponentAttrGroup" />
@@ -601,8 +762,6 @@
 		<xs:attribute name="onChanging" type="xs:string" use="optional" />
 		<xs:attribute name="onFocus" type="xs:string" use="optional" />
 		<xs:attribute name="onBlur" type="xs:string" use="optional" />
-		<xs:attribute name="onOK" type="xs:string" use="optional" />
-		<xs:attribute name="onCancel" type="xs:string" use="optional" />
 		<xs:attribute name="inputAttributes" type="xs:string" use="optional" />
 	</xs:attributeGroup>
 	<xs:attributeGroup name="formatInputElementAttrGroup">
@@ -616,7 +775,6 @@
 	</xs:attributeGroup>
 	<xs:attributeGroup name="dateTimeInputElementAttrGroup">
 		<xs:attributeGroup ref="formatInputElementAttrGroup" />
-		<xs:attribute name="constraint" type="datetimeConstraintAttrType" use="optional" />
 		<xs:attribute name="locale" type="xs:string" use="optional" />
 		<xs:attribute name="timeZone" type="timezoneType" use="optional" />
 		<xs:attribute name="value" type="dateType" use="optional" />
@@ -688,31 +846,41 @@
 			<xs:element ref="audio" />
 			<xs:element ref="video" />
 			<xs:element ref="camera" />
+			<xs:element ref="avatar" />
+			<xs:element ref="avatargroup" />
+			<xs:element ref="badge" />
 			<xs:element ref="bandbox" />
 			<xs:element ref="barcode" />
 			<xs:element ref="barcodescanner" />
 			<xs:element ref="biglistbox" />
 			<xs:element ref="borderlayout" />
 			<xs:element ref="box" />
+			<xs:element ref="breadcrumb" />
 			<xs:element ref="button" />
 			<xs:element ref="calendar" />
 			<xs:element ref="calendars" />
 			<xs:element ref="captcha" />
 			<xs:element ref="cardlayout" />
+			<xs:element ref="carousel" />
 			<xs:element ref="cascader" />
 			<xs:element ref="cell" />
 			<xs:element ref="chart" />
 			<xs:element ref="charts" />
 			<xs:element ref="checkbox" />
+			<xs:element ref="chip" />
 			<xs:element ref="coachmark" />
 			<xs:element ref="choose" />
 			<xs:element ref="chosenbox" />
 			<xs:element ref="ckeditor" />
+			<xs:element ref="codeeditor" />
 			<xs:element ref="colorbox" />
 			<xs:element ref="columnlayout" />
 			<xs:element ref="combobox" />
 			<xs:element ref="combobutton" />
+			<xs:element ref="confirmpopup" />
+			<xs:element ref="cropper" />
 			<xs:element ref="datebox" />
+			<xs:element ref="daterangebox" />
 			<xs:element ref="decimalbox" />
 			<xs:element ref="div" />
 			<xs:element ref="doublebox" />
@@ -720,10 +888,12 @@
 			<xs:element ref="drawer"/>
 			<xs:element ref="dropupload"/>
 			<xs:element ref="fckeditor" />
+			<xs:element ref="fileupload" />
 			<xs:element ref="fisheyebar" />
 			<xs:element ref="forEach" />
 			<xs:element ref="frozen" />
 			<xs:element ref="gmaps" />
+			<xs:element ref="goldenlayout" />
 			<xs:element ref="grid" />
 			<xs:element ref="groupbox" />
 			<xs:element ref="hbox" />
@@ -737,6 +907,7 @@
 			<xs:element ref="include" />
 			<xs:element ref="inputgroup" />
 			<xs:element ref="intbox" />
+			<xs:element ref="jasperreport" />
 			<xs:element ref="label" />
 			<xs:element ref="linelayout" />
 			<xs:element ref="lineitem" />
@@ -757,6 +928,7 @@
 			<xs:element ref="radio" />
 			<xs:element ref="radiogroup" />
 			<xs:element ref="rangeslider" />
+			<xs:element ref="rating" />
 			<xs:element ref="rowlayout" />
 			<xs:element ref="span" />
 			<xs:element ref="script" />
@@ -782,6 +954,7 @@
 			<xs:element ref="timepicker" />
 			<xs:element ref="toolbar" />
 			<xs:element ref="toolbarbutton" />
+			<xs:element ref="nodom" />
 			<xs:element ref="tree" />
 			<xs:element ref="vbox" />
 			<xs:element ref="vlayout" />
@@ -802,31 +975,41 @@
 				<xs:element ref="audio" />
 				<xs:element ref="video" />
 				<xs:element ref="camera" />
+				<xs:element ref="avatar" />
+				<xs:element ref="avatargroup" />
+				<xs:element ref="badge" />
 				<xs:element ref="bandbox" />
 				<xs:element ref="barcode" />
 				<xs:element ref="barcodescanner" />
 				<xs:element ref="biglistbox" />
 				<xs:element ref="borderlayout" />
 				<xs:element ref="box" />
+				<xs:element ref="breadcrumb" />
 				<xs:element ref="button" />
 				<xs:element ref="calendar" />
 				<xs:element ref="calendars" />
 				<xs:element ref="captcha" />
 				<xs:element ref="cardlayout" />
+				<xs:element ref="carousel" />
 				<xs:element ref="cascader" />
 				<xs:element ref="cell" />
 				<xs:element ref="chart" />
 				<xs:element ref="charts" />
 				<xs:element ref="checkbox" />
+				<xs:element ref="chip" />
 				<xs:element ref="coachmark" />
 				<xs:element ref="choose" />
 				<xs:element ref="chosenbox" />
 				<xs:element ref="ckeditor" />
+				<xs:element ref="codeeditor" />
 				<xs:element ref="colorbox" />
 				<xs:element ref="columnlayout" />
 				<xs:element ref="combobox" />
 				<xs:element ref="combobutton" />
+				<xs:element ref="confirmpopup" />
+				<xs:element ref="cropper" />
 				<xs:element ref="datebox" />
+				<xs:element ref="daterangebox" />
 				<xs:element ref="decimalbox" />
 				<xs:element ref="div" />
 				<xs:element ref="doublebox" />
@@ -834,10 +1017,12 @@
 				<xs:element ref="drawer"/>
 				<xs:element ref="dropupload"/>
 				<xs:element ref="fckeditor" />
+				<xs:element ref="fileupload" />
 				<xs:element ref="fisheyebar" />
 				<xs:element ref="forEach" />
 				<xs:element ref="frozen" />
 				<xs:element ref="gmaps" />
+				<xs:element ref="goldenlayout" />
 				<xs:element ref="grid" />
 				<xs:element ref="groupbox" />
 				<xs:element ref="hbox" />
@@ -851,6 +1036,7 @@
 				<xs:element ref="include" />
 				<xs:element ref="inputgroup" />
 				<xs:element ref="intbox" />
+				<xs:element ref="jasperreport" />
 				<xs:element ref="label" />
 				<xs:element ref="linelayout" />
 				<xs:element ref="lineitem" />
@@ -871,6 +1057,7 @@
 				<xs:element ref="radio" />
 				<xs:element ref="radiogroup" />
 				<xs:element ref="rangeslider" />
+				<xs:element ref="rating" />
 				<xs:element ref="rowlayout" />
 				<xs:element ref="span" />
 				<xs:element ref="script" />
@@ -888,6 +1075,7 @@
 				<xs:element ref="stepbar" />
 				<xs:element ref="style" />
 				<xs:element ref="tabbox" />
+				<xs:element ref="tablelayout" />
 				<xs:element ref="tbeditor" />
 				<xs:element ref="textbox" />
 				<xs:element ref="timer" />
@@ -912,8 +1100,8 @@
 	-->
 	<!-- a -->
 	<xs:element name="a" type="aType" />
-	<xs:complexType name="aType">
-		<xs:group ref="baseGroup" minOccurs="0" maxOccurs="unbounded" />
+	<xs:complexType name="aType" mixed="true">
+		<xs:group ref="anyGroup" minOccurs="0" maxOccurs="unbounded" />
 		<xs:attributeGroup ref="labelImageElementAttrGroup" />
 		<xs:attribute name="dir" type="dirAttrType" use="optional" />
 		<xs:attribute name="href" type="xs:string" use="optional" />
@@ -1192,7 +1380,7 @@
 			<xs:element ref="west" minOccurs="0" maxOccurs="1" />
 			<xs:element ref="east" minOccurs="0" maxOccurs="1" />
 		</xs:all>
-		<xs:attributeGroup ref="htmlBasedComponentAttrGroup" />
+		<xs:attributeGroup ref="xulElementAttrGroup" />
 		<xs:attributeGroup ref="rootAttrGroup" />
 		<xs:attribute name="animationDisabled" type="booleanType" use="optional" />
 	</xs:complexType>
@@ -1468,6 +1656,7 @@
 		<xs:attribute name="createMessage" type="xs:string" use="optional" />
 		<xs:attribute name="disabled" type="booleanType" use="optional" />
 		<xs:attribute name="emptyMessage" type="xs:string" use="optional" />
+		<xs:attribute name="inputAttributes" type="xs:string" use="optional" />
 		<xs:attribute name="model" type="xs:string" use="optional" />
 		<xs:attribute name="name" type="xs:string" use="optional" />
 		<xs:attribute name="noResultsText" type="xs:string" use="optional" />
@@ -1484,12 +1673,30 @@
 	</xs:complexType>
 	<!-- coachmark -->
 	<xs:element name="coachmark" type="coachmarkType" />
-	<xs:complexType name="coachmarkType">
-		<xs:group ref="baseGroup" minOccurs="0" maxOccurs="unbounded" />
+	<xs:complexType name="coachmarkType" mixed="true">
+		<xs:group ref="anyGroup" minOccurs="0" maxOccurs="unbounded" />
 		<xs:attribute name="target" type="xs:string" use="optional" />
 		<xs:attribute name="position" type="coachmarkPositionAttrType" use="optional" />
 		<xs:attribute name="next" type="xs:string" use="optional" />
 		<xs:attribute name="onTargetClick" type="xs:string" use="optional" />
+		<xs:attributeGroup ref="rootAttrGroup" />
+		<xs:attributeGroup ref="xulElementAttrGroup" />
+	</xs:complexType>
+	<!-- codeeditor -->
+	<xs:element name="codeeditor" type="codeeditorType" />
+	<xs:complexType name="codeeditorType">
+		<xs:group ref="baseGroup" minOccurs="0" maxOccurs="unbounded" />
+		<xs:attribute name="value" type="xs:string" use="optional" />
+		<xs:attribute name="language" type="codeeditorLanguageAttrType" use="optional" />
+		<xs:attribute name="readonly" type="booleanType" use="optional" />
+		<xs:attribute name="disabled" type="booleanType" use="optional" />
+		<xs:attribute name="lineNumbers" type="booleanType" use="optional" />
+		<xs:attribute name="tabSize" type="intType" use="optional" />
+		<xs:attribute name="colorScheme" type="codeeditorColorSchemeAttrType" use="optional" />
+		<xs:attribute name="onChange" type="xs:string" use="optional" />
+		<xs:attribute name="onChanging" type="xs:string" use="optional" />
+		<xs:attribute name="onFocus" type="xs:string" use="optional" />
+		<xs:attribute name="onBlur" type="xs:string" use="optional" />
 		<xs:attributeGroup ref="rootAttrGroup" />
 		<xs:attributeGroup ref="xulElementAttrGroup" />
 	</xs:complexType>
@@ -1501,8 +1708,6 @@
 		<xs:attribute name="value" type="xs:string" use="optional" />
 		<xs:attribute name="disabled" type="booleanType" use="optional" />
 		<xs:attribute name="onChange" type="xs:string" use="optional" />
-		<xs:attribute name="width" type="xs:string" use="optional" />
-		<xs:attribute name="height" type="xs:string" use="optional" />
 		<xs:attributeGroup ref="rootAttrGroup" />
 		<xs:attributeGroup ref="xulElementAttrGroup" />
 	</xs:complexType>
@@ -1519,6 +1724,7 @@
 		<xs:attribute name="onGroup" type="xs:string" use="optional" />
 		<xs:attribute name="onUngroup" type="xs:string" use="optional" />
 		<xs:attribute name="value" type="xs:string" use="optional" />
+		<xs:attribute name="responsiveVisible" type="booleanType" use="optional" />
 	</xs:complexType>
 	<!-- columnchildren -->
 	<xs:element name="columnchildren" type="columnchildrenType" />
@@ -1624,16 +1830,16 @@
 		<xs:attribute name="h" type="intType" use="optional" />
 		<xs:attribute name="x" type="intType" use="optional" />
 		<xs:attribute name="y" type="intType" use="optional" />
-		<xs:attribute name="maxHeights" type="intType" use="optional" />
-		<xs:attribute name="maxWidths" type="intType" use="optional" />
-		<xs:attribute name="minHeights" type="intType" use="optional" />
-		<xs:attribute name="minWidths" type="intType" use="optional" />
+		<xs:attribute name="maxHeight" type="intType" use="optional" />
+		<xs:attribute name="maxWidth" type="intType" use="optional" />
+		<xs:attribute name="minHeight" type="intType" use="optional" />
+		<xs:attribute name="minWidth" type="intType" use="optional" />
 		<xs:attribute name="toolbarVisible" type="booleanType" use="optional" />
 		<xs:attribute name="instant" type="booleanType" use="optional" />
 		<xs:attribute name="croppedFormat" type="xs:string" use="optional" />
+		<xs:attribute name="src" type="xs:string" use="optional" />
 		<xs:attribute name="crossOrigin" type="crossOriginAttrType" use="optional" />
 		<xs:attribute name="onCrop" type="xs:string" use="optional" />
-		<xs:attribute name="onCancel" type="xs:string" use="optional" />
 		<xs:attribute name="onChange" type="xs:string" use="optional" />
 		<xs:attribute name="onChanging" type="xs:string" use="optional" />
 		<xs:attributeGroup ref="rootAttrGroup" />
@@ -1644,11 +1850,61 @@
 	<xs:complexType name="custom-attributesType">
 		<xs:anyAttribute processContents="lax" />
 	</xs:complexType>
+	<!-- daterangebox (ZK-4305) -->
+	<xs:element name="daterangebox" type="daterangeboxType" />
+	<xs:complexType name="daterangeboxType">
+		<xs:group ref="baseGroup" minOccurs="0" maxOccurs="unbounded" />
+		<xs:attributeGroup ref="xulElementAttrGroup" />
+		<xs:attributeGroup ref="rootAttrGroup" />
+		<!-- `value` is typed as xs:string because it accepts only an EL
+		     reference (e.g. ${vm.range} or @bind(vm.range)) that resolves to
+		     a DateRange instance — literal text is not a valid input. Use
+		     beginValue / endValue (dateType) for literal date attributes. -->
+		<xs:attribute name="value" type="xs:string" use="optional" />
+		<xs:attribute name="beginValue" type="dateType" use="optional" />
+		<xs:attribute name="endValue" type="dateType" use="optional" />
+		<xs:attribute name="valueInLocalDate" type="xs:string" use="optional" />
+		<xs:attribute name="valueInLocalDateTime" type="xs:string" use="optional" />
+		<xs:attribute name="valueInZonedDateTime" type="xs:string" use="optional" />
+		<xs:attribute name="beginValueInLocalDate" type="xs:string" use="optional" />
+		<xs:attribute name="endValueInLocalDate" type="xs:string" use="optional" />
+		<xs:attribute name="beginValueInLocalDateTime" type="xs:string" use="optional" />
+		<xs:attribute name="endValueInLocalDateTime" type="xs:string" use="optional" />
+		<xs:attribute name="beginValueInZonedDateTime" type="xs:string" use="optional" />
+		<xs:attribute name="endValueInZonedDateTime" type="xs:string" use="optional" />
+		<xs:attribute name="format" type="xs:string" use="optional" />
+		<xs:attribute name="locale" type="xs:string" use="optional" />
+		<xs:attribute name="timeZone" type="timezoneType" use="optional" />
+		<xs:attribute name="constraint" type="datetimeConstraintAttrType" use="optional" />
+		<xs:attribute name="numberOfMonths" type="intType" use="optional" />
+		<xs:attribute name="allowEmpty" type="xs:string" use="optional" />
+		<xs:attribute name="showTime" type="booleanType" use="optional" />
+		<xs:attribute name="minNights" type="intType" use="optional" />
+		<xs:attribute name="maxNights" type="intType" use="optional" />
+		<xs:attribute name="position" type="PopupPositionAttrType" use="optional" />
+		<xs:attribute name="buttonVisible" type="booleanType" use="optional" />
+		<xs:attribute name="weekOfYear" type="booleanType" use="optional" />
+		<xs:attribute name="showTodayLink" type="booleanType" use="optional" />
+		<xs:attribute name="lenient" type="booleanType" use="optional" />
+		<xs:attribute name="strictDate" type="booleanType" use="optional" />
+		<xs:attribute name="separator" type="xs:string" use="optional" />
+		<xs:attribute name="placeholder" type="xs:string" use="optional" />
+		<xs:attribute name="beginPlaceholder" type="xs:string" use="optional" />
+		<xs:attribute name="endPlaceholder" type="xs:string" use="optional" />
+		<xs:attribute name="hoverPreview" type="booleanType" use="optional" />
+		<xs:attribute name="todayLinkLabel" type="xs:string" use="optional" />
+		<xs:attribute name="disabled" type="booleanType" use="optional" />
+		<xs:attribute name="readonly" type="booleanType" use="optional" />
+		<xs:attribute name="open" type="booleanType" use="optional" />
+		<xs:attribute name="inputAttributes" type="xs:string" use="optional" />
+		<xs:attribute name="errorMessage" type="xs:string" use="optional" />
+	</xs:complexType>
 	<!-- datebox -->
 	<xs:element name="datebox" type="dateboxType" />
 	<xs:complexType name="dateboxType">
 		<xs:group ref="baseGroup" minOccurs="0" maxOccurs="unbounded" />
 		<xs:attributeGroup ref="dateTimeInputElementAttrGroup" />
+		<xs:attribute name="constraint" type="datetimeConstraintAttrType" use="optional" />
 		<xs:attribute name="lenient" type="booleanType" use="optional" />
 		<xs:attribute name="buttonVisible" type="booleanType" use="optional" />
 		<xs:attribute name="open" type="booleanType" use="optional" />
@@ -1713,8 +1969,8 @@
 	</xs:complexType>
 	<!-- drawer -->
 	<xs:element name="drawer" type="drawerType" />
-	<xs:complexType name="drawerType">
-		<xs:group ref="baseGroup" minOccurs="0" maxOccurs="unbounded" />
+	<xs:complexType name="drawerType" mixed="true">
+		<xs:group ref="anyGroup" minOccurs="0" maxOccurs="unbounded" />
 		<xs:attributeGroup ref="xulElementAttrGroup" />
 		<xs:attribute name="autodrop" type="booleanType" use="optional" />
 		<xs:attribute name="closable" type="booleanType" use="optional" />
@@ -1786,12 +2042,17 @@
 	<xs:element name="fileupload" type="fileuploadType" />
 	<xs:complexType name="fileuploadType">
 		<xs:group ref="baseGroup" minOccurs="0" maxOccurs="unbounded" />
-		<xs:attributeGroup ref="htmlBasedComponentAttrGroup" />
-		<xs:attribute name="label" type="xs:string" use="optional" />
-		<xs:attribute name="native" type="xs:string" use="optional" />
-		<xs:attribute name="number" type="xs:string" use="optional" />
+		<xs:attributeGroup ref="labelImageElementAttrGroup" />
+		<xs:attribute name="orient" type="orientAttrType" use="optional" />
+		<xs:attribute name="dir" type="dirAttrType" use="optional" />
+		<xs:attribute name="type" type="buttonTypeAttrType" use="optional" />
+		<xs:attribute name="href" type="xs:string" use="optional" />
+		<xs:attribute name="target" type="xs:string" use="optional" />
+		<xs:attribute name="disabled" type="booleanType" use="optional" />
+		<xs:attribute name="autodisable" type="xs:string" use="optional" />
 		<xs:attribute name="upload" type="xs:string" use="optional" />
 		<xs:attribute name="onUpload" type="xs:string" use="optional" />
+		<xs:attributeGroup ref="rootAttrGroup" />
 	</xs:complexType>
 
 	<!-- fisheye -->
@@ -1842,9 +2103,9 @@
 
 	<!-- frozen -->
 	<xs:element name="frozen" type="frozenType" />
-	<xs:complexType name="frozenType">
+	<xs:complexType name="frozenType" mixed="true">
 		<xs:sequence>
-			<xs:group ref="baseGroup" minOccurs="0" maxOccurs="unbounded" />
+			<xs:group ref="anyGroup" minOccurs="0" maxOccurs="unbounded" />
 		</xs:sequence>
 		<xs:attributeGroup ref="xulElementAttrGroup" />
 		<xs:attribute name="columns" type="intType" use="optional" />
@@ -1873,8 +2134,6 @@
 		<xs:attributeGroup ref="xulElementAttrGroup" />
 		<xs:attribute name="area" type="xs:string" use="optional" />
 		<xs:attribute name="title" type="xs:string" use="optional" />
-		<xs:attribute name="draggable" type="booleanType" use="optional" />
-		<xs:attribute name="droppable" type="booleanType" use="optional" />
 		<xs:attribute name="closable" type="booleanType" use="optional" />
 		<xs:attribute name="onPanelDrop" type="xs:string" use="optional" />
 		<xs:attribute name="onActive" type="xs:string" use="optional" />
@@ -2023,6 +2282,8 @@
 		<xs:attribute name="span" type="xs:string" use="optional" />
 		<xs:attribute name="pagingDisabled" type="booleanType" use="optional" />
 		<xs:attribute name="activePage" type="intType" use="optional" />
+		<xs:attribute name="responsive" type="responsiveAttrType" use="optional" />
+		<xs:attribute name="responsiveColumns" type="responsiveColumnsAttrType" use="optional" />
 	</xs:complexType>
 
 	<!-- groupbox -->
@@ -2324,8 +2585,8 @@
 		<xs:attribute name="activePage" type="intType" use="optional" />
 		<xs:attribute name="onFocus" type="xs:string" use="optional" />
 		<xs:attribute name="onBlur" type="xs:string" use="optional" />
-		<xs:attribute name="onOK" type="xs:string" use="optional" />
-		<xs:attribute name="onCancel" type="xs:string" use="optional" />
+		<xs:attribute name="responsive" type="responsiveAttrType" use="optional" />
+		<xs:attribute name="responsiveColumns" type="responsiveColumnsAttrType" use="optional" />
 	</xs:complexType>
 	<xs:simpleType name="pagingPositionAttrType">
 		<xs:union>
@@ -2334,6 +2595,32 @@
 					<xs:enumeration value="top" />
 					<xs:enumeration value="bottom" />
 					<xs:enumeration value="both" />
+				</xs:restriction>
+			</xs:simpleType>
+			<xs:simpleType>
+				<xs:restriction base="annotationType" />
+			</xs:simpleType>
+		</xs:union>
+	</xs:simpleType>
+	<xs:simpleType name="responsiveAttrType">
+		<xs:union>
+			<xs:simpleType>
+				<xs:restriction base="xs:string">
+					<xs:enumeration value="" />
+					<xs:enumeration value="stacking" />
+					<xs:enumeration value="none" />
+				</xs:restriction>
+			</xs:simpleType>
+			<xs:simpleType>
+				<xs:restriction base="annotationType" />
+			</xs:simpleType>
+		</xs:union>
+	</xs:simpleType>
+	<xs:simpleType name="responsiveColumnsAttrType">
+		<xs:union>
+			<xs:simpleType>
+				<xs:restriction base="xs:string">
+					<xs:pattern value="\s*((sm|md|lg|xl)-(\d+|none)\s*)*" />
 				</xs:restriction>
 			</xs:simpleType>
 			<xs:simpleType>
@@ -2426,6 +2713,7 @@
 		<xs:attribute name="onGroup" type="xs:string" use="optional" />
 		<xs:attribute name="onUngroup" type="xs:string" use="optional" />
 		<xs:attribute name="value" type="xs:string" use="optional" />
+		<xs:attribute name="responsiveVisible" type="booleanType" use="optional" />
 	</xs:complexType>
 	<!-- listitem -->
 	<xs:element name="listitem" type="listitemType" />
@@ -2772,7 +3060,7 @@
 		<xs:attribute name="disabled" type="booleanType" use="optional" />
 		<xs:attribute name="readonly" type="booleanType" use="optional" />
 		<xs:attribute name="cancelable" type="booleanType" use="optional" />
-		<xs:attribute name="symbol" type="xs:string" use="optional" />
+		<xs:attribute name="iconSclass" type="xs:string" use="optional" />
 		<xs:attribute name="onChange" type="xs:string" use="optional" />
 		<xs:attributeGroup ref="rootAttrGroup" />
 	</xs:complexType>
@@ -2807,6 +3095,7 @@
 			<xs:group ref="baseGroup" />
 			<xs:element ref="row" />
 			<xs:element ref="group" />
+			<xs:element ref="groupfoot" />
 		</xs:choice>
 		<xs:attributeGroup ref="xulElementAttrGroup" />
 	</xs:complexType>
@@ -3144,7 +3433,9 @@
 			<xs:group ref="anyGroup"/>
 			<xs:element ref="area"/>
 			<xs:element ref="bandpopup"/>
+			<xs:element ref="breadcrumbitem"/>
 			<xs:element ref="caption"/>
+			<xs:element ref="carouselitem"/>
 			<xs:element ref="center"/>
 			<xs:element ref="columns"/>
 			<xs:element ref="column"/>
@@ -3254,10 +3545,7 @@
 	<!-- toolbar -->
 	<xs:element name="toolbar" type="toolbarType" />
 	<xs:complexType name="toolbarType">
-		<xs:sequence>
-			<xs:group ref="baseGroup" minOccurs="0" maxOccurs="unbounded" />
-			<xs:group ref="anyGroupSingle" minOccurs="0" maxOccurs="1" />
-		</xs:sequence>
+		<xs:group ref="anyGroup" minOccurs="0" maxOccurs="unbounded" />
 		<xs:attributeGroup ref="xulElementAttrGroup" />
 		<xs:attribute name="orient" type="orientAttrType" use="optional" />
 		<xs:attribute name="align" type="packAttrType" use="optional"/>
@@ -3268,12 +3556,12 @@
 	<!-- toolbarbutton -->
 	<xs:element name="toolbarbutton" type="toolbarbuttonType" />
 	<xs:complexType name="toolbarbuttonType">
-        <xs:complexContent>
-            <xs:extension base="buttonType">
+		<xs:complexContent>
+			<xs:extension base="buttonType">
 				<xs:attribute name="mode" type="xs:string" use="optional" />
 				<xs:attribute name="checked" type="booleanType" use="optional" />
-            </xs:extension>
-        </xs:complexContent>
+			</xs:extension>
+		</xs:complexContent>
 	</xs:complexType>
 	<!-- nodom -->
 	<xs:element name="nodom" type="nodomType" />
@@ -3613,8 +3901,6 @@
 		<xs:attribute name="minimized" type="booleanType" use="optional" />
 		<xs:attribute name="minimizable" type="booleanType" use="optional" />
 		<xs:attribute name="contentSclass" type="xs:string" use="optional" />
-		<xs:attribute name="onOK" type="xs:string" use="optional" />
-		<xs:attribute name="onCancel" type="xs:string" use="optional" />
 		<xs:attribute name="onMove" type="xs:string" use="optional" />
 		<xs:attribute name="onOpen" type="xs:string" use="optional" />
 		<xs:attribute name="onClose" type="xs:string" use="optional" />
@@ -3767,7 +4053,9 @@
 			<xs:group ref="anyGroup" />
 			<xs:element ref="area" />
 			<xs:element ref="bandpopup" />
+			<xs:element ref="breadcrumbitem" />
 			<xs:element ref="caption" />
+			<xs:element ref="carouselitem" />
 			<xs:element ref="center" />
 			<xs:element ref="columns" />
 			<xs:element ref="column" />
@@ -4026,11 +4314,13 @@
 	<xs:complexType name="jasperreportType">
 		<xs:group ref="baseGroup" minOccurs="0" maxOccurs="unbounded" />
 		<xs:attributeGroup ref="htmlBasedComponentAttrGroup" />
-		<xs:attribute name="source" type="xs:string" use="optional" />
+		<xs:attribute name="src" type="xs:string" use="optional" />
 		<xs:attribute name="parameters" type="xs:string" use="optional" />
 		<xs:attribute name="datasource" type="xs:string" use="optional" />
 		<xs:attribute name="exportName" type="xs:string" use="optional"/>
 		<xs:attribute name="type" type="jasperreportTypeAttrType" use="optional" />
+		<xs:attribute name="hibernate" type="booleanType" use="optional" />
+		<xs:attribute name="jasperreporteExporterFactory" type="xs:string" use="optional" />
 	</xs:complexType>
 	<xs:simpleType name="jasperreportTypeAttrType">
 		<xs:union>
@@ -4057,7 +4347,6 @@
 		<xs:attribute name="template" type="xs:string" use="optional" />
 		<xs:attribute name="templateURI" type="xs:string" use="optional" />
 		<xs:attribute name="dynamicValue" type="booleanType" use="optional" />
-		<xs:attribute name="templateName" type="xs:string" use="optional" />
 	</xs:complexType>
 	<!-- shadow element: forEach -->
 	<xs:element name="forEach" type="forEachType" />
@@ -4158,5 +4447,118 @@
 	<xs:complexType name="orgnodeType" mixed="true">
 		<xs:group ref="anyGroup" minOccurs="0" maxOccurs="unbounded"/>
 		<xs:attributeGroup ref="labelImageElementAttrGroup"/>
+	</xs:complexType>
+	<!-- confirmpopup -->
+	<xs:element name="confirmpopup" type="confirmpopupType" />
+	<xs:complexType name="confirmpopupType">
+		<xs:group ref="baseGroup" minOccurs="0" maxOccurs="unbounded" />
+		<xs:attributeGroup ref="xulElementAttrGroup" />
+		<xs:attribute name="title" type="xs:string" use="optional" />
+		<xs:attribute name="message" type="xs:string" use="optional" />
+		<xs:attribute name="iconSclass" type="xs:string" use="optional" />
+		<xs:attribute name="severity" type="severityAttrType" use="optional" />
+		<xs:attribute name="placement" type="confirmpopupPlacementAttrType" use="optional" />
+		<xs:attribute name="defaultFocus" type="confirmpopupDefaultFocusAttrType" use="optional" />
+		<xs:attribute name="onOpen" type="xs:string" use="optional" />
+		<xs:attributeGroup ref="rootAttrGroup" />
+	</xs:complexType>
+	<!-- carousel -->
+	<xs:element name="carousel" type="carouselType" />
+	<xs:complexType name="carouselType">
+		<xs:choice minOccurs="0" maxOccurs="unbounded">
+			<xs:group ref="baseGroup" />
+			<xs:element ref="carouselitem" />
+		</xs:choice>
+		<xs:attributeGroup ref="xulElementAttrGroup" />
+		<xs:attribute name="activeIndex" type="intType" use="optional" />
+		<xs:attribute name="autoplay" type="booleanType" use="optional" />
+		<xs:attribute name="interval" type="intType" use="optional" />
+		<xs:attribute name="showArrows" type="booleanType" use="optional" />
+		<xs:attribute name="showIndicators" type="booleanType" use="optional" />
+		<xs:attribute name="loop" type="booleanType" use="optional" />
+		<xs:attribute name="pause" type="booleanType" use="optional" />
+		<xs:attribute name="keyboard" type="booleanType" use="optional" />
+		<xs:attribute name="orient" type="orientAttrType" use="optional" />
+		<xs:attribute name="effect" type="carouselEffectAttrType" use="optional" />
+		<xs:attribute name="onSelect" type="xs:string" use="optional" />
+		<xs:attribute name="onChanging" type="xs:string" use="optional" />
+		<xs:attributeGroup ref="rootAttrGroup" />
+	</xs:complexType>
+	<xs:element name="carouselitem" type="carouselitemType" />
+	<xs:complexType name="carouselitemType">
+		<xs:group ref="anyGroup" minOccurs="0" maxOccurs="unbounded" />
+		<xs:attributeGroup ref="labelImageElementAttrGroup" />
+		<xs:attributeGroup ref="rootAttrGroup" />
+	</xs:complexType>
+	<!-- chip -->
+	<xs:element name="chip" type="chipType" />
+	<xs:complexType name="chipType">
+		<xs:group ref="baseGroup" minOccurs="0" maxOccurs="unbounded" />
+		<xs:attributeGroup ref="labelImageElementAttrGroup" />
+		<xs:attribute name="severity" type="severityAttrType" use="optional" />
+		<xs:attribute name="size" type="chipSizeAttrType" use="optional" />
+		<xs:attribute name="rounded" type="booleanType" use="optional" />
+		<xs:attribute name="closable" type="booleanType" use="optional" />
+		<xs:attribute name="disabled" type="booleanType" use="optional" />
+		<xs:attribute name="onClose" type="xs:string" use="optional" />
+		<xs:attributeGroup ref="rootAttrGroup" />
+	</xs:complexType>
+	<!-- breadcrumb -->
+	<xs:element name="breadcrumb" type="breadcrumbType" />
+	<xs:complexType name="breadcrumbType">
+		<xs:choice minOccurs="0" maxOccurs="unbounded">
+			<xs:group ref="baseGroup" />
+			<xs:element ref="breadcrumbitem" />
+		</xs:choice>
+		<xs:attributeGroup ref="xulElementAttrGroup" />
+		<xs:attribute name="separator" type="xs:string" use="optional" />
+		<xs:attribute name="maxItems" type="intType" use="optional" />
+		<xs:attributeGroup ref="rootAttrGroup" />
+	</xs:complexType>
+	<xs:element name="breadcrumbitem" type="breadcrumbitemType" />
+	<xs:complexType name="breadcrumbitemType">
+		<xs:group ref="baseGroup" minOccurs="0" maxOccurs="unbounded" />
+		<xs:attributeGroup ref="labelImageElementAttrGroup" />
+		<xs:attribute name="href" type="xs:string" use="optional" />
+		<xs:attribute name="target" type="xs:string" use="optional" />
+		<xs:attribute name="disabled" type="booleanType" use="optional" />
+		<xs:attributeGroup ref="rootAttrGroup" />
+	</xs:complexType>
+	<!-- badge -->
+	<xs:element name="badge" type="badgeType" />
+	<xs:complexType name="badgeType">
+		<xs:group ref="anyGroup" minOccurs="0" maxOccurs="unbounded" />
+		<xs:attributeGroup ref="xulElementAttrGroup" />
+		<xs:attribute name="value" type="xs:string" use="optional" />
+		<xs:attribute name="count" type="intType" use="optional" />
+		<xs:attribute name="max" type="intType" use="optional" />
+		<xs:attribute name="showZero" type="booleanType" use="optional" />
+		<xs:attribute name="dot" type="booleanType" use="optional" />
+		<xs:attribute name="severity" type="severityAttrType" use="optional" />
+		<xs:attribute name="placement" type="badgePlacementAttrType" use="optional" />
+		<xs:attributeGroup ref="rootAttrGroup" />
+	</xs:complexType>
+	<!-- avatar -->
+	<xs:element name="avatar" type="avatarType" />
+	<xs:complexType name="avatarType">
+		<xs:group ref="baseGroup" minOccurs="0" maxOccurs="unbounded" />
+		<xs:attributeGroup ref="labelImageElementAttrGroup" />
+		<xs:attribute name="shape" type="avatarShapeAttrType" use="optional" />
+		<xs:attribute name="size" type="avatarSizeAttrType" use="optional" />
+		<xs:attribute name="gap" type="intType" use="optional" />
+		<xs:attributeGroup ref="rootAttrGroup" />
+	</xs:complexType>
+	<!-- avatargroup -->
+	<xs:element name="avatargroup" type="avatargroupType" />
+	<xs:complexType name="avatargroupType">
+		<xs:choice minOccurs="0" maxOccurs="unbounded">
+			<xs:group ref="baseGroup" />
+			<xs:element ref="avatar" />
+		</xs:choice>
+		<xs:attributeGroup ref="xulElementAttrGroup" />
+		<xs:attribute name="maxItems" type="intType" use="optional" />
+		<xs:attribute name="size" type="avatarSizeAttrType" use="optional" />
+		<xs:attribute name="shape" type="avatarShapeAttrType" use="optional" />
+		<xs:attributeGroup ref="rootAttrGroup" />
 	</xs:complexType>
 </xs:schema>
