@@ -1,0 +1,27 @@
+<!-- #94: completion and checking of the component names in stubonlyDescendants.
+     Put the caret inside each value and press Ctrl+Space; read the highlights on each line. -->
+<zk>
+    <vlayout>
+        <!-- No highlight. Completion inside the quotes lists ZUL names and the star. -->
+        <div stubonlyDescendants="label, separator">
+            <label value="Static heading"/>
+            <separator/>
+            <textbox/>
+        </div>
+
+        <!-- Warning on lable only: Unknown ZUL component name 'lable'. -->
+        <div stubonlyDescendants="label, lable"/>
+
+        <!-- Warning on Label: names are case-sensitive. -->
+        <div stubonlyDescendants="Label"/>
+
+        <!-- Weak warning: listitem is a managed child. -->
+        <div stubonlyDescendants="listitem"/>
+
+        <!-- No highlight: the star, null, an empty value, EL. -->
+        <div stubonlyDescendants="*"/>
+        <div stubonlyDescendants="null"/>
+        <div stubonlyDescendants=""/>
+        <div stubonlyDescendants="${'label'}"/>
+    </vlayout>
+</zk>
