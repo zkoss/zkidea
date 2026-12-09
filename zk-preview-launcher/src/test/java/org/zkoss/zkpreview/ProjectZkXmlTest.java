@@ -250,9 +250,6 @@ class ProjectZkXmlTest {
                 new Object[]{"label.web.location",
                         library("org.zkoss.util.label.web.location", "/WEB-INF/probe-labels.properties"),
                         "<zk><label value=\"${labels.probegreeting}\"/></zk>", "value:'LABELLOCATIONMARK'", true},
-                new Object[]{"disable-theme-uri",
-                        "<desktop-config><disable-theme-uri>~./zul/css/zk.wcs</disable-theme-uri></desktop-config>",
-                        "<zk><button label=\"Hi\"/></zk>", "zul/css/zk.wcs\"", false},
                 new Object[]{"data-handler",
                         "<client-config><data-handler><name>probe</name>"
                                 + "<script>var DATAHANDLERMARK = 1;</script></data-handler></client-config>",
@@ -279,6 +276,36 @@ class ProjectZkXmlTest {
                 () -> category + " was not applied: " + html);
     }
 
+    /**
+     * Not in {@link #categoryCases()}, and on the CE rows of {@link PreferredThemeTest} rather than on
+     * {@link Variants}: on the EE classpaths {@code Variants} resolves, disabling ZK's own
+     * {@code ~./zul/css/zk.wcs} makes ZK itself fail the render with an
+     * {@code IndexOutOfBoundsException}, and {@code disable-theme-uri} does not apply to the
+     * {@code theme-uri} entries of the same file, so a CE core is the one place to see it work. The
+     * marker was measured on these classpaths: the link is there without the setting, gone with it.
+     */
+    @ParameterizedTest(name = "T10 disable-theme-uri [{0}]")
+    @MethodSource("org.zkoss.zkpreview.PreferredThemeTest#rows")
+    void disableThemeUriRemovesAStylesheet(PreferredThemeTest.Row row, @TempDir Path temp) throws Exception {
+        ZkClasspathResolver.Resolution res = row.resolve();
+        Assumptions.assumeTrue(res.jars != null, "skip: " + res.skipReason);
+        Path withSetting = labelledDocroot(temp.resolve("with"), "<zk><button label=\"Hi\"/></zk>");
+        Path control = labelledDocroot(temp.resolve("control"), "<zk><button label=\"Hi\"/></zk>");
+        writeZkXml(withSetting,
+                "<zk><desktop-config><disable-theme-uri>~./zul/css/zk.wcs</disable-theme-uri></desktop-config></zk>");
+
+        String html = renderOk(res, withSetting, "/page.zul", null);
+        String controlHtml = renderOk(res, control, "/page.zul", null);
+
+        assertTrue(controlHtml.contains("zul/css/zk.wcs\""), controlHtml);
+        assertFalse(html.contains("zul/css/zk.wcs\""), html);
+    }
+
+    /**
+     * Mutation-checked: with the docroot rule switched off, the javax row renders the outside label
+     * and fails; the jakarta (10.1 EE) row does not read a {@code file:} label location even then,
+     * so only the javax row is load-bearing here. {@code ProjectZkXmlOverlayTest} covers the rule.
+     */
     @ParameterizedTest(name = "T10 a label-location outside the docroot is not read [{0}]")
     @MethodSource("variants")
     void labelLocationOutsideTheDocrootIsNotRead(Variants.Named variant, @TempDir Path temp) throws Exception {

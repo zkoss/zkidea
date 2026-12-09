@@ -143,7 +143,7 @@ class ProjectZkXmlOverlayTest {
             "org.zkoss.util.label.classpath.charset",
             "org.zkoss.util.label.web.location"})
     void allowListedLibraryKeysAreKept(String key) throws Exception {
-        String merged = mergeXml(libraryProperty(key, "/WEB-INF/v.properties"));
+        String merged = mergeXml("<zk>" + libraryProperty(key, "/WEB-INF/v.properties") + "</zk>");
 
         assertEquals(key, text(merged, "/zk/library-property/name"), merged);
     }
@@ -162,7 +162,7 @@ class ProjectZkXmlOverlayTest {
             "org.zkoss.zk.WCS.cache",
             "mold"})
     void otherLibraryKeysAreDropped(String key) throws Exception {
-        String merged = mergeXml(libraryProperty(key, "x"));
+        String merged = mergeXml("<zk>" + libraryProperty(key, "x") + "</zk>");
 
         assertEquals(0, count(merged, "/zk/library-property"), merged);
     }
@@ -206,6 +206,15 @@ class ProjectZkXmlOverlayTest {
                 + "</zk>");
 
         assertEquals(0, count(merged, "//label-location"), merged);
+        assertEquals(0, count(merged, "/zk/library-property"), merged);
+    }
+
+    @Test
+    void labelLocationInAListIsCheckedToo() throws Exception {
+        String merged = mergeXml("<zk><library-property><name>org.zkoss.util.label.web.location</name>"
+                + "<list><value>/WEB-INF/a.properties</value><value>file:///etc/b.properties</value></list>"
+                + "</library-property></zk>");
+
         assertEquals(0, count(merged, "/zk/library-property"), merged);
     }
 
