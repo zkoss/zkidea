@@ -1,0 +1,15 @@
+<html>
+<body>
+Reports ZK CSS variables that ZK 11 renamed, such as <code>--zk-input-disable-color</code>, now
+<code>--zk-input-disabled-color</code>. ZK 11 ignores an override of the old name without any error,
+so the style silently stops applying.
+<!-- tooltip end -->
+<p>Checks <code>.css</code> files, and the <code>style</code> attributes and <code>&lt;style&gt;</code>
+content of ZUL files, in modules that use ZK 11 or later. ZK 10 modules are not checked.</p>
+<p>The quick fix replaces the old name with the new one. Only the
+"Direct Renames" table of the migration guide is checked: the variables that ZK 11 components merely
+stopped borrowing still exist and are not reported.</p>
+<p>See <a href="https://docs.zkoss.org/zk_style_customization_guide/migration_guides/css_variables_10_3_to_11">CSS
+Variables from ZK 10.3 to 11</a>.</p>
+</body>
+</html>

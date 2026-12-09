@@ -1,6 +1,8 @@
 package org.zkoss.zkidea.dom;
 
 import com.intellij.codeInsight.daemon.impl.HighlightInfo;
+import com.intellij.codeInspection.LocalInspectionEP;
+import com.intellij.codeInspection.ex.LocalInspectionToolWrapper;
 import com.intellij.lang.annotation.HighlightSeverity;
 import com.intellij.openapi.Disposable;
 import com.intellij.openapi.util.Disposer;
@@ -18,6 +20,7 @@ import static org.zkoss.zkidea.dom.ZkSchemaLibraries.OLD;
  */
 public class ZkRenamedCssVariableInspectionTest extends BasePlatformTestCase {
 
+    private static final String SHORT_NAME = "ZkRenamedCssVariable";
     private static final String FIX_ALL = "Fix all 'CSS variable renamed in ZK 11' problems in file";
     private static final String MESSAGE_PREFIX = "Renamed in ZK 11 to ";
     private static final String CSS_WITH_OLD_NAMES = ".a {\n"
@@ -29,7 +32,20 @@ public class ZkRenamedCssVariableInspectionTest extends BasePlatformTestCase {
     protected void setUp() throws Exception {
         super.setUp();
         ZkSchemaLibraries.allowAccess(getTestRootDisposable());
-        myFixture.enableInspections(new ZkRenamedCssVariableInspection());
+        myFixture.enableInspections(registeredInspection().instantiateTool());
+    }
+
+    public void testRegistration_isAWarningEnabledByDefault() {
+        LocalInspectionEP registration = registeredInspection();
+
+        assertEquals(ZkRenamedCssVariableInspection.class.getName(), registration.implementationClass);
+        assertEquals("CSS variable renamed in ZK 11", registration.displayName);
+        assertEquals("ZK", registration.groupDisplayName);
+        assertTrue(registration.enabledByDefault);
+        assertEquals("WARNING", registration.level);
+        String description = new LocalInspectionToolWrapper(registration).loadDescription();
+        assertNotNull(description);
+        assertTrue(description, description.contains("ZK 11"));
     }
 
     public void testFixAllInCssFile_replacesEveryOldNameWhateverItsLengthChange() {
@@ -217,6 +233,13 @@ public class ZkRenamedCssVariableInspectionTest extends BasePlatformTestCase {
         attach(NEW);
         myFixture.configureByText("page.zul", page);
         assertEquals(List.of("--zk-menu-background", "--zk-checked-color"), flaggedNames());
+    }
+
+    private static LocalInspectionEP registeredInspection() {
+        return LocalInspectionEP.LOCAL_INSPECTION.getExtensionList().stream()
+                .filter(registration -> SHORT_NAME.equals(registration.getShortName()))
+                .findFirst()
+                .orElseThrow(() -> new AssertionError(SHORT_NAME + " is not registered in plugin.xml"));
     }
 
     private Disposable attach(String version) {
