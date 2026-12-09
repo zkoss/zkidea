@@ -241,6 +241,38 @@ public class ZkRenamedCssVariableInspectionTest extends BasePlatformTestCase {
         assertEquals(List.of("--zk-menu-background", "--zk-checked-color"), flaggedNames());
     }
 
+    public void testZkXmlFiles_areNotWarned() {
+        attach(NEW);
+        String content = "<language-addon>\n  <style>.a { color: var(--zk-checked-color); }</style>\n"
+                + "  <div style=\"--zk-menu-background: #fff\"/>\n</language-addon>\n";
+        myFixture.configureByText("lang-addon.xml", content);
+        assertEquals(List.of(), flaggedNames());
+
+        myFixture.configureByText("zk.xml", content);
+        assertEquals(List.of(), flaggedNames());
+    }
+
+    public void testPreviewInCssFile_showsTheReplacement() {
+        attach(NEW);
+        myFixture.configureByText("theme.css", ".a { color: var(<caret>--zk-input-disable-color); }\n");
+
+        String preview = myFixture.getIntentionPreviewText(
+                myFixture.findSingleIntention(REPLACE_WITH_DISABLED_COLOR));
+
+        assertEquals(".a { color: var(--zk-input-disabled-color); }\n", preview);
+    }
+
+    public void testPreviewInStyleAttribute_showsTheReplacement() {
+        attach(NEW);
+        myFixture.configureByText("page.zul",
+                "<zk>\n  <div style=\"color: var(<caret>--zk-input-disable-color)\"/>\n</zk>\n");
+
+        String preview = myFixture.getIntentionPreviewText(
+                myFixture.findSingleIntention(REPLACE_WITH_DISABLED_COLOR));
+
+        assertEquals("<zk>\n  <div style=\"color: var(--zk-input-disabled-color)\"/>\n</zk>\n", preview);
+    }
+
     private static LocalInspectionEP registeredInspection() {
         return LocalInspectionEP.LOCAL_INSPECTION.getExtensionList().stream()
                 .filter(registration -> SHORT_NAME.equals(registration.getShortName()))

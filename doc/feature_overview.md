@@ -474,7 +474,7 @@ ZUL file the `style` attribute values and `<style>` content. Other ZUL attribute
 1. **No CSS PSI.** IntelliJ Community has no CSS support: there a `.css` file is plain text (or
    TextMate), while Ultimate gives it CSS PSI. The inspection therefore works on text: a `.css` file
    is told by its extension, never by its language or PSI class, and the whole file is the one
-   element its problems are reported on. In a ZUL file (`ZulDomUtil.isZKFile`) the elements are each
+   element its problems are reported on. In a `.zul` file (not `zk.xml` or `lang-addon.xml`) the elements are each
    `style` attribute value and the text elements of each `<style>` tag.
 2. **Whole-token match.** Each element's text is scanned for `(?<![\w-])--zk-[\w-]+` and each whole
    name is looked up in the table. An old name is often a prefix of its new name

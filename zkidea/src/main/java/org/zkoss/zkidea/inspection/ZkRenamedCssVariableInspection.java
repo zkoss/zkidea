@@ -12,11 +12,12 @@ import com.intellij.psi.PsiFile;
 import com.intellij.psi.util.PsiTreeUtil;
 import com.intellij.psi.xml.XmlAttribute;
 import com.intellij.psi.xml.XmlAttributeValue;
+import com.intellij.psi.xml.XmlFile;
 import com.intellij.psi.xml.XmlTag;
 import com.intellij.psi.xml.XmlText;
 import org.jetbrains.annotations.NotNull;
 import org.zkoss.zkidea.dom.ZkVersionDetector;
-import org.zkoss.zkidea.dom.ZulDomUtil;
+import org.zkoss.zkidea.lang.ZulFileType;
 
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -51,7 +52,7 @@ public final class ZkRenamedCssVariableInspection extends LocalInspectionTool {
 		if (InjectedLanguageManager.getInstance(file.getProject()).isInjectedFragment(file)) {
 			return ProblemDescriptor.EMPTY_ARRAY;
 		}
-		boolean holdsCss = isCssFile(file) || ZulDomUtil.isZKFile(file);
+		boolean holdsCss = isCssFile(file) || isZulFile(file);
 		if (!holdsCss || !ZkVersionDetector.isZk11(file)) {
 			return ProblemDescriptor.EMPTY_ARRAY;
 		}
@@ -62,6 +63,12 @@ public final class ZkRenamedCssVariableInspection extends LocalInspectionTool {
 
 	private static boolean isCssFile(@NotNull PsiFile file) {
 		return CSS_EXTENSION.equalsIgnoreCase(FileUtilRt.getExtension(file.getName()));
+	}
+
+	/** A {@code .zul} page; not {@code zk.xml} or {@code lang-addon.xml}, which hold no styles. */
+	private static boolean isZulFile(@NotNull PsiFile file) {
+		return file instanceof XmlFile
+				&& ZulFileType.EXTENSION.equalsIgnoreCase(FileUtilRt.getExtension(file.getName()));
 	}
 
 	/** The elements whose text is CSS: a whole {@code .css} file, or the style parts of a ZUL. */

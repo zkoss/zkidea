@@ -5,9 +5,7 @@ import com.intellij.codeInspection.ProblemDescriptor;
 import com.intellij.openapi.editor.Document;
 import com.intellij.openapi.project.Project;
 import com.intellij.openapi.util.TextRange;
-import com.intellij.psi.PsiDocumentManager;
 import com.intellij.psi.PsiElement;
-import com.intellij.psi.PsiFile;
 import org.jetbrains.annotations.NotNull;
 
 import java.util.Optional;
@@ -48,8 +46,9 @@ final class ReplaceRenamedCssVariableFix implements LocalQuickFix {
 		if (element == null) {
 			return;
 		}
-		PsiFile file = element.getContainingFile();
-		Document document = PsiDocumentManager.getInstance(project).getDocument(file);
+		// The view provider's document, not PsiDocumentManager's: the intention preview runs this
+		// fix on a non-physical copy of the file, which PsiDocumentManager has no document for.
+		Document document = element.getContainingFile().getViewProvider().getDocument();
 		if (document == null) {
 			return;
 		}
