@@ -42,6 +42,12 @@ public class CtrlKeysCompletionTest extends BasePlatformTestCase {
         assertEquals(FUNCTION_KEYS, Set.copyOf(names));
     }
 
+    public void testUpperCaseFunctionKeyPrefix_listsOnlyFunctionKeys() {
+        List<String> names = complete("test.zul", "<window ctrlKeys=\"^#F<caret>\"/>");
+
+        assertEquals(FUNCTION_KEYS, Set.copyOf(names));
+    }
+
     public void testSelectedKey_isInsertedAfterHash() {
         myFixture.configureByText("test.zul", "<window ctrlKeys=\"^#pg<caret>\"/>");
         myFixture.completeBasic();
