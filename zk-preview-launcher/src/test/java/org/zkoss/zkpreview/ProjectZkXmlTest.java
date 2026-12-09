@@ -31,12 +31,13 @@ import static org.junit.jupiter.api.Assertions.*;
 /**
  * #81: the preview applies the rendering-relevant part of the project's own
  * {@code <docroot>/WEB-INF/zk.xml} and nothing else. Every docroot here is a fresh temp directory
- * with a real {@code WEB-INF/zk.xml}, read through the production path (the mock servlet context),
- * never through a system property or a classpath {@code metainfo/zk/zk.xml}.
+ * with a real {@code WEB-INF/zk.xml}, read through the production path (the mock servlet context).
+ * The T9 control and the T11 cases also add a classpath {@code metainfo/zk/zk.xml} or a stand-in
+ * context, each said so where it is used.
  *
- * <p>Each isolation test also puts an allowed, measured marker ({@code <embed>}) in the same file, so
- * it proves the file was read; a project file the launcher ignored entirely would pass the
- * isolation half trivially.
+ * <p>Each isolation test whose project settings can apply also puts an allowed, measured marker
+ * ({@code <embed>}) in the same file, so it proves the file was read; a project file the launcher
+ * ignored entirely would pass the isolation half trivially.
  */
 class ProjectZkXmlTest {
 
@@ -172,6 +173,8 @@ class ProjectZkXmlTest {
                 + "</library-property>"
                 + "<client-config><data-handler><name/><name>x</name><script>var x;</script></data-handler>"
                 + "</client-config>"
+                // ZK abandons the rest of the file at an element it rejects, so this proves none got through.
+                + embed("<script>var AFTERREJECTEDMARK=1;</script>")
                 + "</zk>");
         write(docroot.resolve("page.zul"), VIEWMODEL_PAGE);
         ForbiddenLoadTracker tracker = new ForbiddenLoadTracker(CANARY_PREFIX);
@@ -180,6 +183,8 @@ class ProjectZkXmlTest {
             RenderResult r = engine.renderZul("/page.zul");
             assertTrue(r.isSuccess(), () -> describe(r));
             assertTrue(r.getHtml().contains("SHAPEREADMARK"), () -> "the project zk.xml was not read: " + r.getHtml());
+            assertTrue(r.getHtml().contains("AFTERREJECTEDMARK"),
+                    () -> "a setting after the dropped ones must still apply: " + r.getHtml());
             assertTrue(r.getHtml().contains(PLACEHOLDER), r::getHtml);
             assertTrue(engine.configWarning().isPresent(), "the dropped settings must be reported");
         }

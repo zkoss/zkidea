@@ -27,15 +27,15 @@ class ProjectZkXmlOverlayTest {
 
     @Test
     void noProjectFileYieldsNoSettingsAndNoWarning() throws Exception {
-        ProjectZkXmlOverlay.FilteredZkXml merged = ProjectZkXmlOverlay.filter(Optional.empty());
+        ProjectZkXmlOverlay.FilteredZkXml filtered = ProjectZkXmlOverlay.filter(Optional.empty());
 
-        assertEquals(List.of(), topLevelNames(merged.xml()));
-        assertTrue(merged.warning().isEmpty(), () -> "unexpected warning: " + merged.warning());
+        assertEquals(List.of(), topLevelNames(filtered.xml()));
+        assertTrue(filtered.warning().isEmpty(), () -> "unexpected warning: " + filtered.warning());
     }
 
     @Test
     void allowListedElementsAreKept() throws Exception {
-        String merged = mergeXml("<zk>"
+        String filtered = filteredXml("<zk>"
                 + "<desktop-config><theme-uri>/css/a.css</theme-uri>"
                 + "<disable-theme-uri>~./zul/css/zk.wcs</disable-theme-uri></desktop-config>"
                 + "<device-config><device-type>ajax</device-type>"
@@ -45,19 +45,19 @@ class ProjectZkXmlOverlayTest {
                 + "<system-config><label-location>/WEB-INF/labels.properties</label-location></system-config>"
                 + "</zk>");
 
-        assertEquals("/css/a.css", text(merged, "/zk/desktop-config/theme-uri"));
-        assertEquals("~./zul/css/zk.wcs", text(merged, "/zk/desktop-config/disable-theme-uri"));
-        assertEquals("ajax", text(merged, "/zk/device-config/device-type"));
-        assertEquals("<script>var EMBEDKEPT=1;</script>", text(merged, "/zk/device-config/embed"));
-        assertEquals("probe", text(merged, "/zk/client-config/data-handler/name"));
-        assertEquals("var DATAHANDLERKEPT;", text(merged, "/zk/client-config/data-handler/script"));
+        assertEquals("/css/a.css", text(filtered, "/zk/desktop-config/theme-uri"));
+        assertEquals("~./zul/css/zk.wcs", text(filtered, "/zk/desktop-config/disable-theme-uri"));
+        assertEquals("ajax", text(filtered, "/zk/device-config/device-type"));
+        assertEquals("<script>var EMBEDKEPT=1;</script>", text(filtered, "/zk/device-config/embed"));
+        assertEquals("probe", text(filtered, "/zk/client-config/data-handler/name"));
+        assertEquals("var DATAHANDLERKEPT;", text(filtered, "/zk/client-config/data-handler/script"));
         assertEquals("/WEB-INF/labels.properties",
-                text(merged, "/zk/system-config[label-location]/label-location"));
+                text(filtered, "/zk/system-config[label-location]/label-location"));
     }
 
     @Test
     void childrenOutsideTheAllowListAreDroppedFromAllowedParents() throws Exception {
-        String merged = mergeXml("<zk>"
+        String filtered = filteredXml("<zk>"
                 + "<desktop-config><theme-uri>/css/a.css</theme-uri>"
                 + "<theme-provider-class>org.example.Provider</theme-provider-class>"
                 + "<file-check-period>60</file-check-period>"
@@ -75,16 +75,16 @@ class ProjectZkXmlOverlayTest {
                 + "<disable-event-thread>false</disable-event-thread></system-config>"
                 + "</zk>");
 
-        assertEquals(List.of("theme-uri"), childNames(merged, "/zk/desktop-config"));
-        assertEquals(List.of("device-type", "embed"), childNames(merged, "/zk/device-config"));
-        assertEquals(0, count(merged, "/zk/client-config"),
+        assertEquals(List.of("theme-uri"), childNames(filtered, "/zk/desktop-config"));
+        assertEquals(List.of("device-type", "embed"), childNames(filtered, "/zk/device-config"));
+        assertEquals(0, count(filtered, "/zk/client-config"),
                 "a client-config left with nothing allowed must not be emitted");
-        assertEquals(0, count(merged, "/zk/system-config"), "no project system-config may remain: " + merged);
+        assertEquals(0, count(filtered, "/zk/system-config"), "no project system-config may remain: " + filtered);
     }
 
     @Test
     void topLevelElementsOutsideTheAllowListAreDropped() throws Exception {
-        String merged = mergeXml("<zk>"
+        String filtered = filteredXml("<zk>"
                 + "<listener><listener-class>org.example.Listener</listener-class></listener>"
                 + "<system-property><name>org.zkoss.theme.preferred</name><value>x</value></system-property>"
                 + "<error-page><exception-type>java.lang.Throwable</exception-type>"
@@ -97,7 +97,7 @@ class ProjectZkXmlOverlayTest {
                 + "<session-config><session-timeout>1</session-timeout></session-config>"
                 + "</zk>");
 
-        assertEquals(List.of(), topLevelNames(merged));
+        assertEquals(List.of(), topLevelNames(filtered));
     }
 
     @ParameterizedTest
@@ -123,9 +123,9 @@ class ProjectZkXmlOverlayTest {
             "org.zkoss.util.label.classpath.charset",
             "org.zkoss.util.label.web.location"})
     void allowListedLibraryKeysAreKept(String key) throws Exception {
-        String merged = mergeXml("<zk>" + libraryProperty(key, "/WEB-INF/v.properties") + "</zk>");
+        String filtered = filteredXml("<zk>" + libraryProperty(key, "/WEB-INF/v.properties") + "</zk>");
 
-        assertEquals(key, text(merged, "/zk/library-property/name"), merged);
+        assertEquals(key, text(filtered, "/zk/library-property/name"), filtered);
     }
 
     @ParameterizedTest
@@ -142,31 +142,31 @@ class ProjectZkXmlOverlayTest {
             "org.zkoss.zk.WCS.cache",
             "mold"})
     void otherLibraryKeysAreDropped(String key) throws Exception {
-        String merged = mergeXml("<zk>" + libraryProperty(key, "x") + "</zk>");
+        String filtered = filteredXml("<zk>" + libraryProperty(key, "x") + "</zk>");
 
-        assertEquals(0, count(merged, "/zk/library-property"), merged);
+        assertEquals(0, count(filtered, "/zk/library-property"), filtered);
     }
 
     @Test
     void listAndAppendableLibraryPropertyFormsArePreserved() throws Exception {
-        String merged = mergeXml("<zk><library-property><name>org.zkoss.zul.Button.mold</name>"
+        String filtered = filteredXml("<zk><library-property><name>org.zkoss.zul.Button.mold</name>"
                 + "<list><value>a</value><value>b</value></list><appendable>true</appendable>"
                 + "</library-property></zk>");
 
-        assertEquals(List.of("name", "list", "appendable"), childNames(merged, "/zk/library-property"));
-        assertEquals(2, count(merged, "/zk/library-property/list/value"));
-        assertEquals("true", text(merged, "/zk/library-property/appendable"));
+        assertEquals(List.of("name", "list", "appendable"), childNames(filtered, "/zk/library-property"));
+        assertEquals(2, count(filtered, "/zk/library-property/list/value"));
+        assertEquals("true", text(filtered, "/zk/library-property/appendable"));
     }
 
     @ParameterizedTest
     @ValueSource(strings = {"/WEB-INF/labels.properties", "WEB-INF/labels.properties", "/i18n/app.properties"})
     void docrootLabelLocationsAreKept(String path) throws Exception {
-        String merged = mergeXml("<zk><system-config><label-location>" + path
+        String filtered = filteredXml("<zk><system-config><label-location>" + path
                 + "</label-location></system-config>" + libraryProperty("org.zkoss.util.label.web.location", path)
                 + "</zk>");
 
-        assertEquals(path, text(merged, "/zk/system-config[label-location]/label-location"));
-        assertEquals(path, text(merged, "/zk/library-property/value"));
+        assertEquals(path, text(filtered, "/zk/system-config[label-location]/label-location"));
+        assertEquals(path, text(filtered, "/zk/library-property/value"));
     }
 
     @ParameterizedTest
@@ -182,30 +182,30 @@ class ProjectZkXmlOverlayTest {
             "/WEB-INF/..\\..\\outside.properties",
             "<x>/WEB-INF/</x>file:///etc/labels.properties"})
     void labelLocationsOutsideTheDocrootAreDropped(String path) throws Exception {
-        String merged = mergeXml("<zk><system-config><label-location>" + path
+        String filtered = filteredXml("<zk><system-config><label-location>" + path
                 + "</label-location></system-config>" + libraryProperty("org.zkoss.util.label.web.location", path)
                 + "</zk>");
 
-        assertEquals(0, count(merged, "//label-location"), merged);
-        assertEquals(0, count(merged, "/zk/library-property"), merged);
+        assertEquals(0, count(filtered, "//label-location"), filtered);
+        assertEquals(0, count(filtered, "/zk/library-property"), filtered);
     }
 
     @Test
     void labelLocationInAListIsCheckedToo() throws Exception {
-        String merged = mergeXml("<zk><library-property><name>org.zkoss.util.label.web.location</name>"
+        String filtered = filteredXml("<zk><library-property><name>org.zkoss.util.label.web.location</name>"
                 + "<list><value>/WEB-INF/a.properties</value><value>file:///etc/b.properties</value></list>"
                 + "</library-property></zk>");
 
-        assertEquals(0, count(merged, "/zk/library-property"), merged);
+        assertEquals(0, count(filtered, "/zk/library-property"), filtered);
     }
 
     @Test
     void unparseableProjectFileYieldsNoSettingsAndAWarning() throws Exception {
-        ProjectZkXmlOverlay.FilteredZkXml merged = filter("<zk><desktop-config><theme-uri>/a.css</theme-uri></zk>");
+        ProjectZkXmlOverlay.FilteredZkXml filtered = filter("<zk><desktop-config><theme-uri>/a.css</theme-uri></zk>");
 
-        assertEquals(List.of(), topLevelNames(merged.xml()));
-        assertTrue(merged.warning().isPresent(), "an unparseable zk.xml must be reported");
-        assertTrue(merged.warning().get().contains("zk.xml"), merged.warning().get());
+        assertEquals(List.of(), topLevelNames(filtered.xml()));
+        assertTrue(filtered.warning().isPresent(), "an unparseable zk.xml must be reported");
+        assertTrue(filtered.warning().get().contains("zk.xml"), filtered.warning().get());
     }
 
     /**
@@ -224,7 +224,7 @@ class ProjectZkXmlOverlayTest {
 
     @Test
     void namespacedProjectFileIsRecognisedAndEmittedWithoutTheNamespace() throws Exception {
-        String merged = mergeXml("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
+        String filtered = filteredXml("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
                 + "<zk xmlns=\"http://www.zkoss.org/2005/zk/config\"\n"
                 + "    xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\"\n"
                 + "    xsi:schemaLocation=\"http://www.zkoss.org/2005/zk/config "
@@ -232,18 +232,18 @@ class ProjectZkXmlOverlayTest {
                 + "  <desktop-config><theme-uri>/css/ns.css</theme-uri></desktop-config>\n"
                 + "</zk>");
 
-        assertEquals("/css/ns.css", text(merged, "/zk/desktop-config/theme-uri"));
-        assertFalse(merged.contains("http://www.zkoss.org/2005/zk/config"), merged);
+        assertEquals("/css/ns.css", text(filtered, "/zk/desktop-config/theme-uri"));
+        assertFalse(filtered.contains("http://www.zkoss.org/2005/zk/config"), filtered);
     }
 
     @Test
     void externalEntitiesAreNeverResolved() throws Exception {
-        ProjectZkXmlOverlay.FilteredZkXml merged = filter(
+        ProjectZkXmlOverlay.FilteredZkXml filtered = filter(
                 "<?xml version=\"1.0\"?>\n<!DOCTYPE zk [<!ENTITY leak SYSTEM \"file:///etc/hosts\">]>\n"
                         + "<zk><desktop-config><theme-uri>&leak;</theme-uri></desktop-config></zk>");
 
-        assertEquals(0, count(merged.xml(), "/zk/desktop-config"), merged.xml());
-        assertTrue(merged.warning().isPresent(), "a refused DOCTYPE must be reported");
+        assertEquals(0, count(filtered.xml(), "/zk/desktop-config"), filtered.xml());
+        assertTrue(filtered.warning().isPresent(), "a refused DOCTYPE must be reported");
     }
 
     /**
@@ -268,19 +268,19 @@ class ProjectZkXmlOverlayTest {
             "<client-config><data-handler><name/><name>x</name><script>var x;</script></data-handler>"
                     + "</client-config>"})
     void elementsZkWouldRejectAreDroppedAndReported(String element) throws Exception {
-        ProjectZkXmlOverlay.FilteredZkXml merged = filter("<zk>" + element + "</zk>");
+        ProjectZkXmlOverlay.FilteredZkXml filtered = filter("<zk>" + element + "</zk>");
 
-        assertEquals(List.of(), topLevelNames(merged.xml()), merged.xml());
-        assertTrue(merged.warning().isPresent(), "a setting ZK would reject must be reported: " + element);
+        assertEquals(List.of(), topLevelNames(filtered.xml()), filtered.xml());
+        assertTrue(filtered.warning().isPresent(), "a setting ZK would reject must be reported: " + element);
     }
 
     @Test
     void deviceConfigWithoutEmbedIsDroppedSilently() throws Exception {
-        ProjectZkXmlOverlay.FilteredZkXml merged = filter("<zk><device-config><device-type>ajax</device-type>"
+        ProjectZkXmlOverlay.FilteredZkXml filtered = filter("<zk><device-config><device-type>ajax</device-type>"
                 + "<timeout-uri>/t.zul</timeout-uri></device-config></zk>");
 
-        assertEquals(List.of(), topLevelNames(merged.xml()));
-        assertTrue(merged.warning().isEmpty(), () -> "unexpected warning: " + merged.warning());
+        assertEquals(List.of(), topLevelNames(filtered.xml()));
+        assertTrue(filtered.warning().isEmpty(), () -> "unexpected warning: " + filtered.warning());
     }
 
     // ---- helpers -------------------------------------------------------------------------------
@@ -289,7 +289,7 @@ class ProjectZkXmlOverlayTest {
         return ProjectZkXmlOverlay.filter(Optional.of(project.getBytes(StandardCharsets.UTF_8)));
     }
 
-    private static String mergeXml(String project) {
+    private static String filteredXml(String project) {
         return filter(project).xml();
     }
 
