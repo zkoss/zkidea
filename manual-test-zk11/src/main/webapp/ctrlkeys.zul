@@ -1,7 +1,8 @@
 <?page title="ctrlKeys manual test"?>
 <!-- #95: an editor fixture. The invalid values below make ZK report errors in the browser. -->
 <zk xmlns="http://www.zkoss.org/2005/zul">
-    <!-- Completion: put the caret after a # and press Ctrl+Space; after #f only f1 to f12 are listed. -->
+    <!-- Completion: put the caret after the # and press Ctrl+Space; after #f only f1 to f12 are listed.
+         Until a key name is chosen, the lone # is itself warned. -->
     <textbox ctrlKeys="^k#"/>
 
     <!-- Valid: no warning. -->
@@ -16,7 +17,7 @@
     <window ctrlKeys="${keys}"/>
     <window ctrlKeys=""/>
 
-    <!-- Invalid: one warning over each marked token. -->
+    <!-- Invalid: one warning over each invalid token, e.g. "k", "$a" and "#pageup" in the last one. -->
     <window ctrlKeys="$a"/>
     <window ctrlKeys="#f13"/>
     <window ctrlKeys="#pageup"/>
