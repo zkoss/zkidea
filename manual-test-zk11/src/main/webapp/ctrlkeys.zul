@@ -32,4 +32,5 @@
     <div xmlns:n="native">
         <n:div ctrlKeys="k"/>
     </div>
+    <window title="#f"/>
 </zk>
