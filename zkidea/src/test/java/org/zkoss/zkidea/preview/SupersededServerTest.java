@@ -83,6 +83,21 @@ class SupersededServerTest {
     }
 
     @Test
+    void aDeadServerForTheKeyIsReplacedByANewOne() throws IOException {
+        writeZkXml(docroot, "<zk/>");
+        ManagedPreviewServer dead = service.serverFor(docroot, CLASSPATH, () -> mock(ManagedPreviewServer.class));
+
+        ManagedPreviewServer replacement = aliveServer().get();
+        ManagedPreviewServer first = service.serverFor(docroot, CLASSPATH, () -> replacement);
+        ManagedPreviewServer second = service.serverFor(docroot, CLASSPATH, aliveServer());
+
+        assertSame(replacement, first, "a dead launcher must be started again");
+        assertSame(replacement, second);
+        verify(replacement, never()).destroy();
+        verify(dead, never()).destroy();
+    }
+
+    @Test
     void anotherDocrootsServerIsLeftRunning() throws IOException {
         writeZkXml(docroot, "<zk/>");
         writeZkXml(otherDocroot, "<zk/>");
