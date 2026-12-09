@@ -164,6 +164,61 @@ public class ZkRenamedCssVariableInspectionTest extends BasePlatformTestCase {
         assertEquals(2, flaggedNames().size());
     }
 
+    public void testStyleAttributeInZul_isWarned() {
+        attach(NEW);
+        myFixture.configureByText("page.zul", "<zk>\n  <div style=\"--zk-menu-background: #fff\"/>\n</zk>\n");
+
+        assertEquals(List.of("--zk-menu-background"), flaggedNames());
+        assertEquals("Renamed in ZK 11 to '--zk-menu-background-color'", renamedVariableWarnings().get(0).getDescription());
+    }
+
+    public void testStyleElementContentInZul_isWarned() {
+        attach(NEW);
+        myFixture.configureByText("page.zul", "<zk>\n"
+                + "  <style>.a { color: var(--zk-checked-color); }</style>\n"
+                + "  <style><![CDATA[ .b > .c { --zk-input-disable-color: red; } ]]></style>\n"
+                + "</zk>\n");
+
+        assertEquals(List.of("--zk-checked-color", "--zk-input-disable-color"), flaggedNames());
+    }
+
+    public void testSingleFixInStyleAttribute_replacesOnlyThatOldName() {
+        attach(NEW);
+        myFixture.configureByText("page.zul", "<zk>\n"
+                + "  <div style=\"--zk-input-disable-color: red; color: var(<caret>--zk-input-disable-color)\"/>\n"
+                + "</zk>\n");
+
+        myFixture.launchAction(myFixture.findSingleIntention("Replace with '--zk-input-disabled-color'"));
+
+        myFixture.checkResult("<zk>\n"
+                + "  <div style=\"--zk-input-disable-color: red; color: var(--zk-input-disabled-color)\"/>\n"
+                + "</zk>\n");
+    }
+
+    public void testOtherZulPlaces_areNotWarned() {
+        attach(NEW);
+        myFixture.configureByText("page.zul", "<zk>\n"
+                + "  <div sclass=\"--zk-menu-background\" style=\"color: var(--zk-checked-color)\"/>\n"
+                + "  <label value=\"var(--zk-input-disable-color)\"/>\n"
+                + "  <zscript>String name = \"--zk-menu-background\";</zscript>\n"
+                + "</zk>\n");
+
+        assertEquals(List.of("--zk-checked-color"), flaggedNames());
+    }
+
+    public void testZulInZk10Module_isNotWarnedButTheSamePageIsInZk11() {
+        String page = "<zk>\n  <div style=\"--zk-menu-background: #fff\"/>\n"
+                + "  <style>.a { color: var(--zk-checked-color); }</style>\n</zk>\n";
+        Disposable zk10 = attach(OLD);
+        myFixture.configureByText("page.zul", page);
+        assertEquals(List.of(), flaggedNames());
+
+        Disposer.dispose(zk10);
+        attach(NEW);
+        myFixture.configureByText("page.zul", page);
+        assertEquals(List.of("--zk-menu-background", "--zk-checked-color"), flaggedNames());
+    }
+
     private Disposable attach(String version) {
         return ZkSchemaLibraries.attach(getTestRootDisposable(), getModule(), version);
     }
