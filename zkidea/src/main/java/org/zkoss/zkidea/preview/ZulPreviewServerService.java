@@ -34,10 +34,11 @@ import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashMap;
 import java.util.HexFormat;
+import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
-import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
 import java.util.stream.Collectors;
@@ -47,13 +48,15 @@ import java.util.stream.Collectors;
  * the ZUL preview editor ({@link ZulPreviewFileEditor}).
  *
  * <p><b>Server lifetime policy</b> -- one helper JVM per distinct
- * {@code (docroot, classpath-signature)} pair, shared by every open preview tab that
- * resolves to that pair, and kept alive for the lifetime of the project session: closing
- * a preview tab only drops that tab's reference, it does not stop the server. The trade
- * is deliberate: it avoids restart churn when switching between tabs of the same webapp,
- * at the cost of one idle JVM per previewed webapp/classpath combination until the project
- * closes, at which point {@link #dispose()} kills every server this service started, so no
- * orphan JVMs are left behind (locked by {@code ManagedPreviewServerTeardownTest}).
+ * {@code (docroot, classpath-signature, zk.xml)} key (see {@link ServerKey}), shared by every
+ * open preview tab that resolves to that key, and kept alive for the lifetime of the project
+ * session: closing a preview tab only drops that tab's reference, it does not stop the server.
+ * The trade is deliberate: it avoids restart churn when switching between tabs of the same
+ * webapp, at the cost of one idle JVM per previewed webapp/classpath combination until the
+ * project closes, at which point {@link #dispose()} kills every server this service started, so
+ * no orphan JVMs are left behind (locked by {@code ManagedPreviewServerTeardownTest}). The one
+ * exception is a saved {@code WEB-INF/zk.xml}: the server that read the old file is stopped as
+ * soon as a preview asks for the new one (see {@link #serverFor}).
  */
 public final class ZulPreviewServerService implements Disposable {
 
@@ -62,6 +65,8 @@ public final class ZulPreviewServerService implements Disposable {
     /** Stack frames of the outermost failure shown on the error card and in its report. */
     private static final int REPORTED_STACK_FRAMES = 8;
     private static final String PLUGIN_ID = "org.zkoss.zkidea";
+    /** The project's ZK configuration, relative to the docroot; the launcher reads it at startup. */
+    private static final String ZK_XML = "WEB-INF/zk.xml";
     /**
      * The oldest JVM that can load {@link #LAUNCHER_JAR_NAME}. Must track the launcher module's
      * {@code targetCompatibility} -- {@code LauncherJvmVersionGateTest} reads the packaged jar's
@@ -70,7 +75,8 @@ public final class ZulPreviewServerService implements Disposable {
     static final JavaSdkVersion MINIMUM_LAUNCHER_SDK = JavaSdkVersion.JDK_17;
 
     private final Project project;
-    private final Map<String, ManagedPreviewServer> serversByKey = new ConcurrentHashMap<>();
+    /** Guarded by {@code this}: {@link #serverFor} reads, starts and stops as one step. */
+    private final Map<ServerKey, ManagedPreviewServer> serversByKey = new HashMap<>();
 
     public ZulPreviewServerService(Project project) {
         this.project = project;
@@ -127,39 +133,78 @@ public final class ZulPreviewServerService implements Disposable {
         // Every outcome carries the render-target environment: the "no ZK"/"stale classpath" cards
         // offer a GitHub report too, and the build tool + resolved jar list are exactly what makes
         // those reports actionable.
-        String environment = target.reportEnvironment();
         switch (target.presence) {
             case NONE:
-                deliverResult(PreviewResult.noZkJars().withEnvironment(environment), onReady);
+                deliverResult(target.describe(PreviewResult.noZkJars()), onReady);
                 return;
             case DECLARED_BUT_MISSING:
-                deliverResult(PreviewResult.staleClasspath().withEnvironment(environment), onReady);
+                deliverResult(target.describe(PreviewResult.staleClasspath()), onReady);
                 return;
             default:
                 break;
         }
-        String key = serverKey(target.docroot, target.classpathSignature);
-        ManagedPreviewServer server = serversByKey.compute(key, (k, existing) ->
-                (existing != null && existing.isAlive()) ? existing : startServer(target));
-        deliver(server, target.requestPath, environment, onReady);
+        ManagedPreviewServer server = serverFor(target.docroot, target.classpathSignature,
+                () -> startServer(target));
+        deliver(server, target, onReady);
     }
 
-    /** Stub for #81 D20: today's lookup, superseding nothing. */
-    ManagedPreviewServer serverFor(Path docroot, String classpathSignature, Supplier<ManagedPreviewServer> start) {
-        return serversByKey.compute(serverKey(docroot, classpathSignature), (k, existing) ->
-                (existing != null && existing.isAlive()) ? existing : start.get());
+    /**
+     * The running server for this docroot, classpath and the docroot's current {@code zk.xml},
+     * started through {@code start} when there is none (or it died). Any server of the same docroot
+     * and classpath that read a different {@code zk.xml} is then stopped and forgotten (#81 D20).
+     *
+     * <p>Every open pane on the docroot re-prepares after a saved {@code zk.xml}, so this runs once
+     * per pane. The first call starts the new server and stops the old one; later calls find the
+     * new server running and nothing left to stop. Reading the file, starting and stopping happen
+     * under one lock, so a slower caller that read the file earlier cannot stop the newer server.
+     */
+    synchronized ManagedPreviewServer serverFor(Path docroot, String classpathSignature,
+                                                Supplier<ManagedPreviewServer> start) {
+        ServerKey key = serverKey(docroot, classpathSignature);
+        ManagedPreviewServer server = serversByKey.get(key);
+        if (server == null || !server.isAlive()) {
+            server = start.get();
+            serversByKey.put(key, server);
+        }
+        stopServersSupersededBy(key);
+        return server;
+    }
+
+    private void stopServersSupersededBy(ServerKey current) {
+        Iterator<Map.Entry<ServerKey, ManagedPreviewServer>> entries = serversByKey.entrySet().iterator();
+        while (entries.hasNext()) {
+            Map.Entry<ServerKey, ManagedPreviewServer> entry = entries.next();
+            if (current.supersedes(entry.getKey())) {
+                entry.getValue().destroy();
+                entries.remove();
+            }
+        }
     }
 
     /**
      * Which running launcher serves a preview. The launcher reads {@code WEB-INF/zk.xml} once, at
-     * startup (#81), so the file's content is part of the key: after a saved edit to it, the next
-     * preview that is started (a {@code .zul} editor opened, or closed and reopened) gets a new
-     * launcher instead of the stale one. An already open pane keeps its launcher; saving its
-     * {@code .zul} only reloads the same URL. As with a classpath change, the launcher for the old
-     * key keeps running until the project closes.
+     * startup (#81), so the file's content is part of the key: after a saved edit to it, every open
+     * pane on the docroot prepares its preview again (see {@code ZulPreviewFileEditor}), gets a new
+     * launcher, and the launcher of the old key is stopped ({@link #serverFor}). A classpath change
+     * is different: the launcher of the old classpath keeps running until the project closes.
      */
-    static String serverKey(Path docroot, String classpathSignature) {
-        return docroot + "#" + classpathSignature + "#" + zkXmlFingerprint(docroot.resolve("WEB-INF/zk.xml"));
+    static ServerKey serverKey(Path docroot, String classpathSignature) {
+        return new ServerKey(docroot, classpathSignature, zkXmlFingerprint(docroot.resolve(ZK_XML)));
+    }
+
+    /** The project's {@code zk.xml} the launcher reads, in VFS form ({@code /} separators). */
+    static String zkXmlPath(Path docroot) {
+        return docroot.resolve(ZK_XML).toString().replace(File.separatorChar, '/');
+    }
+
+    /** Identifies one launcher: what it serves, from which classpath, having read which {@code zk.xml}. */
+    record ServerKey(Path docroot, String classpathSignature, String zkXmlFingerprint) {
+
+        /** Whether {@code older} served the same docroot and classpath from another {@code zk.xml}. */
+        boolean supersedes(ServerKey older) {
+            return docroot.equals(older.docroot) && classpathSignature.equals(older.classpathSignature)
+                    && !zkXmlFingerprint.equals(older.zkXmlFingerprint);
+        }
     }
 
     private static String zkXmlFingerprint(Path zkXml) {
@@ -182,17 +227,17 @@ public final class ZulPreviewServerService implements Disposable {
         ApplicationManager.getApplication().invokeLater(() -> onReady.accept(result));
     }
 
-    private void deliver(ManagedPreviewServer server, String requestPath, String environment,
-                         Consumer<PreviewResult> onReady) {
+    private void deliver(ManagedPreviewServer server, PreviewTarget target, Consumer<PreviewResult> onReady) {
         server.portFuture().whenComplete((port, ex) -> ApplicationManager.getApplication().invokeLater(() -> {
+            PreviewResult result;
             if (ex != null) {
                 LOG.warn("ZUL preview server failed to start", ex);
-                onReady.accept(PreviewResult.error(failureDetail(ex))
-                        .withEnvironment(withLaunchFacts(environment, server.launchFacts())));
+                result = PreviewResult.error(failureDetail(ex));
             } else {
-                onReady.accept(PreviewResult.ready(port, requestPath)
-                        .withEnvironment(withLaunchFacts(environment, server.launchFacts())));
+                result = PreviewResult.ready(port, target.requestPath);
             }
+            onReady.accept(result.withEnvironment(withLaunchFacts(target.reportEnvironment(), server.launchFacts()))
+                    .withZkXml(zkXmlPath(target.docroot)));
         }));
     }
 
@@ -532,7 +577,7 @@ public final class ZulPreviewServerService implements Disposable {
     }
 
     @Override
-    public void dispose() {
+    public synchronized void dispose() {
         for (ManagedPreviewServer server : serversByKey.values()) {
             server.destroy();
         }
@@ -569,6 +614,11 @@ public final class ZulPreviewServerService implements Disposable {
         /** This target's facts as the report's environment block (see {@link PreviewIssueReporter}). */
         String reportEnvironment() {
             return PreviewIssueReporter.environment(buildSystem, layout, zkJarSummary);
+        }
+
+        /** {@code result} carrying what this target resolved: the report environment and the zk.xml path. */
+        PreviewResult describe(PreviewResult result) {
+            return result.withEnvironment(reportEnvironment()).withZkXml(zkXmlPath(docroot));
         }
     }
 }

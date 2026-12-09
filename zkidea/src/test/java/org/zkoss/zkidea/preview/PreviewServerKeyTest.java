@@ -25,7 +25,7 @@ class PreviewServerKeyTest {
     @Test
     void editingZkXmlChangesTheKey() throws IOException {
         writeZkXml("<zk><desktop-config><theme-uri>/a.css</theme-uri></desktop-config></zk>");
-        String before = ZulPreviewServerService.serverKey(docroot, CLASSPATH);
+        ZulPreviewServerService.ServerKey before = ZulPreviewServerService.serverKey(docroot, CLASSPATH);
 
         writeZkXml("<zk><desktop-config><theme-uri>/b.css</theme-uri></desktop-config></zk>");
 
@@ -34,7 +34,7 @@ class PreviewServerKeyTest {
 
     @Test
     void addingZkXmlChangesTheKey() throws IOException {
-        String without = ZulPreviewServerService.serverKey(docroot, CLASSPATH);
+        ZulPreviewServerService.ServerKey without = ZulPreviewServerService.serverKey(docroot, CLASSPATH);
 
         writeZkXml("<zk/>");
 
