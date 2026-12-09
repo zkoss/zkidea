@@ -405,7 +405,7 @@ navigation keys, e.g. $#f1`.
 | Class | Path | Role |
 |-------|------|------|
 | `CtrlKeysSyntax` | `lang/CtrlKeysSyntax.java` | Pure logic, no IntelliJ types. `check(value)` scans the value character by character the way ZK's client parser (`zul.Widget#setCtrlKeys`) does and returns one `Problem` (offsets within the value, message) per invalid token. `NAVIGATION_KEYS` is the list of names allowed after `#`. |
-| `CtrlKeysAnnotator` | `lang/CtrlKeysAnnotator.java` | `Annotator` on `XmlAttributeValue`. Shifts each `Problem` by the value's text offset and reports it as a WARNING. `isCtrlKeysValue()` is the shared guard: an unprefixed `ctrlKeys` attribute, on a tag whose namespace is empty or the ZUL namespace, in a file with the `.zul` extension (not `ZulDomUtil.isZKFile`, which also matches `zk.xml` and `lang-addon.xml`). |
+| `CtrlKeysAnnotator` | `lang/CtrlKeysAnnotator.java` | `Annotator` on `XmlAttributeValue`. Shifts each `Problem` by the value's text offset and reports it as a WARNING. `isCtrlKeysValue()` is the shared guard: an unprefixed `ctrlKeys` attribute, on a component tag whose namespace is empty, the ZUL namespace or its `zul` shorthand (not the `custom-attributes` and `variables` directives, whose attributes are user-defined names), in a file with the `.zul` extension (not `ZulDomUtil.isZKFile`, which also matches `zk.xml` and `lang-addon.xml`). |
 | `CtrlKeysCompletionContributor` | `completion/CtrlKeysCompletionContributor.java` | When the text before the caret ends with `#` plus letters or digits, offers `NAVIGATION_KEYS` with a start-only prefix matcher on the part after `#`, so `#f` lists only `f1`–`f12`. |
 
 ### Rules
@@ -416,12 +416,13 @@ navigation keys, e.g. $#f1`.
   or none at all (`#`); a repeated modifier in one token (`^^k`); a modifier with no key at the
   end of the value (`^`, `^k@`); a key with no modifier (`k`); any other character (space, `-`).
 - Not warned: different modifiers combined (`^@k`, `^$a`), which ZK's parser accepts; an empty
-  value; a binding or EL value, i.e. the trimmed value starts with `@name(` (spaces allowed before the parenthesis) or contains `${`.
+  value; a binding or EL value, i.e. the trimmed value starts with `@name(` (spaces allowed before the parenthesis) or contains `${`; a value written with an XML character or entity reference (`&#94;k`), whose raw text is not what ZK receives.
 - Where ZK's parser stops at the first error, the check reports every invalid token. A modifier
   left at the end of the value is reported although the parser ignores it.
 - Function keys are exactly `#f1`–`#f12`. ZK's parser reads the number with JavaScript
   `parseInt`, so it also accepts forms such as `#f01` and `#f1x`; the check reports those.
 - `#tab` (ZK 9.5.1+) and `#space` (ZK 10.0.0+) are accepted for every ZK version.
+- A character outside the Basic Multilingual Plane (an emoji) is one token, warned once.
 
 ---
 

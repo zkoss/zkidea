@@ -65,6 +65,14 @@ class CtrlKeysSyntaxTest {
     }
 
     @Test
+    void characterOutsideBmp_isOneToken() {
+        String value = "^\uD83D\uDE00";
+
+        assertEquals(List.of(new CtrlKeysSyntax.Problem(0, 3, "Unexpected character \"\uD83D\uDE00\"")),
+                CtrlKeysSyntax.check(value));
+    }
+
+    @Test
     void danglingModifierAfterValidKey_isReportedAtTheEnd() {
         List<CtrlKeysSyntax.Problem> problems = CtrlKeysSyntax.check("^k@");
 

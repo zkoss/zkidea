@@ -67,6 +67,19 @@ public class CtrlKeysHighlightingTest extends BasePlatformTestCase {
         assertWarningsOn("<window ctrlKeys=\"^kk$a#home\"/>", "k", "$a");
     }
 
+    public void testZulShorthandNamespace_checked() {
+        assertWarningsOn("<zk xmlns=\"zul\"><window ctrlKeys=\"k\"/></zk>", "k");
+    }
+
+    public void testUserDefinedAttributeOnDirectiveElement_notChecked() {
+        assertNoWarning("test.zul", "<window><custom-attributes ctrlKeys=\"Save shortcut\"/></window>");
+        assertNoWarning("test.zul", "<window><variables ctrlKeys=\"Save shortcut\"/></window>");
+    }
+
+    public void testCharacterReference_notChecked() {
+        assertNoWarning("test.zul", "<window ctrlKeys=\"&#94;k\"/>");
+    }
+
     public void testNonZulNamespaceTag_notChecked() {
         assertNoWarning("test.zul", "<zk xmlns:n=\"native\"><n:div ctrlKeys=\"k\"/></zk>");
     }

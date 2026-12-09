@@ -115,7 +115,7 @@ public final class CtrlKeysSyntax {
             return keyStart;
         }
         if (value.charAt(keyStart) != NAVIGATION_KEY_MARK) {
-            return keyStart + 1;
+            return keyStart + Character.charCount(value.codePointAt(keyStart));
         }
         int nameEnd = keyStart + 1;
         while (nameEnd < value.length() && isAsciiLetterOrDigit(value.charAt(nameEnd))) {
