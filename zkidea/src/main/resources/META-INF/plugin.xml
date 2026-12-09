@@ -340,6 +340,11 @@
           <projectService serviceImplementation="org.zkoss.zkidea.preview.ZulPreviewServerService" />
           <!-- #76 -->
           <errorHandler implementation="com.intellij.diagnostic.JetBrainsMarketplaceErrorReportSubmitter" />
+          <!-- #57 -->
+          <psi.referenceContributor language="XML"
+               implementation="org.zkoss.zkidea.reference.ViewModelHintReferenceContributor" />
+          <annotator language="XML"
+               implementationClass="org.zkoss.zkidea.reference.ViewModelHintAnnotator" />
      </extensions>
 
      <extensions defaultExtensionNs="com.intellij">

@@ -17,6 +17,7 @@ import java.util.regex.Pattern;
 
 import com.intellij.openapi.diagnostic.Logger;
 import com.intellij.openapi.project.Project;
+import com.intellij.openapi.util.TextRange;
 import com.intellij.psi.JavaPsiFacade;
 import com.intellij.psi.PsiArrayType;
 import com.intellij.psi.PsiClass;
@@ -30,8 +31,11 @@ import com.intellij.psi.PsiType;
 import com.intellij.psi.search.GlobalSearchScope;
 import com.intellij.psi.util.TypeConversionUtil;
 import com.intellij.psi.xml.XmlAttribute;
+import com.intellij.psi.xml.XmlComment;
 import com.intellij.psi.xml.XmlFile;
 import com.intellij.psi.xml.XmlTag;
+import com.intellij.psi.xml.XmlTagChild;
+import com.intellij.psi.xml.XmlText;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 import org.zkoss.zkidea.lang.ZulFileType;
@@ -67,6 +71,10 @@ public class ZulDomUtil {
 			Pattern.compile("@id\\s*\\(\\s*['\"]([^'\"]+)['\"]\\s*\\)");
 	private static final Pattern INIT_PATTERN =
 			Pattern.compile("@init\\s*\\(\\s*['\"]([^'\"]+)['\"]\\s*\\)");
+	/** A whole comment {@code <!-- @init('fqcn') -->}; the quotes must match. */
+	private static final Pattern HINT_COMMENT_PATTERN =
+			Pattern.compile("<!--\\s*@init\\s*\\(\\s*(['\"])([^'\"]+)\\1\\s*\\)\\s*-->");
+	private static final int HINT_CLASS_NAME_GROUP = 2;
 
 	// -------------------------------------------------------------------------
 	// File-type helpers
@@ -166,13 +174,72 @@ public class ZulDomUtil {
 	}
 
 	/**
-	 * Resolves the ViewModel PsiClass from a viewModel attribute value.
+	 * Resolves the ViewModel class of a tag that has a {@code viewModel} attribute.
+	 * <p>
+	 * The class named by an {@code @init('...')} literal in the attribute wins. When the
+	 * literal is absent (e.g. {@code @init(arg.viewModel)}) or names a missing class, the
+	 * ViewModel hint comment is used instead (#57).
+	 *
+	 * @return the ViewModel class, or {@code null} if neither source names an existing class
 	 */
 	@Nullable
-	public static PsiClass resolveViewModelClass(Project project, String viewModelAttrValue) {
-		String className = extractViewModelClassName(viewModelAttrValue);
+	public static PsiClass resolveViewModelClass(XmlTag viewModelTag) {
+		Project project = viewModelTag.getProject();
+		String viewModelAttrValue = viewModelTag.getAttributeValue(VIEW_MODEL);
+		PsiClass initClass = findClass(project, extractViewModelClassName(viewModelAttrValue));
+		if (initClass != null) return initClass;
+		return findClass(project, extractHintClassName(viewModelTag));
+	}
+
+	/**
+	 * Returns the range of the class name inside a ViewModel hint comment, such as
+	 * {@code com.example.FooVM} in {@code <!-- @init('com.example.FooVM') -->}.
+	 * <p>
+	 * A comment is a hint only when it is the first non-whitespace child of a tag with a
+	 * {@code viewModel} attribute and its whole text is the {@code @init('...')} call, so
+	 * commented-out markup that happens to contain {@code @init} is not mistaken for one.
+	 *
+	 * @return the class name range relative to the comment, or {@code null} if the comment
+	 *         is not a hint
+	 */
+	@Nullable
+	public static TextRange findHintClassNameRange(XmlComment comment) {
+		if (!isFirstChildOfViewModelTag(comment)) return null;
+		Matcher matcher = HINT_COMMENT_PATTERN.matcher(comment.getText());
+		if (!matcher.matches()) return null;
+		return new TextRange(matcher.start(HINT_CLASS_NAME_GROUP),
+				matcher.end(HINT_CLASS_NAME_GROUP));
+	}
+
+	private static boolean isFirstChildOfViewModelTag(XmlComment comment) {
+		XmlTag tag = comment.getParentTag();
+		return tag != null && hasAttribute(tag, VIEW_MODEL)
+				&& findFirstContentChild(tag) == comment;
+	}
+
+	@Nullable
+	private static String extractHintClassName(XmlTag viewModelTag) {
+		XmlTagChild firstChild = findFirstContentChild(viewModelTag);
+		if (!(firstChild instanceof XmlComment)) return null;
+		TextRange range = findHintClassNameRange((XmlComment) firstChild);
+		return range == null ? null : range.substring(firstChild.getText());
+	}
+
+	/** Leading whitespace is an {@link XmlText} child, so it is skipped explicitly. */
+	@Nullable
+	private static XmlTagChild findFirstContentChild(XmlTag tag) {
+		for (XmlTagChild child : tag.getValue().getChildren()) {
+			boolean isWhitespace = child instanceof XmlText && child.getText().isBlank();
+			if (!isWhitespace) return child;
+		}
+		return null;
+	}
+
+	@Nullable
+	private static PsiClass findClass(Project project, @Nullable String className) {
 		if (className == null) return null;
-		return JavaPsiFacade.getInstance(project).findClass(className, GlobalSearchScope.allScope(project));
+		return JavaPsiFacade.getInstance(project)
+				.findClass(className, GlobalSearchScope.allScope(project));
 	}
 
 	// -------------------------------------------------------------------------

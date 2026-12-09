@@ -84,7 +84,7 @@ class ZkBindingReferenceProviderTest {
      *   <li>{@code findViewModelTag(any)} → a mock {@link XmlTag} whose
      *       {@code viewModel} attribute returns {@code vmAttrValue}</li>
      *   <li>{@code extractViewModelId(any)} → {@code vmId}</li>
-     *   <li>{@code resolveViewModelClass(any, any)} → {@code vmClass} (may be null)</li>
+     *   <li>{@code resolveViewModelClass(any)} → {@code vmClass} (may be null)</li>
      * </ul>
      */
     private void setupVmMocks(MockedStatic<ZulDomUtil> util,
@@ -97,7 +97,7 @@ class ZkBindingReferenceProviderTest {
         util.when(() -> ZulDomUtil.isZKFile(any(PsiFile.class))).thenReturn(true);
         util.when(() -> ZulDomUtil.findViewModelTag(any())).thenReturn(mockTag);
         util.when(() -> ZulDomUtil.extractViewModelId(any())).thenReturn(vmId);
-        util.when(() -> ZulDomUtil.resolveViewModelClass(any(), any())).thenReturn(vmClass);
+        util.when(() -> ZulDomUtil.resolveViewModelClass(any())).thenReturn(vmClass);
     }
 
     // ─────────────────────────────────────────────────────────────────────────

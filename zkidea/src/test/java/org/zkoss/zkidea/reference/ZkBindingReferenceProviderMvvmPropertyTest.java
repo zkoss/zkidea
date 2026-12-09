@@ -82,7 +82,7 @@ class ZkBindingReferenceProviderMvvmPropertyTest {
         util.when(() -> ZulDomUtil.isZKFile(any(PsiFile.class))).thenReturn(true);
         util.when(() -> ZulDomUtil.findViewModelTag(any())).thenReturn(mockTag);
         util.when(() -> ZulDomUtil.extractViewModelId(any())).thenReturn(vmId);
-        util.when(() -> ZulDomUtil.resolveViewModelClass(any(), any())).thenReturn(vmClass);
+        util.when(() -> ZulDomUtil.resolveViewModelClass(any())).thenReturn(vmClass);
     }
 
     /** Reads a private field from a reference object (used for propertyName / isCommandContext). */
