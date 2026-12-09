@@ -21,7 +21,7 @@ import static org.mockito.Mockito.when;
  * #81 D20: after a saved {@code WEB-INF/zk.xml}, every open pane on that docroot re-prepares and
  * lands on one new launcher; the launcher that read the old file is stopped, once, by whichever
  * pane gets there first. The servers are Mockito stand-ins, so no process is spawned and
- * {@code destroy()} needs no {@code Application} (lesson 22).
+ * {@code destroy()} needs no {@code Application} (doc/lessons.md, 2026-08-04 item 22).
  */
 class SupersededServerTest {
 
