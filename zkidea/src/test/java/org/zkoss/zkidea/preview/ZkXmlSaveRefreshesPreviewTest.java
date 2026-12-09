@@ -10,6 +10,7 @@ import com.intellij.testFramework.fixtures.BasePlatformTestCase;
 import com.intellij.util.ui.UIUtil;
 
 import javax.swing.JComponent;
+import javax.swing.JPanel;
 import javax.swing.JTextArea;
 import java.awt.Component;
 import java.awt.Container;
@@ -26,12 +27,13 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
 /**
- * #81 D20: saving the docroot's {@code WEB-INF/zk.xml} makes an open preview pane prepare its
+ * #81: saving the docroot's {@code WEB-INF/zk.xml} makes an open preview pane prepare its
  * preview again, through the real VFS events and the pane's own debounce queue, with no reopening.
  * The service is a stand-in that answers each prepare with a new port, as a new launcher would.
  *
- * <p>The JCEF browser itself is unavailable headlessly, so the pane here shows its external-browser
- * card; whether a new URL reaches the embedded browser stays a manual {@code runIde} check
+ * <p>JCEF is unavailable headlessly, so the pane either shows its external-browser card or, where a
+ * test hands it a stand-in {@link PreviewBrowserFactory}, records what it asks of the browser.
+ * Whether JCEF itself shows the new page stays a manual {@code runIde} check
  * ({@code doc/zk-xml-preview-manual-test.md} M2).
  */
 public class ZkXmlSaveRefreshesPreviewTest extends BasePlatformTestCase {
@@ -96,6 +98,66 @@ public class ZkXmlSaveRefreshesPreviewTest extends BasePlatformTestCase {
         assertTrue("a failed re-prepare must show the error card",
                 visibleText(editor.getComponent()).contains("failed to start"));
         saveAndAwaitPrepare(zkXml, "<zk/>", pending, 3);
+    }
+
+    /**
+     * After a re-prepare, the same URL means the same launcher, so the open page is reloaded; a new
+     * URL means a new launcher, and the existing browser is pointed at it rather than rebuilt.
+     */
+    public void testAReprepareReloadsTheSameUrlAndLoadsANewOne() throws Exception {
+        VirtualFile zul = myFixture.addFileToProject("index.zul", "<zk/>").getVirtualFile();
+        VirtualFile zkXml = myFixture.addFileToProject("WEB-INF/zk.xml", "<zk/>").getVirtualFile();
+        List<Consumer<PreviewResult>> pending = holdPrepares();
+        RecordingBrowsers browsers = new RecordingBrowsers();
+
+        ZulPreviewFileEditor editor = new ZulPreviewFileEditor(getProject(), zul, browsers);
+        Disposer.register(getTestRootDisposable(), editor);
+        fireShowingChanged(editor.getComponent());
+        pending.get(0).accept(PreviewResult.ready(FIRST_PORT, "/index.zul").withZkXml(zkXml.getPath()));
+        saveAndAwaitPrepare(zkXml, "<zk><desktop-config/></zk>", pending, 2);
+        pending.get(1).accept(PreviewResult.ready(FIRST_PORT, "/index.zul").withZkXml(zkXml.getPath()));
+        saveAndAwaitPrepare(zkXml, "<zk/>", pending, 3);
+        pending.get(2).accept(PreviewResult.ready(FIRST_PORT + 1, "/index.zul").withZkXml(zkXml.getPath()));
+
+        assertEquals(List.of("create http://localhost:" + FIRST_PORT + "/index.zul", "reload",
+                "load http://localhost:" + (FIRST_PORT + 1) + "/index.zul"), browsers.calls);
+    }
+
+    /** A usable embedded browser that records each call the pane makes on it. */
+    private static final class RecordingBrowsers implements PreviewBrowserFactory {
+        final List<String> calls = new CopyOnWriteArrayList<>();
+
+        @Override
+        public JcefAvailability.Diagnosis unavailability() {
+            return null;
+        }
+
+        @Override
+        public PreviewBrowser create(String url, Consumer<String> onRenderedHtml) {
+            calls.add("create " + url);
+            return new PreviewBrowser() {
+                private final JComponent component = new JPanel();
+
+                @Override
+                public JComponent getComponent() {
+                    return component;
+                }
+
+                @Override
+                public void reload() {
+                    calls.add("reload");
+                }
+
+                @Override
+                public void load(String newUrl) {
+                    calls.add("load " + newUrl);
+                }
+
+                @Override
+                public void dispose() {
+                }
+            };
+        }
     }
 
     private static void saveAndAwaitPrepare(VirtualFile zkXml, String content,

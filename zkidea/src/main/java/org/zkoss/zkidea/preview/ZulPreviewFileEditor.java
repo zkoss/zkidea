@@ -60,9 +60,9 @@ import java.util.List;
  * they were absent from any non-JetBrains boot runtime; a class that mentions them fails
  * <em>verification</em> where they are missing, which killed the whole {@code .zul} editor rather
  * than just the preview (issue #66). Everything JCEF lives behind {@link PreviewBrowser}, reached
- * only through {@link JcefPreviewBrowser#create} once {@link JcefAvailability#probe()} says JCEF is
- * usable. {@code PreviewEditorLinkageTest} guards this by linking the class with the JCEF packages
- * hidden.
+ * only through {@link PreviewBrowserFactory#JCEF} once {@link JcefAvailability#probe()} says JCEF
+ * is usable. {@code PreviewEditorLinkageTest} guards this by linking the class with the JCEF
+ * packages hidden.
  *
  * <p>Teardown: the browser, the refresh {@link MergingUpdateQueue}, and the VFS
  * message-bus connection are all registered with {@code this} as their parent
@@ -87,6 +87,7 @@ final class ZulPreviewFileEditor extends UserDataHolderBase implements FileEdito
     /** Non-null when the embedded browser (JCEF) is unavailable: the why + how-to-fix used by the
      * external-browser fallback card (P1). Null when JCEF is available. */
     private final JcefAvailability.Diagnosis jcefDiagnosis;
+    private final PreviewBrowserFactory browsers;
     private final PropertyChangeSupport propertyChangeSupport = new PropertyChangeSupport(this);
 
     private PreviewBrowser browser;
@@ -107,7 +108,12 @@ final class ZulPreviewFileEditor extends UserDataHolderBase implements FileEdito
     private LightVirtualFile renderedHtmlDump;
 
     ZulPreviewFileEditor(@NotNull Project project, @NotNull VirtualFile file) {
+        this(project, file, PreviewBrowserFactory.JCEF);
+    }
+
+    ZulPreviewFileEditor(@NotNull Project project, @NotNull VirtualFile file, @NotNull PreviewBrowserFactory browsers) {
         this.project = project;
+        this.browsers = browsers;
         this.file = file;
         this.cardLayout = new CardLayout();
         this.component = new JPanel(cardLayout);
@@ -135,7 +141,7 @@ final class ZulPreviewFileEditor extends UserDataHolderBase implements FileEdito
         // When JCEF is unavailable we don't stop here: the preview server still renders over
         // localhost, so we start it anyway and offer an external-browser fallback once it's READY
         // (see startPreview). The diagnosis explains *why* the in-pane browser is missing (P1).
-        this.jcefDiagnosis = JcefAvailability.probe();
+        this.jcefDiagnosis = browsers.unavailability();
 
         cardLayout.show(component, CARD_LOADING);
         MergingUpdateQueue refreshQueue = new MergingUpdateQueue(
@@ -165,7 +171,7 @@ final class ZulPreviewFileEditor extends UserDataHolderBase implements FileEdito
 
     /**
      * Asks for the preview, the first time the pane shows and again after each saved {@code zk.xml}
-     * (#81 D20). Only the newest request's outcome is shown: a newer request can stop the launcher
+     * (#81). Only the newest request's outcome is shown: a newer request can stop the launcher
      * an older one waits on, and the older one's error may arrive last.
      */
     private void startPreview() {
@@ -209,9 +215,9 @@ final class ZulPreviewFileEditor extends UserDataHolderBase implements FileEdito
     }
 
     /**
-     * Puts the render in the pane. The browser is built through {@link JcefPreviewBrowser}'s
-     * factory, so this method -- and therefore this class -- carries no JCEF type of its own
-     * (issue #66; see the class comment).
+     * Puts the render in the pane. The browser is built through {@link PreviewBrowserFactory}, so
+     * this method -- and therefore this class -- carries no JCEF type of its own (issue #66; see the
+     * class comment).
      *
      * <p>Building it can still fail on an IDE where JCEF is present and reports itself supported:
      * the native side may not start. Nothing catches a throw from here otherwise -- this runs in
@@ -222,7 +228,7 @@ final class ZulPreviewFileEditor extends UserDataHolderBase implements FileEdito
      */
     private void showRender(String url) {
         try {
-            browser = JcefPreviewBrowser.create(url, this::showRenderedHtml);
+            browser = browsers.create(url, this::showRenderedHtml);
         } catch (Throwable failure) {
             showExternalBrowserFallback(JcefAvailability.initializationFailed(failure), url);
             return;
@@ -319,7 +325,7 @@ final class ZulPreviewFileEditor extends UserDataHolderBase implements FileEdito
      * file is written to disk).
      *
      * <p>A saved, created, deleted or renamed {@code WEB-INF/zk.xml} of this pane's docroot goes
-     * through the same queue but prepares the preview again (#81 D20): the launcher read the old
+     * through the same queue but prepares the preview again (#81): the launcher read the old
      * file at startup, so only a new launcher shows the change.
      *
      * <p>Refreshes via {@code reload()} rather than {@code loadURL(previewUrl)}. The URL changes only
