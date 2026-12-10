@@ -213,6 +213,18 @@ public class CustomAttributesCompletionTest extends BasePlatformTestCase {
                 "<zk>\n  <custom-attributes org.zkoss.zul.grid.responsive=\"<caret>\"/>\n</zk>\n");
     }
 
+    // 'org.zkoss.zul.listbox.rod' also matches 'org.zkoss.zul.listbox.initRodSize', so a popup opens.
+    public void testTypingEqualsAfterFullListboxRod_insertsOneEqualsAndQuotes() {
+        myFixture.configureByText("test.zul",
+                "<zk>\n  <custom-attributes org.zkoss.zul.listbox.rod<caret>/>\n</zk>\n");
+        assertNotNull("expected a completion popup", myFixture.completeBasic());
+        selectCurrentItem("org.zkoss.zul.listbox.rod");
+
+        myFixture.type("=");
+
+        myFixture.checkResult("<zk>\n  <custom-attributes org.zkoss.zul.listbox.rod=\"<caret>\"/>\n</zk>\n");
+    }
+
     public void testTypingDotInName_keepsTheLookupOpen() {
         myFixture.configureByText("test.zul", "<zk>\n  <custom-attributes org<caret>/>\n</zk>\n");
         assertNotNull("expected a completion popup", myFixture.completeBasic());
