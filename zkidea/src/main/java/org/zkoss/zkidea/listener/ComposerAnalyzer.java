@@ -28,14 +28,22 @@ import com.intellij.psi.util.PsiTreeUtil;
  * per class until any PSI changes.
  * <p>
  * Like ZK, which reflects over {@code Class.getMethods()}, only public methods count, and an
- * overriding method replaces the one it overrides. Methods ZK itself declares, such as
- * {@code GenericEventListener.onEvent}, are not user handlers even though their names pass
+ * overriding method replaces the one it overrides. Methods of ZK's composer base classes, such
+ * as {@code GenericEventListener.onEvent}, are not user handlers even though their names pass
  * ZK's event name check.
  */
 final class ComposerAnalyzer {
 
-    /** The package of ZK's own classes. */
-    static final String ZK_PACKAGE = "org.zkoss.";
+    /**
+     * ZK's composer base classes. Only these are excluded by name: application composers may
+     * live under {@code org.zkoss} too (ZK's own test and demo apps do).
+     */
+    private static final Set<String> ZK_COMPOSER_BASES = Set.of(
+            "org.zkoss.zk.ui.event.GenericEventListener",
+            "org.zkoss.zk.ui.util.GenericComposer",
+            "org.zkoss.zk.ui.util.GenericAutowireComposer",
+            "org.zkoss.zk.ui.util.GenericForwardComposer",
+            "org.zkoss.zk.ui.select.SelectorComposer");
 
     /** {@code ConventionWires.addForwards}: the separator, and its least index in a name. */
     private static final char FORWARD_SEPARATOR = '$';
@@ -101,7 +109,7 @@ final class ComposerAnalyzer {
         return Arrays.stream(composer.getAllMethods())
                 .filter(visible::contains)
                 .filter(method -> method.hasModifierProperty(PsiModifier.PUBLIC))
-                .filter(method -> !isDeclaredByZk(method))
+                .filter(method -> !isDeclaredByZkComposerBase(method))
                 .toList();
     }
 
@@ -153,7 +161,7 @@ final class ComposerAnalyzer {
         for (PsiMethod method : composer.getAllMethods()) {
             ProgressManager.checkCanceled();
             PsiCodeBlock body = method.getBody();
-            if (body == null || isDeclaredByZk(method)) {
+            if (body == null || isDeclaredByZkComposerBase(method)) {
                 continue;
             }
             List<String> calls = PsiTreeUtil.findChildrenOfType(body, PsiMethodCallExpression.class)
@@ -169,9 +177,8 @@ final class ComposerAnalyzer {
         return found;
     }
 
-    private static boolean isDeclaredByZk(PsiMethod method) {
+    private static boolean isDeclaredByZkComposerBase(PsiMethod method) {
         PsiClass owner = method.getContainingClass();
-        String ownerName = owner == null ? null : owner.getQualifiedName();
-        return ownerName != null && ownerName.startsWith(ZK_PACKAGE);
+        return owner != null && ZK_COMPOSER_BASES.contains(owner.getQualifiedName());
     }
 }

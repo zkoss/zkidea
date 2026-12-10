@@ -27,6 +27,8 @@ final class ComposerListeners {
 
     static final String APPLY_ATTRIBUTE = "apply";
 
+    /** Registers no handler of the page: MVVM commands are listed from the bindings instead. */
+    private static final String BIND_COMPOSER = "org.zkoss.bind.BindComposer";
     private static final String EL_START = "${";
     private static final String COMPOSER_DETAIL = "composer";
     private static final String LISTEN_DETAIL = "@Listen";
@@ -71,8 +73,8 @@ final class ComposerListeners {
             output.accept(applied.tag(), dynamicEntry(applied.apply(), APPLY_DETAIL + className));
             return;
         }
-        if (className.startsWith(ComposerAnalyzer.ZK_PACKAGE)) {
-            return; // ZK's own composers, such as BindComposer, register no handler of the page
+        if (BIND_COMPOSER.equals(className)) {
+            return;
         }
         PsiClass composer = JavaPsiFacade.getInstance(applied.tag().getProject())
                 .findClass(className, GlobalSearchScope.allScope(applied.tag().getProject()));

@@ -107,6 +107,25 @@ public class ComposerListenerTest extends LightJavaCodeInsightFixtureTestCase {
         assertEmpty(model().entriesOf(tag("win")));
     }
 
+    public void testApplicationComposerInAZkossPackageIsAnalysed() {
+        myFixture.addClass("package org.zkoss.demo;\n" +
+                           "import org.zkoss.zk.ui.util.GenericForwardComposer;\n" +
+                           "public class DemoComposer extends GenericForwardComposer {\n" +
+                           "    public void onOK() { }\n" +
+                           "    public void onClick$btn() { }\n" +
+                           "    public void init(org.zkoss.zk.ui.Component comp) {\n" +
+                           "        comp.addEventListener(\"onClick\", null);\n" +
+                           "    }\n" +
+                           "}\n");
+        configure("<window id=\"win\" apply=\"org.zkoss.demo.DemoComposer\">\n" +
+                  "    <button id=\"btn\"/>\n" +
+                  "</window>\n");
+
+        assertEquals(List.of(ListenerSource.COMPOSER_METHOD, ListenerSource.PROGRAMMATIC),
+                model().entriesOf(tag("win")).stream().map(ListenerEntry::source).toList());
+        assertEquals(ListenerSource.FORWARD_METHOD, single(tag("btn")).source());
+    }
+
     public void testFrameworkOnEventMethodIsNoListener() {
         addComposer("OrderComposer", "GenericForwardComposer", "");
         configure("<window id=\"win\" apply=\"com.example.OrderComposer\"/>\n");
