@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- #68: a redirect to another page of the same docroot, which the preview can serve. -->
+<zk xmlns="http://www.zkoss.org/2005/zul">
+    <zscript>Executions.sendRedirect("/redirect/landing.zul");</zscript>
+</zk>

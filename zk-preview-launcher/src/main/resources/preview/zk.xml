@@ -9,6 +9,9 @@
   declares, and a project file ZK rejects cannot take them along.
   Isolation is the default and the only mode the IntelliJ plugin uses.
 
+  It also registers RedirectRecorder, in every mode, which records where a page
+  navigated to during its first paint so the launcher can explain it (#68).
+
   It can be turned off, which runs the project's real Composers/ViewModels: the
   supported CLI option "isolation off" (P0-2, reached from the zul-writer skill as
   "run controllers"), or process-wide with -Dzkpreview.isolation=false, which the
@@ -27,5 +30,8 @@
     </system-config>
     <listener>
         <listener-class>org.zkoss.zkpreview.hooks.PlaceholderInjector</listener-class>
+    </listener>
+    <listener>
+        <listener-class>org.zkoss.zkpreview.hooks.RedirectRecorder</listener-class>
     </listener>
 </zk>

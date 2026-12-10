@@ -9,6 +9,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Paths;
 import java.util.Locale;
+import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -228,6 +229,65 @@ class ErrorPageRendererTest {
     void errorCardMatchesItsStoredOutput(ErrorPageGolden golden) throws Exception {
         String expected = Files.readString(Paths.get("src/test/resources/golden", golden.fileName()));
         assertEquals(expected, golden.render());
+    }
+
+    // --- #68: the notice cards share the error card's page and report section. ---
+
+    @Test
+    void redirectCard_namesTheTargetAndThePageAndSaysWhyNothingIsServed() {
+        String html = ErrorPageRenderer.renderRedirect(
+                new ErrorPageRenderer.Redirect("/error.zul", "/app/home"), "Plugin: ZKIdea 0.8.0", "<zk/>");
+
+        assertTrue(html.contains("<pre class=\"msg\">/app/home</pre>"), () -> "the target must be named: " + html);
+        assertTrue(html.contains("/error.zul"), () -> "the page that navigated must be named: " + html);
+        assertTrue(html.contains("no application routing"), () -> "the card must say why: " + html);
+        assertTrue(html.contains("Report this issue on GitHub"), () -> "the report link must be offered: " + html);
+        assertTrue(html.contains(ErrorPageRenderer.REDIRECT_REPORT_HINT),
+                () -> "the hint must say what this report carries: " + html);
+        assertTrue(html.contains(URLEncoder.encode("Redirect target: /app/home", StandardCharsets.UTF_8)),
+                () -> "the report must carry the target: " + html);
+    }
+
+    @Test
+    void redirectCard_escapesTheTargetAndThePage() {
+        String html = ErrorPageRenderer.renderRedirect(
+                new ErrorPageRenderer.Redirect("/<b>p.zul", "\"/><script>x</script>"), null, null);
+
+        assertFalse(html.contains("<script>x") || html.contains("<b>p"), () -> "nothing may be injected: " + html);
+        assertTrue(html.contains("&quot;/&gt;&lt;script&gt;x&lt;/script&gt;"), () -> "target escaped: " + html);
+        assertTrue(html.contains("/&lt;b&gt;p.zul"), () -> "page escaped: " + html);
+    }
+
+    @Test
+    void unroutedCard_namesThePathAndLinksBackOnlyWhenGivenALink() {
+        String withLink = ErrorPageRenderer.renderUnrouted("/app/home", Optional.of("/pages/a.zul?x=1&y=2"));
+        String without = ErrorPageRenderer.renderUnrouted("/app/home", Optional.empty());
+
+        assertTrue(withLink.contains("<pre class=\"msg\">/app/home</pre>"), withLink);
+        assertTrue(withLink.contains("no application routing"), withLink);
+        assertTrue(withLink.contains("href=\"/pages/a.zul?x=1&amp;y=2\""), () -> "escaped back link: " + withLink);
+        assertFalse(without.contains("<a "), () -> "no link without a page to go back to: " + without);
+        assertFalse(withLink.contains("github.com"), () -> "nothing to report about an address: " + withLink);
+    }
+
+    @Test
+    void unroutedCard_escapesThePath() {
+        String html = ErrorPageRenderer.renderUnrouted("/<script>x", Optional.of("/a\"><b>.zul"));
+
+        assertFalse(html.contains("<script>x") || html.contains("<b>.zul"), html);
+        assertTrue(html.contains("/&lt;script&gt;x"), html);
+    }
+
+    @Test
+    void notFoundCard_namesThePathAndTheDocroot() {
+        String html = ErrorPageRenderer.renderNotFound("/no-such-page.zul", Optional.of("/home/u/<app>"));
+
+        assertTrue(html.contains("<pre class=\"msg\">/no-such-page.zul</pre>"), html);
+        assertTrue(html.contains("not found in this docroot"), html);
+        assertTrue(html.contains("/home/u/&lt;app&gt;"), () -> "the docroot must be named, escaped: " + html);
+        assertFalse(html.contains("github.com"), html);
+        assertFalse(ErrorPageRenderer.renderNotFound("/x.zul", Optional.empty()).contains("docroot:"),
+                "no docroot line when the docroot is unknown");
     }
 
     // --- #101: the clipboard report is a JS string literal inside an inline <script>; report

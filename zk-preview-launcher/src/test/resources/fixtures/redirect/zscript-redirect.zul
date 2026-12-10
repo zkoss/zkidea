@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- #68: a zscript redirect; ZK still composes and serializes the rest of the page. -->
+<zk xmlns="http://www.zkoss.org/2005/zul">
+    <zscript>Executions.sendRedirect("/");</zscript>
+    <label value="ZSCRIPTPAGEBODY"/>
+</zk>

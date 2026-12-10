@@ -11,6 +11,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.OptionalInt;
 import java.util.concurrent.ExecutorService;
@@ -25,12 +26,16 @@ import java.util.regex.Pattern;
  * Dispatch:
  * <ul>
  *   <li>{@code GET *.zul} -> page render; no such page -> the status ZK answered with
- *       ({@code 404}) and a plain-text line naming the path and the docroot</li>
+ *       ({@code 404}) and a plain-text line naming the path and the docroot, or for a document
+ *       navigation a "not found in this docroot" card; a page that navigated away during its
+ *       first paint -> a {@code 302} to another {@code .zul} of this origin, else a notice card
+ *       naming the target (#68)</li>
  *   <li>{@code GET /zkau/web/*} -> resource (extendlet-processed JS/CSS)</li>
  *   <li>{@code POST /zkau} -> benign AU stub (first paint never issues an AU round-trip)</li>
  *   <li>{@code GET|HEAD <anything else>} -> a regular file from the {@code --webapp} docroot,
  *       confined to it; other methods on such a file get {@code 405}</li>
- *   <li>anything left -> empty {@code 404}</li>
+ *   <li>anything left -> {@code 404}: a card saying nothing is served there for a document
+ *       navigation (#68), else an empty body</li>
  * </ul>
  *
  * <p>Order is precedence, and the docroot route is deliberately last: a {@code .zul} is always
@@ -49,6 +54,13 @@ public final class PreviewHttpServer {
     // runaway can't spawn unlimited threads; safe for concurrency because each render now uses its
     // own session/request/response (see the engines' newSession(), review item L1).
     private static final int HANDLER_THREADS = 8;
+
+    private static final int HTTP_OK = 200;
+    private static final int HTTP_FOUND = 302;
+    private static final int HTTP_NOT_FOUND = 404;
+
+    /** Names the target of a redirect the preview explained instead of following (#68). */
+    private static final String REDIRECT_HEADER = "X-ZK-Preview-Redirect";
 
     private final HttpServer httpServer;
     private final ExecutorService executor;
@@ -137,13 +149,12 @@ public final class PreviewHttpServer {
         reportControllers(exchange, r);
         if (r.isNotServed()) {
             // Before isSuccess(), and before anything reads getError(): a page that is not
-            // there has no error to render (#71).
-            send(exchange, r.getNotServedStatus(), "text/plain;charset=UTF-8",
-                    notServedBody(r));
+            // there has no error to render (#71). Likewise a page that redirected (#68).
+            sendNotServed(exchange, r, path);
+        } else if (r.isRedirected()) {
+            sendRedirected(exchange, new ErrorPageRenderer.Redirect(path, r.getRedirectTarget().orElseThrow()));
         } else if (r.isSuccess()) {
-            send(exchange, 200, "text/html;charset=UTF-8",
-                    withConfigNotice(withCanvasBackground(r.getHtml()), engine.configWarning())
-                            .getBytes(StandardCharsets.UTF_8));
+            sendHtml(exchange, HTTP_OK, withCanvasBackground(r.getHtml()));
         } else {
             // Serve a formatted HTML error page so the browser shows a readable error,
             // not the raw 500 JSON it used to paint verbatim (a broken .zul is the most
@@ -158,16 +169,82 @@ public final class PreviewHttpServer {
         }
     }
 
+    /** A page served by this handler, with the project zk.xml notice when there is one (#81). */
+    private void sendHtml(HttpExchange exchange, int status, String html) throws IOException {
+        send(exchange, status, "text/html;charset=UTF-8",
+                withConfigNotice(html, engine.configWarning()).getBytes(StandardCharsets.UTF_8));
+    }
+
+    /**
+     * A page that is not there. A document navigation to a missing page gets a card the pane can
+     * show (#68); everything else keeps #71's plain-text line, which {@code preview-zul.py} reads.
+     * Only a {@code 404} means "not in this docroot", so ZK's other statuses keep the line too.
+     */
+    private void sendNotServed(HttpExchange exchange, RenderResult r, String path) throws IOException {
+        if (r.getNotServedStatus() == HTTP_NOT_FOUND && isDocumentNavigation(exchange)) {
+            Optional<String> docroot = Optional.ofNullable(webappDir)
+                    .map(dir -> dir.toAbsolutePath().normalize().toString());
+            sendHtml(exchange, HTTP_NOT_FOUND, ErrorPageRenderer.renderNotFound(path, docroot));
+            return;
+        }
+        send(exchange, r.getNotServedStatus(), "text/plain;charset=UTF-8", notServedBody(r));
+    }
+
+    /**
+     * A page that navigated away during its first paint (#68). Another {@code .zul} of this origin
+     * is followed, as the pane did before; anything else is explained on the first paint, since the
+     * preview has nothing to serve there. {@code 200} rather than an error status: the page did not
+     * fail, and {@code preview-zul.py} then captures the notice like any other page. The header
+     * names the target for a caller that does not read the body.
+     */
+    private void sendRedirected(HttpExchange exchange, ErrorPageRenderer.Redirect redirect) throws IOException {
+        if (PreviewNavigation.isSameOriginZul(redirect.target())) {
+            exchange.getResponseHeaders().set("Location", redirect.target());
+            send(exchange, HTTP_FOUND, "text/plain;charset=UTF-8", new byte[0]);
+            return;
+        }
+        String header = headerSafe(redirect.target());
+        if (header != null) {
+            exchange.getResponseHeaders().set(REDIRECT_HEADER, header);
+        }
+        sendHtml(exchange, HTTP_OK,
+                ErrorPageRenderer.renderRedirect(redirect, reportEnv, readZulSource(redirect.zulPath())));
+    }
+
     private void handleDocrootFile(HttpExchange exchange, String method) throws IOException {
         Path file = staticFile(exchange.getRequestURI().getRawPath());
         if (file == null) {
-            send(exchange, 404, "text/plain;charset=UTF-8", new byte[0]);
+            sendNothingServed(exchange);
         } else if ("GET".equalsIgnoreCase(method) || "HEAD".equalsIgnoreCase(method)) {
             sendStaticFile(exchange, file);
         } else {
             exchange.getResponseHeaders().set("Allow", "GET, HEAD");
             send(exchange, 405, "text/plain;charset=UTF-8", new byte[0]);
         }
+    }
+
+    /**
+     * The answer for a path nothing serves. A document navigation -- the previewed page sent the pane
+     * here, by a link, a form or a redirect -- gets a card saying so instead of Chromium's own "page
+     * can't be found" (#68); any other request keeps the empty 404, so a missing image stays a
+     * broken image. The card names only the request path, so a refused path and a missing one read
+     * the same.
+     */
+    private static void sendNothingServed(HttpExchange exchange) throws IOException {
+        if (!isDocumentNavigation(exchange)) {
+            send(exchange, HTTP_NOT_FOUND, "text/plain;charset=UTF-8", new byte[0]);
+            return;
+        }
+        String path = Objects.requireNonNullElse(exchange.getRequestURI().getPath(), "");
+        Optional<String> backLink = PreviewNavigation.backLink(
+                exchange.getRequestHeaders().getFirst("Referer"), exchange.getRequestHeaders().getFirst("Host"));
+        noStore(exchange);
+        send(exchange, HTTP_NOT_FOUND, "text/html;charset=UTF-8",
+                ErrorPageRenderer.renderUnrouted(path, backLink).getBytes(StandardCharsets.UTF_8));
+    }
+
+    private static boolean isDocumentNavigation(HttpExchange exchange) {
+        return PreviewNavigation.isDocumentNavigation(exchange.getRequestHeaders().getFirst("Sec-Fetch-Dest"));
     }
 
     /**

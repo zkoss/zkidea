@@ -49,6 +49,12 @@ public abstract class AbstractRenderEngine implements RenderEngine {
     /** Longest controller-failure line put on a response header / into a warning. */
     private static final int FAILURE_LINE_LIMIT = 300;
 
+    /** The hooks' {@code ExecutionCleanup} that records a first-paint {@code sendRedirect} (#68). */
+    private static final String REDIRECT_RECORDER = "org.zkoss.zkpreview.hooks.RedirectRecorder";
+
+    private static final int FIRST_REDIRECT_STATUS = 300;
+    private static final int FIRST_NON_REDIRECT_STATUS = 400;
+
     private final ScopedZkClassLoader zkLoader;
     private final ControllerPolicy controllerPolicy;
     /** {@code IsolationScope.set(boolean)} / {@code .clear()} on the hooks classes, reached by
@@ -57,6 +63,8 @@ public abstract class AbstractRenderEngine implements RenderEngine {
      * cannot -- link against them. */
     private final Method isolationScopeSet;
     private final Method isolationScopeClear;
+    /** {@code RedirectRecorder.TARGET_ATTRIBUTE}, read from the hooks class for the same reason. */
+    private final String redirectTargetAttribute;
     /** Shared mock context created by the subclass; downcast back to the adapter type inside the seams. */
     protected final MockServletContextCore servletContext;
     private final Object layoutServlet;
@@ -103,6 +111,8 @@ public abstract class AbstractRenderEngine implements RenderEngine {
             Class<?> scopeCls = zkLoader.loadClass("org.zkoss.zkpreview.hooks.IsolationScope");
             isolationScopeSet = scopeCls.getMethod("set", boolean.class);
             isolationScopeClear = scopeCls.getMethod("clear");
+            redirectTargetAttribute = (String) zkLoader.loadClass(REDIRECT_RECORDER)
+                    .getField("TARGET_ATTRIBUTE").get(null);
         } catch (ReflectiveOperationException e) {
             throw new IllegalStateException("Failed to bootstrap the ZK mock webapp", e);
         } finally {
@@ -212,11 +222,7 @@ public abstract class AbstractRenderEngine implements RenderEngine {
             headers.forEach(req::setHeader);
             MockHttpServletResponseCore resp = createResponse();
             layoutServiceMethod.invoke(layoutServlet, req, resp);
-            int status = resp.getStatus();
-            if (status >= 400) {
-                return pageNotServed(zulPath, status);
-            }
-            return RenderResult.success(resp.getContent());
+            return servedOutcome(zulPath, req, resp);
         } catch (InvocationTargetException e) {
             return RenderResult.failure(ErrorMapper.map(zulPath, e.getCause() != null ? e.getCause() : e));
         } catch (Exception e) {
@@ -230,6 +236,41 @@ public abstract class AbstractRenderEngine implements RenderEngine {
             }
             Thread.currentThread().setContextClassLoader(prev);
         }
+    }
+
+    /**
+     * What a completed {@code service()} call produced: no page, a page that navigated away during
+     * its first paint (#68), or the rendered HTML exactly as ZK wrote it.
+     */
+    private RenderResult servedOutcome(String zulPath, MockHttpServletRequestCore req,
+            MockHttpServletResponseCore resp) {
+        if (resp.getStatus() >= FIRST_NON_REDIRECT_STATUS) {
+            return pageNotServed(zulPath, resp.getStatus());
+        }
+        return redirectTarget(req, resp)
+                .map(RenderResult::redirected)
+                .orElseGet(() -> RenderResult.success(resp.getContent()));
+    }
+
+    /**
+     * Where the page navigated to, if it did. ZK's own {@code Executions.sendRedirect} is not an
+     * HTTP redirect on a first paint -- ZK aborts and writes a client {@code redirect} command -- so
+     * it is read from the hooks' {@code RedirectRecorder}. The bootstrap script is not scraped: the
+     * command is escaped differently by ZK 9 and ZK 10/11, and a page's own text may contain the
+     * word. A servlet-level {@code sendRedirect} is the 3xx and {@code Location} it recorded.
+     */
+    private Optional<String> redirectTarget(MockHttpServletRequestCore req, MockHttpServletResponseCore resp) {
+        Object recorded = req.getAttribute(redirectTargetAttribute);
+        if (recorded instanceof String) {
+            return Optional.of((String) recorded);
+        }
+        int status = resp.getStatus();
+        String location = resp.getHeader("Location");
+        boolean servletRedirect = status >= FIRST_REDIRECT_STATUS && status < FIRST_NON_REDIRECT_STATUS;
+        if (servletRedirect && location != null && !location.isEmpty()) {
+            return Optional.of(location);
+        }
+        return Optional.empty();
     }
 
     /**
@@ -281,7 +322,8 @@ public abstract class AbstractRenderEngine implements RenderEngine {
             Future<RenderResult> attempt = oneShot.submit(() -> renderOnce(zulPath, false, headers));
             try {
                 RenderResult r = attempt.get(controllerPolicy.timeoutSeconds(), TimeUnit.SECONDS);
-                if (r.isSuccess()) {
+                if (r.isSuccess() || r.isRedirected()) {
+                    // A redirect is the page's own outcome, not a failure to retry (#68).
                     return r.withControllers(ControllerOutcome.EXECUTED, null);
                 }
                 if (r.isNotServed()) {
@@ -343,7 +385,8 @@ public abstract class AbstractRenderEngine implements RenderEngine {
         // The retry carries the same headers as the first attempt: a header-dependent page must not
         // render a different DOM just because the controllers-on attempt failed (P2-8).
         RenderResult isolated = renderOnce(zulPath, true, headers);
-        if (!isolated.isSuccess()) {
+        // A retry that redirects did not fail: the failure was the controllers' (#68).
+        if (!isolated.isSuccess() && !isolated.isRedirected()) {
             System.err.println("[zk-preview] the isolated retry of " + zulPath
                     + " failed too, so the failure is not controller-caused; reporting it as-is."
                     + " The controllers-on attempt said: " + failure);

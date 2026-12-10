@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- #68 control: the word redirect in a page's own text is not a redirect. -->
+<zk xmlns="http://www.zkoss.org/2005/zul">
+    <label value="MENTIONSPAGEBODY redirect sendRedirect zAu.cmd0.redirect"/>
+</zk>
