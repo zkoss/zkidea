@@ -311,12 +311,16 @@ public abstract class AbstractRenderEngine implements RenderEngine {
     @Override
     public RenderResult renderZul(String zulPath, Map<String, String> headers) {
         return controllerPolicy.runControllers()
-                ? renderWithControllers(zulPath, headers)
-                : renderWithoutControllers(zulPath, headers);
+                ? renderFailSoft(zulPath, headers)
+                : renderDirect(zulPath, headers);
     }
 
-    /** Renders once on the calling thread, isolated unless the property says otherwise: no executor, no budget. */
-    private RenderResult renderWithoutControllers(String zulPath, Map<String, String> headers) {
+    /**
+     * Renders once on the calling thread with no executor, budget or retry: isolated when the
+     * policy pins it or -Dzkpreview.isolation is not false; otherwise the controllers run raw
+     * (the AC-4 canary).
+     */
+    private RenderResult renderDirect(String zulPath, Map<String, String> headers) {
         // A policy that asked for isolation explicitly (--isolation on, ControllerPolicy.of
         // with runControllers=false) means it: it must win over the process-wide property.
         // Only the un-asked-for default falls through to the property, so the AC-4 canary --
@@ -328,8 +332,11 @@ public abstract class AbstractRenderEngine implements RenderEngine {
                 isolated || r.isNotServed() ? ControllerOutcome.SKIPPED : ControllerOutcome.EXECUTED, null);
     }
 
-    /** Runs the controllers-on attempt on a one-shot thread within the budget, retrying isolated on any failure. */
-    private RenderResult renderWithControllers(String zulPath, Map<String, String> headers) {
+    /**
+     * Runs the controllers on a one-shot thread within the budget and retries isolated on any
+     * failure; a missing page is terminal and not retried.
+     */
+    private RenderResult renderFailSoft(String zulPath, Map<String, String> headers) {
         ExecutorService oneShot = Executors.newSingleThreadExecutor(controllerThreadFactory());
         try {
             Future<RenderResult> attempt = oneShot.submit(() -> renderOnce(zulPath, false, headers));
@@ -354,20 +361,23 @@ public abstract class AbstractRenderEngine implements RenderEngine {
         }
     }
 
-    /** Decides what a completed controllers-on attempt reports: kept as is, or retried isolated. */
-    private RenderResult settleControllersAttempt(String zulPath, Map<String, String> headers, RenderResult attempt) {
-        if (attempt.isSuccess() || attempt.isRedirected()) {
+    /**
+     * Decides what a completed controllers-on attempt reports: stamped EXECUTED on success or
+     * redirect, SKIPPED when there is no page, and retried isolated on any other failure.
+     */
+    private RenderResult settleControllersAttempt(String zulPath, Map<String, String> headers, RenderResult result) {
+        if (result.isSuccess() || result.isRedirected()) {
             // A redirect is the page's own outcome, not a failure to retry (#68).
-            return attempt.withControllers(ControllerOutcome.EXECUTED, null);
+            return result.withControllers(ControllerOutcome.EXECUTED, null);
         }
-        if (attempt.isNotServed()) {
+        if (result.isNotServed()) {
             // Terminal, and never retried: there is no page, so no controller can have
             // caused it and a second attempt would find the same nothing. Retrying would
             // also print "the isolated retry failed too" over a file that does not exist,
             // sending the reader to look for a fault instead of a typo (#71).
-            return attempt.withControllers(ControllerOutcome.SKIPPED, null);
+            return result.withControllers(ControllerOutcome.SKIPPED, null);
         }
-        return retryIsolated(zulPath, headers, controllerFailureLine(attempt.getError()));
+        return retryIsolated(zulPath, headers, controllerFailureLine(result.getError()));
     }
 
     @Override
