@@ -1,6 +1,7 @@
 package org.zkoss.zkpreview.mockcore;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.w3c.dom.Document;
@@ -9,10 +10,15 @@ import org.w3c.dom.Node;
 import org.w3c.dom.NodeList;
 
 import javax.xml.parsers.DocumentBuilderFactory;
+import javax.xml.transform.TransformerFactory;
 import javax.xml.xpath.XPathConstants;
 import javax.xml.xpath.XPathFactory;
 import java.io.ByteArrayInputStream;
+import java.net.URL;
+import java.net.URLClassLoader;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
@@ -21,7 +27,8 @@ import static org.junit.jupiter.api.Assertions.*;
 
 /**
  * T8 (#81): the pure filter over the project's {@code WEB-INF/zk.xml}. Only allow-listed settings
- * survive; the isolation hooks are served from a file of their own and never appear here.
+ * survive; the isolation hooks are served from a file of their own and never appear here. The same
+ * filter covers the project's classpath {@code metainfo/zk/zk.xml} (#116).
  */
 class ProjectZkXmlOverlayTest {
 
@@ -308,6 +315,117 @@ class ProjectZkXmlOverlayTest {
 
         assertEquals(List.of(), topLevelNames(filtered.xml()));
         assertTrue(filtered.warning().isEmpty(), () -> "unexpected warning: " + filtered.warning());
+    }
+
+    // ---- #116: a project's classpath metainfo/zk/zk.xml --------------------------------------
+
+    private static final String CLASSPATH_SOURCE = "/project/target/classes/metainfo/zk/zk.xml";
+
+    /** ZK's ClassLocator orders classpath files by these two, and rejects a file without a name. */
+    @Test
+    void classpathFileKeepsItsConfigNameAndDependsAndOnlyTheAllowedSettings() throws Exception {
+        String filtered = filterClasspath("<zk><config-name>probe</config-name><depends>zul,zkex</depends>"
+                + "<listener><listener-class>org.example.Listener</listener-class></listener>"
+                + "<desktop-config><theme-uri>/css/a.css</theme-uri></desktop-config>"
+                + libraryProperty("org.zkoss.zk.config.path", "/WEB-INF/elsewhere.xml")
+                + "</zk>").xml().orElseThrow();
+
+        assertEquals(List.of("config-name", "depends", "desktop-config"), topLevelNames(filtered), filtered);
+        assertEquals("probe", text(filtered, "/zk/config-name"));
+        assertEquals("zul,zkex", text(filtered, "/zk/depends"));
+        assertEquals("/css/a.css", text(filtered, "/zk/desktop-config/theme-uri"));
+    }
+
+    @Test
+    void webInfFileStillDropsConfigNameAndDepends() throws Exception {
+        String filtered = filteredXml("<zk><config-name>probe</config-name><depends>zul</depends></zk>");
+
+        assertEquals(List.of(), topLevelNames(filtered), filtered);
+    }
+
+    /**
+     * ZK's {@code XMLResource} throws on a classpath file without a non-empty {@code <config-name>},
+     * and that aborts the whole enumeration, ZK's own files included; so the file is dropped.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "<zk><desktop-config><theme-uri>/a.css</theme-uri></desktop-config></zk>",
+            "<zk><config-name> </config-name></zk>",
+            "<zk><config-name><b>probe</b></config-name></zk>",
+            "<zk xmlns:x=\"urn:example\"><x:config-name>probe</x:config-name></zk>"})
+    void classpathFileWithoutAConfigNameIsDroppedWithAWarning(String project) {
+        ProjectZkXmlOverlay.FilteredClasspathZkXml filtered = filterClasspath(project);
+
+        assertTrue(filtered.xml().isEmpty(), () -> "expected the file to be dropped: " + filtered.xml());
+        assertWarningNamesTheClasspathFile(filtered, "config-name");
+    }
+
+    @Test
+    void unparseableClasspathFileIsDroppedWithAWarning() {
+        ProjectZkXmlOverlay.FilteredClasspathZkXml filtered =
+                filterClasspath("<zk><config-name>probe</config-name><desktop-config></zk>");
+
+        assertTrue(filtered.xml().isEmpty(), () -> "expected the file to be dropped: " + filtered.xml());
+        assertWarningNamesTheClasspathFile(filtered, "could not be read");
+    }
+
+    @Test
+    void xml11ClasspathFileIsDroppedWithAWarning() {
+        ProjectZkXmlOverlay.FilteredClasspathZkXml filtered =
+                filterClasspath("<?xml version=\"1.1\"?><zk><config-name>probe</config-name></zk>");
+
+        assertTrue(filtered.xml().isEmpty(), () -> "expected the file to be dropped: " + filtered.xml());
+        assertWarningNamesTheClasspathFile(filtered, "1.1");
+    }
+
+    @Test
+    void settingZkWouldRejectInAClasspathFileIsReportedUnderThatFile() throws Exception {
+        ProjectZkXmlOverlay.FilteredClasspathZkXml filtered = filterClasspath("<zk><config-name>probe</config-name>"
+                + "<device-config><embed>no device type</embed></device-config></zk>");
+
+        assertEquals(List.of("config-name"), topLevelNames(filtered.xml().orElseThrow()));
+        assertWarningNamesTheClasspathFile(filtered, "device-config");
+    }
+
+    /**
+     * The filter runs with the project's class loader as the thread context loader, and JAXP looks
+     * up its factories there. A project jar naming its own parser (xerces, saxon) must not get it
+     * used, or project code would run while the untrusted file is read.
+     */
+    @Test
+    void parserProvidersFromTheContextLoaderAreNotUsed(@TempDir Path temp) throws Exception {
+        Path services = Files.createDirectories(temp.resolve("META-INF/services"));
+        Files.writeString(services.resolve(DocumentBuilderFactory.class.getName()), "com.example.ProjectParser");
+        Files.writeString(services.resolve(TransformerFactory.class.getName()), "com.example.ProjectTransformer");
+        String project = "<zk><config-name>repro</config-name>"
+                + "<device-config><device-type>ajax</device-type><embed>x</embed></device-config></zk>";
+
+        String webInf;
+        String classpath;
+        Thread thread = Thread.currentThread();
+        ClassLoader previous = thread.getContextClassLoader();
+        try (URLClassLoader projectLoader = new URLClassLoader(new URL[] {temp.toUri().toURL()}, null)) {
+            thread.setContextClassLoader(projectLoader);
+            webInf = filteredXml(project);
+            classpath = filterClasspath(project).xml().orElseThrow();
+        } finally {
+            thread.setContextClassLoader(previous);
+        }
+
+        assertEquals("x", text(webInf, "/zk/device-config/embed"));
+        assertEquals("x", text(classpath, "/zk/device-config/embed"));
+    }
+
+    private static void assertWarningNamesTheClasspathFile(ProjectZkXmlOverlay.FilteredClasspathZkXml filtered,
+            String problem) {
+        String warning = filtered.warning().orElseThrow(() -> new AssertionError("expected a warning"));
+        assertTrue(warning.contains(CLASSPATH_SOURCE), warning);
+        assertTrue(warning.contains(problem), warning);
+        assertFalse(warning.contains("WEB-INF"), warning);
+    }
+
+    private static ProjectZkXmlOverlay.FilteredClasspathZkXml filterClasspath(String project) {
+        return ProjectZkXmlOverlay.filterClasspathFile(CLASSPATH_SOURCE, project.getBytes(StandardCharsets.UTF_8));
     }
 
     // ---- helpers -------------------------------------------------------------------------------

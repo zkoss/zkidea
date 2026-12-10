@@ -24,6 +24,8 @@ import java.nio.file.attribute.FileTime;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.jar.JarEntry;
+import java.util.jar.JarOutputStream;
 import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -33,7 +35,8 @@ import static org.junit.jupiter.api.Assertions.*;
  * {@code <docroot>/WEB-INF/zk.xml} and nothing else. Every docroot here is a fresh temp directory
  * with a real {@code WEB-INF/zk.xml}, read through the production path (the mock servlet context).
  * The T9 control and the T11 cases also add a classpath {@code metainfo/zk/zk.xml} or a stand-in
- * context, each said so where it is used.
+ * context, each said so where it is used; T12 (#116) covers the project's own classpath
+ * {@code metainfo/zk/zk.xml}, which gets the same filter.
  *
  * <p>Each isolation test whose project settings can apply also puts an allowed, measured marker
  * ({@code <embed>}) in the same file, so it proves the file was read; a project file the launcher
@@ -58,6 +61,8 @@ class ProjectZkXmlTest {
     private static final String WEB_INF_ZK_XML = "/WEB-INF/zk.xml";
 
     private static final String CONFIG_PATH_PROPERTY = "org.zkoss.zk.config.path";
+
+    private static final String CLASSPATH_ZK_XML = "metainfo/zk/zk.xml";
 
     static Stream<Variants.Named> variants() {
         return Variants.both();
@@ -214,18 +219,19 @@ class ProjectZkXmlTest {
     }
 
     /**
-     * T9's positive control ({@code doc/testing-guide.md}, "2. Launcher render tests: markers"): the same property and page, set through a classpath
-     * {@code metainfo/zk/zk.xml}, which the launcher does not filter, does make ZK load the class. So
-     * T9's empty tracker means the filter dropped the property, not that the page never reads it.
+     * T9's positive control ({@code doc/testing-guide.md}, "2. Launcher render tests: markers"): the
+     * same property and page, set through a {@code metainfo/zk/zk.xml} inside a jar on the classpath,
+     * which the launcher passes to ZK unfiltered, does make ZK load the class. So T9's empty tracker
+     * means the filter dropped the property, not that the page never reads it.
      */
-    @ParameterizedTest(name = "T9 control: the same property on the classpath loads the class [{0}]")
+    @ParameterizedTest(name = "T9 control: the same property in a classpath jar loads the class [{0}]")
     @MethodSource("variants")
     void classNamingLibraryPropertyOnTheClasspathIsLoaded(Variants.Named variant, @TempDir Path temp)
             throws Exception {
         ZkClasspathResolver.Resolution res = resolve(variant);
         Path docroot = temp.resolve("docroot");
         write(docroot.resolve("page.zul"), "<zk><button label=\"Hi\"/></zk>");
-        List<File> classpath = withClasspathZkXml(res, temp.resolve("classes"), library(
+        List<File> classpath = withJarredZkXml(res, temp.resolve("probe.jar"), library(
                 "org.zkoss.ui.script.ScriptErrorListener.class",
                 "org.zkoss.zkpreview.testcanary.ProjectScriptErrorListener"));
         ForbiddenLoadTracker tracker = new ForbiddenLoadTracker(CANARY_PREFIX);
@@ -289,14 +295,36 @@ class ProjectZkXmlTest {
     }
 
     /**
-     * A {@code metainfo/zk/zk.xml} on the project's classpath is parsed unfiltered, before
-     * {@code /WEB-INF/zk.xml}, and a library property set there outranks the system property the
-     * launcher sets. Pointing {@code org.zkoss.zk.config.path} elsewhere therefore drops the hooks,
-     * so the engine must refuse to start rather than render without them.
+     * A {@code metainfo/zk/zk.xml} inside a jar on the classpath (a dependency's) reaches ZK
+     * unfiltered, before {@code /WEB-INF/zk.xml}, and a library property set there outranks the
+     * system property the launcher sets. Pointing {@code org.zkoss.zk.config.path} elsewhere
+     * therefore drops the hooks, so the engine must refuse to start rather than render without them.
      */
-    @ParameterizedTest(name = "T11 a classpath zk.xml that moves the config path stops the engine [{0}]")
+    @ParameterizedTest(name = "T11 a classpath jar zk.xml that moves the config path stops the engine [{0}]")
     @MethodSource("variants")
     void classpathConfigPathStopsTheEngine(Variants.Named variant, @TempDir Path temp) throws Exception {
+        ZkClasspathResolver.Resolution res = resolve(variant);
+        Path docroot = temp.resolve("docroot");
+        write(docroot.resolve("page.zul"), VIEWMODEL_PAGE);
+        write(docroot.resolve("WEB-INF/elsewhere.xml"), "<zk/>");
+        List<File> classpath = withJarredZkXml(res, temp.resolve("probe.jar"),
+                library("org.zkoss.zk.config.path", "/WEB-INF/elsewhere.xml"));
+        ForbiddenLoadTracker tracker = new ForbiddenLoadTracker(CANARY_PREFIX);
+
+        IllegalStateException refused = assertThrows(IllegalStateException.class,
+                () -> RenderEngineFactory.create(classpath, docroot, tracker).close());
+
+        assertTrue(refused.getMessage().contains("isolation hooks"), refused::getMessage);
+        assertTrue(tracker.getAttempts().isEmpty(), "no project class may be loaded: " + tracker.getAttempts());
+    }
+
+    /**
+     * #116: the project's own classpath file (a compiled-output or resource-root directory) is
+     * filtered like {@code WEB-INF/zk.xml}, so the same setting no longer moves the config path.
+     */
+    @ParameterizedTest(name = "T11 a project classpath zk.xml cannot move the config path [{0}]")
+    @MethodSource("variants")
+    void projectClasspathConfigPathIsNotApplied(Variants.Named variant, @TempDir Path temp) throws Exception {
         ZkClasspathResolver.Resolution res = resolve(variant);
         Path docroot = temp.resolve("docroot");
         write(docroot.resolve("page.zul"), VIEWMODEL_PAGE);
@@ -305,10 +333,11 @@ class ProjectZkXmlTest {
                 library("org.zkoss.zk.config.path", "/WEB-INF/elsewhere.xml"));
         ForbiddenLoadTracker tracker = new ForbiddenLoadTracker(CANARY_PREFIX);
 
-        IllegalStateException refused = assertThrows(IllegalStateException.class,
-                () -> RenderEngineFactory.create(classpath, docroot, tracker).close());
-
-        assertTrue(refused.getMessage().contains("isolation hooks"), refused::getMessage);
+        try (RenderEngine engine = RenderEngineFactory.create(classpath, docroot, tracker)) {
+            RenderResult r = engine.renderZul("/page.zul");
+            assertTrue(r.isSuccess(), () -> describe(r));
+            assertTrue(r.getHtml().contains(PLACEHOLDER), r::getHtml);
+        }
         assertTrue(tracker.getAttempts().isEmpty(), "no project class may be loaded: " + tracker.getAttempts());
     }
 
@@ -332,6 +361,122 @@ class ProjectZkXmlTest {
             restoreSystemProperty(CONFIG_PATH_PROPERTY, configPathBefore);
         }
         assertTrue(tracker.getAttempts().isEmpty(), "no project class may be loaded: " + tracker.getAttempts());
+    }
+
+    // ---- T12: the project's classpath metainfo/zk/zk.xml (#116) --------------------------------
+
+    /**
+     * The two routes the issue names, a {@code <listener>} and a class-valued library property, in
+     * a classes directory as the plugin hands it over; the {@code <embed>} proves the file was read.
+     */
+    @ParameterizedTest(name = "T12 a project classpath zk.xml keeps its allowed settings, not its classes [{0}]")
+    @MethodSource("variants")
+    void projectClasspathZkXmlIsFiltered(Variants.Named variant, @TempDir Path temp) throws Exception {
+        ZkClasspathResolver.Resolution res = resolve(variant);
+        Path docroot = temp.resolve("docroot");
+        write(docroot.resolve("page.zul"), VIEWMODEL_PAGE);
+        List<File> classpath = withClasspathZkXml(res, temp.resolve("classes"),
+                embed("<script>var CLASSPATHREADMARK=1;</script>")
+                        + library("org.zkoss.ui.script.ScriptErrorListener.class",
+                                "org.zkoss.zkpreview.testcanary.ProjectScriptErrorListener")
+                        + "<listener><listener-class>org.zkoss.zkpreview.testcanary.ProjectListener"
+                        + "</listener-class></listener>");
+        ForbiddenLoadTracker tracker = new ForbiddenLoadTracker(CANARY_PREFIX);
+
+        try (RenderEngine engine = RenderEngineFactory.create(classpath, docroot, tracker)) {
+            RenderResult r = engine.renderZul("/page.zul");
+            assertTrue(r.isSuccess(), () -> describe(r));
+            assertTrue(r.getHtml().contains("CLASSPATHREADMARK"),
+                    () -> "the classpath zk.xml was not read: " + r.getHtml());
+            assertTrue(r.getHtml().contains(PLACEHOLDER), r::getHtml);
+        }
+        assertTrue(tracker.getAttempts().isEmpty(),
+                "no project class may be loaded, but these were: " + tracker.getAttempts());
+    }
+
+    /**
+     * The shape the plugin hands over (FR-7): the compiled-output root and the resource root both
+     * hold the project's {@code zk.xml}, under the same config name. Both copies must be filtered.
+     */
+    @ParameterizedTest(name = "T12 the same zk.xml in the output and resource roots is filtered in both [{0}]")
+    @MethodSource("variants")
+    void projectClasspathZkXmlInOutputAndResourceRootsIsFiltered(Variants.Named variant, @TempDir Path temp)
+            throws Exception {
+        ZkClasspathResolver.Resolution res = resolve(variant);
+        Path docroot = temp.resolve("docroot");
+        write(docroot.resolve("page.zul"), VIEWMODEL_PAGE);
+        List<File> classpath = withClasspathZkXml(res, temp.resolve("classes"),
+                embed("<script>var TWOROOTSREADMARK=1;</script>")
+                        + "<listener><listener-class>org.zkoss.zkpreview.testcanary.ProjectListener"
+                        + "</listener-class></listener>");
+        Path resources = temp.resolve("resources");
+        write(resources.resolve("metainfo/zk/zk.xml"),
+                Files.readString(temp.resolve("classes/metainfo/zk/zk.xml"), StandardCharsets.UTF_8));
+        classpath.add(resources.toFile());
+        ForbiddenLoadTracker tracker = new ForbiddenLoadTracker(CANARY_PREFIX);
+
+        try (RenderEngine engine = RenderEngineFactory.create(classpath, docroot, tracker)) {
+            RenderResult r = engine.renderZul("/page.zul");
+            assertTrue(r.isSuccess(), () -> describe(r));
+            assertTrue(r.getHtml().contains("TWOROOTSREADMARK"),
+                    () -> "the classpath zk.xml was not read: " + r.getHtml());
+            assertTrue(r.getHtml().contains(PLACEHOLDER), r::getHtml);
+        }
+        assertTrue(tracker.getAttempts().isEmpty(),
+                "no project class may be loaded, but these were: " + tracker.getAttempts());
+    }
+
+    /** The shape issue #116 reported: a config name and a listener, with no {@code <depends>}. */
+    @ParameterizedTest(name = "T12 a classpath zk.xml without depends does not run its listener [{0}]")
+    @MethodSource("variants")
+    void projectClasspathZkXmlWithoutDependsDoesNotRunItsListener(Variants.Named variant, @TempDir Path temp)
+            throws Exception {
+        ZkClasspathResolver.Resolution res = resolve(variant);
+        Path docroot = temp.resolve("docroot");
+        write(docroot.resolve("page.zul"), VIEWMODEL_PAGE);
+        Path classes = temp.resolve("classes");
+        write(classes.resolve(CLASSPATH_ZK_XML), "<zk><config-name>repro</config-name>"
+                + embed("<script>var NODEPENDSREADMARK=1;</script>")
+                + "<listener><listener-class>org.zkoss.zkpreview.testcanary.ProjectListener</listener-class>"
+                + "</listener></zk>");
+        List<File> classpath = plus(res, classes);
+        ForbiddenLoadTracker tracker = new ForbiddenLoadTracker(CANARY_PREFIX);
+
+        try (RenderEngine engine = RenderEngineFactory.create(classpath, docroot, tracker)) {
+            RenderResult r = engine.renderZul("/page.zul");
+            assertTrue(r.isSuccess(), () -> describe(r));
+            assertTrue(r.getHtml().contains("NODEPENDSREADMARK"),
+                    () -> "the classpath zk.xml was not read: " + r.getHtml());
+            assertTrue(r.getHtml().contains(PLACEHOLDER), r::getHtml);
+        }
+        assertTrue(tracker.getAttempts().isEmpty(),
+                "no project class may be loaded, but these were: " + tracker.getAttempts());
+    }
+
+    /**
+     * ZK aborts every classpath {@code zk.xml}, its own included, at one without a config name, so
+     * the launcher drops such a file and the page still renders with ZK's theme setup.
+     */
+    @ParameterizedTest(name = "T12 a classpath zk.xml without a config name is dropped [{0}]")
+    @MethodSource("variants")
+    void projectClasspathZkXmlWithoutConfigNameIsDropped(Variants.Named variant, @TempDir Path temp)
+            throws Exception {
+        ZkClasspathResolver.Resolution res = resolve(variant);
+        Path docroot = temp.resolve("docroot");
+        write(docroot.resolve("page.zul"), VIEWMODEL_PAGE);
+        Path classes = temp.resolve("classes");
+        write(classes.resolve(CLASSPATH_ZK_XML), "<zk><listener><listener-class>"
+                + "org.zkoss.zkpreview.testcanary.ProjectListener</listener-class></listener></zk>");
+        List<File> classpath = plus(res, classes);
+        ForbiddenLoadTracker tracker = new ForbiddenLoadTracker(CANARY_PREFIX);
+
+        try (RenderEngine engine = RenderEngineFactory.create(classpath, docroot, tracker)) {
+            RenderResult r = engine.renderZul("/page.zul");
+            assertTrue(r.isSuccess(), () -> describe(r));
+            assertTrue(r.getHtml().contains(PLACEHOLDER), r::getHtml);
+        }
+        assertTrue(tracker.getAttempts().isEmpty(),
+                "no project class may be loaded, but these were: " + tracker.getAttempts());
     }
 
     // ---- T6: no project file -------------------------------------------------------------------
@@ -544,16 +689,38 @@ class ProjectZkXmlTest {
 
     /**
      * The variant's jars plus a classes directory holding a {@code metainfo/zk/zk.xml} with
-     * {@code settings}. ZK orders such files by {@code <depends>}, and theme setup needs this one to
-     * come after {@code zul} ({@code doc/testing-guide.md}, "2. Launcher render tests: markers").
+     * {@code settings}.
      */
     private static List<File> withClasspathZkXml(ZkClasspathResolver.Resolution res, Path classes, String settings)
             throws Exception {
-        write(classes.resolve("metainfo/zk/zk.xml"), "<zk><config-name>zkpreviewprobe</config-name>"
-                + "<depends>zul</depends>" + settings + "</zk>");
+        write(classes.resolve(CLASSPATH_ZK_XML), probeZkXml(settings));
+        return plus(res, classes);
+    }
+
+    /** As {@link #withClasspathZkXml}, with the file packaged in a jar, as a dependency ships it. */
+    private static List<File> withJarredZkXml(ZkClasspathResolver.Resolution res, Path jar, String settings)
+            throws Exception {
+        try (JarOutputStream out = new JarOutputStream(Files.newOutputStream(jar))) {
+            out.putNextEntry(new JarEntry(CLASSPATH_ZK_XML));
+            out.write(probeZkXml(settings).getBytes(StandardCharsets.UTF_8));
+            out.closeEntry();
+        }
+        return plus(res, jar);
+    }
+
+    /** The variant's jars, then {@code entry}, the order in which the plugin hands over the module's own roots. */
+    private static List<File> plus(ZkClasspathResolver.Resolution res, Path entry) {
         List<File> classpath = new ArrayList<>(res.jars);
-        classpath.add(classes.toFile());
+        classpath.add(entry.toFile());
         return classpath;
+    }
+
+    /**
+     * ZK orders classpath {@code zk.xml} files by {@code <depends>}, and theme setup needs this one
+     * to come after {@code zul} ({@code doc/testing-guide.md}, "2. Launcher render tests: markers").
+     */
+    private static String probeZkXml(String settings) {
+        return "<zk><config-name>zkpreviewprobe</config-name><depends>zul</depends>" + settings + "</zk>";
     }
 
     private static String describe(RenderResult r) {

@@ -266,7 +266,8 @@ public class MockServletContextCore {
         }
     }
 
-    private static URL writeTempFile(String xml) {
+    /** Also writes {@link ClasspathZkXml}'s copies. */
+    static URL writeTempFile(String xml) {
         try {
             Path file = Files.createTempFile("zkpreview-zk-", ".xml");
             file.toFile().deleteOnExit();

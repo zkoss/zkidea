@@ -36,10 +36,12 @@ import java.util.regex.Pattern;
 
 /**
  * Builds the {@code /WEB-INF/zk.xml} ZK sees in the preview (#81): the rendering-relevant settings
- * of the project's own {@code WEB-INF/zk.xml}, and nothing else. Pure: no I/O, so
- * {@link MockServletContextCore} owns reading and writing. The launcher's isolation hooks are not
- * part of this file; ZK reads them from a separate file afterwards (see
- * {@link MockServletContextCore#ISOLATION_HOOKS_PATH}), so nothing in this one can cost them.
+ * of the project's own {@code WEB-INF/zk.xml}, and nothing else. The project's classpath
+ * {@code metainfo/zk/zk.xml} gets the same filter (#116, {@link #filterClasspathFile}). Pure: no
+ * I/O, so {@link MockServletContextCore} and {@link ClasspathZkXml} own reading and writing. The
+ * launcher's isolation hooks are not part of this file; ZK reads them from a separate file
+ * afterwards (see {@link MockServletContextCore#ISOLATION_HOOKS_PATH}), so nothing in this one can
+ * cost them.
  *
  * <p>An allow-list, not a deny-list: {@code zk.xml} has dozens of settings that name a class ZK
  * instantiates at startup or render time, any one of which would run project code behind the
@@ -99,7 +101,11 @@ final class ProjectZkXmlOverlay {
     private static final Set<String> CONTAINERS = Set.of(LIBRARY_PROPERTY, "list", "data-handler");
 
     private static final Pattern URL_SCHEME = Pattern.compile("^[A-Za-z][A-Za-z0-9+.-]*:");
-    private static final String SOURCE = "WEB-INF/zk.xml";
+    private static final String WEB_INF_SOURCE = "WEB-INF/zk.xml";
+    private static final String CONFIG_NAME = "config-name";
+
+    /** How ZK's {@code ClassLocator} names and orders classpath files; its {@code ConfigParser} skips them. */
+    private static final Set<String> CLASSPATH_IDENTITY = Set.of(CONFIG_NAME, "depends");
     private static final String XML_1_0 = "1.0";
 
     private ProjectZkXmlOverlay() {
@@ -108,44 +114,84 @@ final class ProjectZkXmlOverlay {
     record FilteredZkXml(String xml, Optional<String> warning) {
     }
 
+    /** A classpath file's kept settings, or no file at all when the preview drops it. */
+    record FilteredClasspathZkXml(Optional<String> xml, Optional<String> warning) {
+    }
+
     /**
      * {@code projectXml} is the file's bytes, so the parser honours its byte order mark and declared
      * encoding as ZK does.
      */
     static FilteredZkXml filter(Optional<byte[]> projectXml) {
-        Document out = newDocument();
-        Element root = out.createElementNS(null, "zk");
-        out.appendChild(root);
-        List<String> warnings = new ArrayList<>();
-        projectXml.ifPresent(xml -> appendProjectSettings(xml, root, warnings));
-        return new FilteredZkXml(serialize(out),
-                warnings.isEmpty() ? Optional.empty() : Optional.of(String.join("; ", warnings)));
+        Problems problems = new Problems(WEB_INF_SOURCE);
+        Document out = newZkDocument();
+        projectXml.flatMap(xml -> parseProject(xml, problems))
+                .ifPresent(project -> appendKeptSettings(project, out, problems));
+        return new FilteredZkXml(serialize(out), problems.summary());
     }
 
-    private static void appendProjectSettings(byte[] projectXml, Element root, List<String> warnings) {
+    /**
+     * A project's classpath {@code metainfo/zk/zk.xml} (#116), named {@code source} in warnings: the
+     * allow-listed settings plus its {@code <config-name>} and {@code <depends>}, as written. The file
+     * is dropped where {@link #filter} would keep an empty one: ZK's {@code ClassLocator} throws on a
+     * classpath {@code zk.xml} without a config name, which aborts them all, ZK's own theme setup
+     * included.
+     */
+    static FilteredClasspathZkXml filterClasspathFile(String source, byte[] projectXml) {
+        Problems problems = new Problems(source);
+        Optional<Document> project = parseProject(projectXml, problems);
+        if (project.isEmpty()) {
+            return new FilteredClasspathZkXml(Optional.empty(), problems.summary());
+        }
+        Element projectRoot = project.get().getDocumentElement();
+        if (!hasText(projectRoot, CONFIG_NAME)) {
+            problems.add(" has no <config-name>, which ZK requires of a classpath zk.xml,"
+                    + " so the preview ignores it");
+            return new FilteredClasspathZkXml(Optional.empty(), problems.summary());
+        }
+        Document out = newZkDocument();
+        appendClasspathIdentity(projectRoot, out);
+        appendKeptSettings(project.get(), out, problems);
+        return new FilteredClasspathZkXml(Optional.of(serialize(out)), problems.summary());
+    }
+
+    /** The project file, unless it cannot be read or is not XML 1.0; each such problem is reported. */
+    private static Optional<Document> parseProject(byte[] projectXml, Problems problems) {
         Document project;
         try {
             project = parseUntrusted(projectXml);
         } catch (SAXException | IOException e) {
-            warnings.add(SOURCE + " could not be read (" + describe(e) + "), so the preview ignores it");
-            return;
+            problems.add(" could not be read (" + describe(e) + "), so the preview ignores it");
+            return Optional.empty();
         }
         // The output is XML 1.0, where a character an XML 1.1 file may hold (&#1;) is illegal.
         if (!XML_1_0.equals(project.getXmlVersion())) {
-            warnings.add(SOURCE + " is XML " + project.getXmlVersion() + ", which the preview does not support,"
+            problems.add(" is XML " + project.getXmlVersion() + ", which the preview does not support,"
                     + " so the preview ignores it");
-            return;
+            return Optional.empty();
         }
+        return Optional.of(project);
+    }
+
+    private static void appendClasspathIdentity(Element projectRoot, Document out) {
+        for (Element el : children(projectRoot)) {
+            if (CLASSPATH_IDENTITY.contains(el.getLocalName())) {
+                out.getDocumentElement().appendChild(copy(el, out));
+            }
+        }
+    }
+
+    private static void appendKeptSettings(Document project, Document out, Problems problems) {
         for (Element el : children(project.getDocumentElement())) {
-            keptCopy(el, root.getOwnerDocument(), warnings).ifPresent(root::appendChild);
+            keptCopy(el, out, problems).ifPresent(out.getDocumentElement()::appendChild);
         }
     }
 
     /** The part of one top-level project element the preview keeps, if any. */
-    private static Optional<Element> keptCopy(Element el, Document out, List<String> warnings) {
+    private static Optional<Element> keptCopy(Element el, Document out, Problems problems) {
         String name = el.getLocalName();
         if (LIBRARY_PROPERTY.equals(name)) {
-            return accepted(el, warnings) && isAllowedLibraryProperty(el) ? Optional.of(copy(el, out))
+            return accepted(el, problems) && isAllowedLibraryProperty(el) ? Optional.of(copy(el, out))
                     : Optional.empty();
         }
         Set<String> allowed = ALLOWED_ELEMENTS.get(name);
@@ -154,15 +200,15 @@ final class ProjectZkXmlOverlay {
         }
         Element kept = out.createElementNS(null, name);
         for (Element child : children(el)) {
-            if (allowed.contains(child.getLocalName()) && isKeptChild(child, warnings)) {
+            if (allowed.contains(child.getLocalName()) && isKeptChild(child, problems)) {
                 kept.appendChild(copy(child, out));
             }
         }
-        return hasSetting(kept) && accepted(kept, warnings) ? Optional.of(kept) : Optional.empty();
+        return hasSetting(kept) && accepted(kept, problems) ? Optional.of(kept) : Optional.empty();
     }
 
-    private static boolean isKeptChild(Element child, List<String> warnings) {
-        return accepted(child, warnings)
+    private static boolean isKeptChild(Element child, Problems problems) {
+        return accepted(child, problems)
                 && (!"label-location".equals(child.getLocalName()) || isInsideDocroot(text(child)));
     }
 
@@ -171,12 +217,12 @@ final class ProjectZkXmlOverlay {
         return children(kept).stream().anyMatch(c -> !DEVICE_TYPE.equals(c.getLocalName()));
     }
 
-    private static boolean accepted(Element el, List<String> warnings) {
+    private static boolean accepted(Element el, Problems problems) {
         Predicate<Element> rule = ZK_ACCEPTS.get(el.getLocalName());
         if (rule == null || rule.test(el)) {
             return true;
         }
-        warnings.add(SOURCE + ": ignored a <" + el.getLocalName() + "> that ZK rejects (a required child"
+        problems.add(": ignored a <" + el.getLocalName() + "> that ZK rejects (a required child"
                 + " is missing or empty)");
         return false;
     }
@@ -208,6 +254,25 @@ final class ProjectZkXmlOverlay {
     static boolean isInsideDocroot(String path) {
         return !path.isEmpty() && !path.startsWith("~") && !URL_SCHEME.matcher(path).find()
                 && Arrays.stream(path.split("[/\\\\]")).noneMatch(".."::equals);
+    }
+
+    /** The problems found in one project file, each reported under that file's name. */
+    private static final class Problems {
+        private final String source;
+        private final List<String> reports = new ArrayList<>();
+
+        Problems(String source) {
+            this.source = source;
+        }
+
+        /** {@code problem} continues a sentence that starts with the file's name. */
+        void add(String problem) {
+            reports.add(source + problem);
+        }
+
+        Optional<String> summary() {
+            return reports.isEmpty() ? Optional.empty() : Optional.of(String.join("; ", reports));
+        }
     }
 
     // ---- DOM plumbing --------------------------------------------------------------------------
@@ -296,7 +361,7 @@ final class ProjectZkXmlOverlay {
      */
     private static Document parseUntrusted(byte[] xml) throws SAXException, IOException {
         try {
-            DocumentBuilderFactory f = DocumentBuilderFactory.newInstance();
+            DocumentBuilderFactory f = DocumentBuilderFactory.newDefaultInstance();
             f.setNamespaceAware(true);
             f.setFeature(XMLConstants.FEATURE_SECURE_PROCESSING, true);
             f.setFeature("http://apache.org/xml/features/disallow-doctype-decl", true);
@@ -328,9 +393,12 @@ final class ProjectZkXmlOverlay {
         return builder;
     }
 
-    private static Document newDocument() {
+    /** An empty {@code <zk>} document, without a namespace. */
+    private static Document newZkDocument() {
         try {
-            return DocumentBuilderFactory.newInstance().newDocumentBuilder().newDocument();
+            Document doc = DocumentBuilderFactory.newDefaultInstance().newDocumentBuilder().newDocument();
+            doc.appendChild(doc.createElementNS(null, "zk"));
+            return doc;
         } catch (ParserConfigurationException e) {
             throw new IllegalStateException("the JDK XML parser is unavailable", e);
         }
@@ -338,7 +406,7 @@ final class ProjectZkXmlOverlay {
 
     private static String serialize(Document doc) {
         try {
-            Transformer t = TransformerFactory.newInstance().newTransformer();
+            Transformer t = TransformerFactory.newDefaultInstance().newTransformer();
             t.setOutputProperty(OutputKeys.ENCODING, "UTF-8");
             StringWriter out = new StringWriter();
             t.transform(new DOMSource(doc), new StreamResult(out));
