@@ -60,6 +60,11 @@ final class IdSpaceIndex {
         return dynamicSubtrees.contains(tag);
     }
 
+    /** Whether components created at run time may add fellows to {@code space}. */
+    boolean mayGainFellows(Space space) {
+        return space.owner().map(this::hasDynamicContent).orElse(!dynamicSubtrees.isEmpty());
+    }
+
     private void visit(XmlTag tag, Space enclosing, boolean insideTemplate) {
         ProgressManager.checkCanceled();
         boolean inTemplate = insideTemplate || TEMPLATE.equals(tag.getLocalName());
@@ -97,7 +102,7 @@ final class IdSpaceIndex {
     private boolean createsDynamicContent(XmlTag tag) {
         String name = tag.getLocalName();
         return TEMPLATE.equals(name) || INCLUDE.equals(name) || directives.isMacro(name)
-                || APPLY.equals(name) && appliesTemplate(tag);
+                || (APPLY.equals(name) && appliesTemplate(tag));
     }
 
     private static boolean appliesTemplate(XmlTag applyTag) {

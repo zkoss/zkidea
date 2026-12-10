@@ -7,6 +7,7 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 import com.intellij.openapi.util.TextRange;
+import com.intellij.psi.ElementManipulators;
 import com.intellij.psi.PsiElement;
 import com.intellij.psi.PsiMethod;
 import com.intellij.psi.PsiReference;
@@ -57,7 +58,7 @@ final class CommandListeners {
                     "@" + annotation + "(" + expression + ")");
         }
         TextRange nameRange = new TextRange(binding.start("name"), binding.end("name"))
-                .shiftRight(valueStartInElement(value));
+                .shiftRight(ElementManipulators.getValueTextRange(value).getStartOffset());
         PsiMethod handler = resolveHandler(value, nameRange).orElse(null);
         return ListenerEntry.determined(event, source, handler,
                 "@" + annotation + "('" + name + "')");
@@ -73,9 +74,5 @@ final class CommandListeners {
             }
         }
         return Optional.empty();
-    }
-
-    private static int valueStartInElement(XmlAttributeValue value) {
-        return value.getValueTextRange().getStartOffset() - value.getTextRange().getStartOffset();
     }
 }
