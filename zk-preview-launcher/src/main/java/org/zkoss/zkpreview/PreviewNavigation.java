@@ -13,10 +13,14 @@ import java.util.Optional;
  * <p>URLs are read with {@link URI}, never by string tests: a browser treats {@code //host/a.zul}
  * and {@code /\host/a.zul} as another origin, and {@code javascript:x.zul} as no page at all, yet
  * each of them ends with {@code .zul}. A value {@link URI} cannot parse is never followed or linked.
+ * {@link URI} reads {@code ///host/a.zul} as the path {@code /host/a.zul} with no authority, where a
+ * browser sees another host, so anything starting with {@code //} counts as naming a host.
  */
 final class PreviewNavigation {
 
     private static final String ZUL_SUFFIX = ".zul";
+    /** How a browser starts another host's address when no scheme precedes it. */
+    private static final String NETWORK_PATH_PREFIX = "//";
 
     private PreviewNavigation() {
     }
@@ -33,9 +37,9 @@ final class PreviewNavigation {
      */
     static boolean isSameOriginZul(String target) {
         return parse(target)
-                .filter(uri -> uri.getScheme() == null && uri.getRawAuthority() == null)
+                .filter(uri -> uri.getScheme() == null && !namesAHost(uri))
                 .map(URI::getRawPath)
-                .filter(path -> path.endsWith(ZUL_SUFFIX))
+                .filter(PreviewNavigation::isZulPathOfThisHost)
                 .isPresent();
     }
 
@@ -47,13 +51,21 @@ final class PreviewNavigation {
     static Optional<String> backLink(String referer, String host) {
         return parse(referer)
                 .filter(uri -> isSameOrigin(uri, host))
-                .filter(uri -> uri.getRawPath() != null && uri.getRawPath().endsWith(ZUL_SUFFIX))
+                .filter(uri -> isZulPathOfThisHost(uri.getRawPath()))
                 .map(uri -> uri.getRawQuery() == null ? uri.getRawPath() : uri.getRawPath() + "?" + uri.getRawQuery());
+    }
+
+    private static boolean namesAHost(URI uri) {
+        return uri.getRawAuthority() != null || uri.getRawSchemeSpecificPart().startsWith(NETWORK_PATH_PREFIX);
+    }
+
+    private static boolean isZulPathOfThisHost(String rawPath) {
+        return rawPath != null && rawPath.endsWith(ZUL_SUFFIX) && !rawPath.startsWith(NETWORK_PATH_PREFIX);
     }
 
     private static boolean isSameOrigin(URI uri, String host) {
         if (uri.getScheme() == null) {
-            return uri.getRawAuthority() == null;
+            return !namesAHost(uri);
         }
         return "http".equalsIgnoreCase(uri.getScheme()) && host != null
                 && host.equalsIgnoreCase(uri.getRawAuthority());

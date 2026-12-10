@@ -203,8 +203,8 @@ explanatory message with a "Report on GitHub" link (see FR-19).
     request; `AbstractRenderEngine` reads it after `service()`, or else a servlet-level 3xx with a
     `Location`, and returns `RenderResult.redirected(target)`. A redirect is not a failure: it is never
     retried isolated, and the controller outcome is reported as usual.
-  - The server follows a target that is a `.zul` of this origin (no scheme, no authority, path ending
-    in `.zul`, query allowed; parsed with `URI`) with a `302`, so the pane renders that page as before.
+  - The server follows a target that is a `.zul` of this origin (no scheme, no authority and no leading
+    `//`, path ending in `.zul`, query allowed; parsed with `URI`) with a `302`, so the pane renders that page as before.
     Any other target gets a `200` notice card naming the page and the target, with the error card's
     "Report on GitHub" link (the issue body carries the ZUL source, the environment and the target),
     plus an `X-ZK-Preview-Redirect` header (`headerSafe`).
@@ -215,8 +215,9 @@ explanatory message with a "Report on GitHub" link (see FR-19).
   - **Missing `.zul`.** A document navigation to a `.zul` ZK answered `404` gets a "not found in this
     docroot" card naming the path and the docroot. Every other request, and every other status, keeps
     #71's plain-text line, which `preview-zul.py` reads.
-  - Not detected: `sendRedirect(null)` or `""` (ZK reloads the current page) and a redirect the page
-    makes after first paint, from an event handler; neither runs in the preview.
+  - Not recorded: `sendRedirect(null)` or `""`, which ZK answers by reloading the current page; the
+    preview behaves as before #68 there (not measured). A redirect from an event handler happens after
+    first paint, which the preview never reaches (L-1).
   — `RedirectRecorder`, `AbstractRenderEngine`, `PreviewHttpServer`, `PreviewNavigation`, `ErrorPageRenderer`
 - **FR-18 (session per render)** Each `renderZul`/`resource` call gets a fresh `MockHttpSession`,
   so ZK desktops do not accumulate in one session for the JVM's life and separate preview tabs do

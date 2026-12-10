@@ -35,6 +35,13 @@ class PreviewNavigationTest {
         assertFalse(PreviewNavigation.isDocumentNavigation(null));
     }
 
+    /** A path starting with {@code //} is read by a browser as another host's address. */
+    @Test
+    void aPathThatABrowserReadsAsAnotherHostIsNeverLinked() {
+        assertEquals(Optional.empty(), PreviewNavigation.backLink("http://127.0.0.1:1//evil.example/a.zul", "127.0.0.1:1"));
+        assertEquals(Optional.empty(), PreviewNavigation.backLink("///evil.example/a.zul", "127.0.0.1:1"));
+    }
+
     @Test
     void aQueryThatMerelyEndsInZulIsNotAZulPage() {
         assertFalse(PreviewNavigation.isSameOriginZul("?next=a.zul"));

@@ -76,7 +76,7 @@ class NavigationNoticeHttpTest {
 
     @ParameterizedTest(name = "{0} gets the notice card")
     @ValueSource(strings = {"/", "/index.jsp", "https://example.com/a.zul", "//evil.example/a.zul",
-            "/\\evil.example/a.zul", "javascript:alert(1)//.zul", "/foo?next=a.zul"})
+            "///evil.example/a.zul", "/\\evil.example/a.zul", "javascript:alert(1)//.zul", "/foo?next=a.zul"})
     void anyOtherTargetGetsTheCardAndNeverALocation(String target, @TempDir Path docroot) throws Exception {
         withServer(docroot, RenderResult.redirected(target), base -> {
             HttpResponse<String> r = get(base + "/error.zul", null, null);
