@@ -23,7 +23,6 @@ import org.jetbrains.annotations.Nullable;
 final class ForwardParser {
 
     private static final String DEFAULT_EVENT = "onClick";
-    private static final char ITEM_SEPARATOR = ',';
     private static final char EVENT_SEPARATOR = '=';
     private static final char PATH_SEPARATOR = '.';
     private static final char QUOTE = '\'';
@@ -32,55 +31,16 @@ final class ForwardParser {
     private static final char DATA_END = ')';
     private static final char EL_START = '{';
     private static final char EL_END = '}';
-    private static final String OPENING_BRACKETS = "([{";
-    private static final String CLOSING_BRACKETS = ")]}";
 
     private ForwardParser() {
     }
 
     static List<ForwardSpec> parse(String value) {
         List<ForwardSpec> specs = new ArrayList<>();
-        for (TextRange item : splitItems(value)) {
-            parseItem(value, trim(value, item)).ifPresent(specs::add);
+        for (TextRange item : ValueText.splitItems(value)) {
+            parseItem(value, item).ifPresent(specs::add);
         }
         return specs;
-    }
-
-    private static List<TextRange> splitItems(String value) {
-        List<TextRange> items = new ArrayList<>();
-        int itemStart = 0;
-        int depth = 0;
-        int offset = 0;
-        while (offset < value.length()) {
-            char character = value.charAt(offset);
-            if (character == ESCAPE) {
-                offset++;
-            } else if (character == QUOTE) {
-                offset = closingQuote(value, offset);
-            } else if (OPENING_BRACKETS.indexOf(character) >= 0) {
-                depth++;
-            } else if (CLOSING_BRACKETS.indexOf(character) >= 0) {
-                depth = Math.max(0, depth - 1);
-            } else if (character == ITEM_SEPARATOR && depth == 0) {
-                items.add(new TextRange(itemStart, offset));
-                itemStart = offset + 1;
-            }
-            offset++;
-        }
-        items.add(new TextRange(itemStart, value.length()));
-        return items;
-    }
-
-    /** Returns the offset of the quote closing the one at {@code start}, or the last offset. */
-    private static int closingQuote(String value, int start) {
-        int offset = start + 1;
-        while (offset < value.length() && value.charAt(offset) != QUOTE) {
-            if (value.charAt(offset) == ESCAPE) {
-                offset++;
-            }
-            offset++;
-        }
-        return Math.min(offset, value.length() - 1);
     }
 
     private static Optional<ForwardSpec> parseItem(String value, TextRange item) {
@@ -91,10 +51,10 @@ final class ForwardParser {
         if (separator < 0 || separator >= item.getEndOffset()) {
             return Optional.of(targetOf(DEFAULT_EVENT, value, item));
         }
-        String orgEvent =
-                trim(value, new TextRange(item.getStartOffset(), separator)).substring(value);
+        String orgEvent = ValueText.trim(value, new TextRange(item.getStartOffset(), separator))
+                .substring(value);
         TextRange condition = unquote(value,
-                trim(value, new TextRange(separator + 1, item.getEndOffset())));
+                ValueText.trim(value, new TextRange(separator + 1, item.getEndOffset())));
         if (condition.isEmpty()) {
             return Optional.of(new ForwardSpec(orgEvent, null, orgEvent));
         }
@@ -107,9 +67,9 @@ final class ForwardParser {
         if (dot < target.getStartOffset()) {
             return new ForwardSpec(orgEvent, null, target.substring(value));
         }
-        String targetEvent =
-                trim(value, new TextRange(dot + 1, target.getEndOffset())).substring(value);
-        TextRange pathRange = trim(value, new TextRange(target.getStartOffset(), dot));
+        String targetEvent = ValueText.trim(value, new TextRange(dot + 1, target.getEndOffset()))
+                .substring(value);
+        TextRange pathRange = ValueText.trim(value, new TextRange(target.getStartOffset(), dot));
         TargetPath path = pathRange.isEmpty()
                 ? null : new TargetPath(pathRange.substring(value), pathRange);
         return new ForwardSpec(orgEvent, path, targetEvent);
@@ -123,7 +83,7 @@ final class ForwardParser {
         while (offset < end) {
             char character = value.charAt(offset);
             if (character == DATA_START && lastDataEnd > offset) {
-                return trim(value, new TextRange(condition.getStartOffset(), offset));
+                return ValueText.trim(value, new TextRange(condition.getStartOffset(), offset));
             }
             if (character == ESCAPE) {
                 offset++;
@@ -155,18 +115,6 @@ final class ForwardParser {
                 && value.charAt(range.getEndOffset() - 1) == QUOTE;
         return quoted
                 ? new TextRange(range.getStartOffset() + 1, range.getEndOffset() - 1) : range;
-    }
-
-    private static TextRange trim(String value, TextRange range) {
-        int start = range.getStartOffset();
-        int end = range.getEndOffset();
-        while (start < end && Character.isWhitespace(value.charAt(start))) {
-            start++;
-        }
-        while (end > start && Character.isWhitespace(value.charAt(end - 1))) {
-            end--;
-        }
-        return new TextRange(start, end);
     }
 
     /**

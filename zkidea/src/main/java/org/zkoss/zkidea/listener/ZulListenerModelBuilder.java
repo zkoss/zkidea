@@ -1,6 +1,7 @@
 package org.zkoss.zkidea.listener;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -26,30 +27,41 @@ final class ZulListenerModelBuilder {
     private static final String FORWARD_DETAIL = "forward → ";
     private static final String ID = "id";
 
+    private final IdSpaceIndex index;
     private final ForwardResolver forwardResolver;
-    private final Map<XmlTag, List<ListenerEntry>> entriesByTag = new LinkedHashMap<>();
+    private final Map<XmlTag, List<ListenerEntry>> entriesByTag = new HashMap<>();
     private final List<UnresolvedForward> unresolvedForwards = new ArrayList<>();
+    private final List<XmlTag> applyTags = new ArrayList<>();
 
-    private ZulListenerModelBuilder(ForwardResolver forwardResolver) {
+    private ZulListenerModelBuilder(IdSpaceIndex index, ForwardResolver forwardResolver) {
+        this.index = index;
         this.forwardResolver = forwardResolver;
     }
 
     static ZulListenerModel build(XmlFile file) {
+        IdSpaceIndex index = IdSpaceIndex.of(file);
         ZulListenerModelBuilder builder =
-                new ZulListenerModelBuilder(ForwardResolver.of(file, IdSpaceIndex.of(file)));
+                new ZulListenerModelBuilder(index, ForwardResolver.of(file, index));
         XmlTag root = file.getRootTag();
-        if (root != null) {
-            builder.visit(root);
+        if (root == null) {
+            return new ZulListenerModel(Map.of(), List.of());
         }
-        return new ZulListenerModel(builder.entriesByTag, builder.unresolvedForwards);
+        builder.visit(root);
+        builder.collectComposerListeners();
+        return new ZulListenerModel(builder.entriesInDocumentOrder(root),
+                builder.unresolvedForwards);
     }
 
+    /** Collects the listeners each tag declares itself, and notes the tags that apply composers. */
     private void visit(XmlTag tag) {
         ProgressManager.checkCanceled();
         if (ComponentTags.isComponent(tag)) {
             collectAttributeListeners(tag);
             collectAttributeElementListeners(tag);
             collectForwardListeners(tag);
+            if (tag.getAttribute(ComposerListeners.APPLY_ATTRIBUTE) != null) {
+                applyTags.add(tag);
+            }
         }
         for (XmlTag child : tag.getSubTags()) {
             visit(child);
@@ -164,6 +176,31 @@ final class ZulListenerModelBuilder {
         }
         String id = target.getAttributeValue(ID);
         return id != null ? id : "<" + target.getLocalName() + ">";
+    }
+
+    /** S5–S7 and R7, after the tag walk: a composer may add listeners to any tag of its scope. */
+    private void collectComposerListeners() {
+        ComposerListeners composers = new ComposerListeners(index, this::add);
+        for (XmlTag applyTag : applyTags) {
+            ProgressManager.checkCanceled();
+            composers.collect(applyTag);
+        }
+    }
+
+    private Map<XmlTag, List<ListenerEntry>> entriesInDocumentOrder(XmlTag root) {
+        Map<XmlTag, List<ListenerEntry>> ordered = new LinkedHashMap<>();
+        addInDocumentOrder(root, ordered);
+        return ordered;
+    }
+
+    private void addInDocumentOrder(XmlTag tag, Map<XmlTag, List<ListenerEntry>> ordered) {
+        List<ListenerEntry> entries = entriesByTag.get(tag);
+        if (entries != null) {
+            ordered.put(tag, entries);
+        }
+        for (XmlTag child : tag.getSubTags()) {
+            addInDocumentOrder(child, ordered);
+        }
     }
 
     private void add(XmlTag tag, ListenerEntry entry) {

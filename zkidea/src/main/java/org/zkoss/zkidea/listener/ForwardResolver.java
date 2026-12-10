@@ -134,17 +134,7 @@ final class ForwardResolver {
      */
     private boolean canBeDefinedAtRunTime(XmlTag source, String name) {
         return pageDefinesVariables || isDeclaredAround(source, name)
-                || anySearchedSpaceMayGainFellows(index.spaceOf(source));
-    }
-
-    private boolean anySearchedSpaceMayGainFellows(IdSpaceIndex.Space start) {
-        for (Optional<IdSpaceIndex.Space> space = Optional.of(start); space.isPresent();
-             space = space.get().parent()) {
-            if (index.mayGainFellows(space.get())) {
-                return true;
-            }
-        }
-        return false;
+                || index.mayGainFellowsInChain(index.spaceOf(source));
     }
 
     private static boolean isDeclaredAround(XmlTag source, String name) {

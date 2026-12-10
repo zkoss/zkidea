@@ -65,6 +65,16 @@ final class IdSpaceIndex {
         return space.owner().map(this::hasDynamicContent).orElse(!dynamicSubtrees.isEmpty());
     }
 
+    /** Whether {@code start} or any space enclosing it may gain fellows at run time. */
+    boolean mayGainFellowsInChain(Space start) {
+        for (Space space = start; space != null; space = space.parent) {
+            if (mayGainFellows(space)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     private void visit(XmlTag tag, Space enclosing, boolean insideTemplate) {
         ProgressManager.checkCanceled();
         boolean inTemplate = insideTemplate || TEMPLATE.equals(tag.getLocalName());

@@ -72,12 +72,19 @@ final class EventListenerPopup {
             onChain.remove(forwardTo);
         }
 
-        /** A forwarded event reaches server listeners only, not the {@code w:} ones. */
+        /**
+         * A forwarded event reaches server listeners only, not the {@code w:} ones. A listener
+         * whose event is not known, such as an EL {@code apply}, may handle it too.
+         */
         private List<ListenerEntry> handlersOf(ForwardTarget forwardTo) {
             return model.entriesOf(forwardTo.tag()).stream()
-                    .filter(entry -> forwardTo.event().equals(entry.event()))
+                    .filter(entry -> handlesEvent(entry, forwardTo.event()))
                     .filter(entry -> entry.source() != ListenerSource.CLIENT)
                     .toList();
+        }
+
+        private static boolean handlesEvent(ListenerEntry entry, String event) {
+            return entry.event() == null || event.equals(entry.event());
         }
     }
 
