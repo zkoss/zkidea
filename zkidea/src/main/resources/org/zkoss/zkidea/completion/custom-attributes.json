@@ -1,0 +1,461 @@
+{
+  "source": "zkdoc zk_config_ref at a99aba3",
+  "generatedBy": "tool/custom-attributes/generate_catalog.py",
+  "elementAttributes": [
+    {
+      "name": "scope",
+      "kind": "ENUM",
+      "values": [
+        "component",
+        "space",
+        "page",
+        "desktop",
+        "session",
+        "application"
+      ],
+      "defaultValue": null,
+      "since": null,
+      "ee": false,
+      "note": null,
+      "docPath": "zuml_ref/custom_attributes"
+    },
+    {
+      "name": "composite",
+      "kind": "ENUM",
+      "values": [
+        "none",
+        "list",
+        "map"
+      ],
+      "defaultValue": "none",
+      "since": null,
+      "ee": false,
+      "note": null,
+      "docPath": "zuml_ref/custom_attributes"
+    },
+    {
+      "name": "if",
+      "kind": "STRING",
+      "values": [],
+      "defaultValue": null,
+      "since": null,
+      "ee": false,
+      "note": null,
+      "docPath": "zuml_ref/custom_attributes"
+    },
+    {
+      "name": "unless",
+      "kind": "STRING",
+      "values": [],
+      "defaultValue": null,
+      "since": null,
+      "ee": false,
+      "note": null,
+      "docPath": "zuml_ref/custom_attributes"
+    }
+  ],
+  "libraryProperties": [
+    {
+      "name": "org.zkoss.zk.ui.input.grouping.allowed",
+      "kind": "BOOLEAN",
+      "values": [
+        "true",
+        "false"
+      ],
+      "defaultValue": "true",
+      "since": "5.0.5",
+      "ee": false,
+      "note": "page scope only",
+      "docPath": "zk_config_ref/org_zkoss_zk_ui_input_grouping_allowed"
+    },
+    {
+      "name": "org.zkoss.zul.client.rod",
+      "kind": "BOOLEAN",
+      "values": [
+        "true",
+        "false"
+      ],
+      "defaultValue": "true",
+      "since": "5.0.0",
+      "ee": false,
+      "note": null,
+      "docPath": "zk_config_ref/org_zkoss_zul_client_rod"
+    },
+    {
+      "name": "org.zkoss.zul.css.flex",
+      "kind": "BOOLEAN",
+      "values": [
+        "true",
+        "false"
+      ],
+      "defaultValue": "true",
+      "since": "9.0.0",
+      "ee": false,
+      "note": null,
+      "docPath": "zk_config_ref/org_zkoss_zul_css_flex"
+    },
+    {
+      "name": "org.zkoss.zul.grid.autoSort",
+      "kind": "ENUM",
+      "values": [
+        "true",
+        "false",
+        "ignore.change"
+      ],
+      "defaultValue": "false",
+      "since": "5.0.7",
+      "ee": false,
+      "note": null,
+      "docPath": "zk_config_ref/org_zkoss_zul_grid_autosort"
+    },
+    {
+      "name": "org.zkoss.zul.grid.autohidePaging",
+      "kind": "BOOLEAN",
+      "values": [
+        "true",
+        "false"
+      ],
+      "defaultValue": "true",
+      "since": "7.0.1",
+      "ee": false,
+      "note": null,
+      "docPath": "zk_config_ref/org_zkoss_zul_grid_autohidepaging"
+    },
+    {
+      "name": "org.zkoss.zul.grid.initRodSize",
+      "kind": "INTEGER",
+      "values": [],
+      "defaultValue": "100",
+      "since": "5.0.8",
+      "ee": false,
+      "note": null,
+      "docPath": "zk_config_ref/org_zkoss_zul_grid_initrodsize"
+    },
+    {
+      "name": "org.zkoss.zul.grid.preloadSize",
+      "kind": "INTEGER",
+      "values": [],
+      "defaultValue": "50",
+      "since": "5.0.8",
+      "ee": false,
+      "note": null,
+      "docPath": "zk_config_ref/org_zkoss_zul_grid_preloadsize"
+    },
+    {
+      "name": "org.zkoss.zul.grid.responsive",
+      "kind": "ENUM",
+      "values": [
+        "stacking",
+        "none"
+      ],
+      "defaultValue": null,
+      "since": "11.0.0",
+      "ee": true,
+      "note": null,
+      "docPath": "zk_config_ref/org_zkoss_zul_grid_responsive"
+    },
+    {
+      "name": "org.zkoss.zul.grid.responsive.columns",
+      "kind": "STRING",
+      "values": [],
+      "defaultValue": null,
+      "since": "11.0.0",
+      "ee": true,
+      "note": null,
+      "docPath": "zk_config_ref/org_zkoss_zul_grid_responsive_columns"
+    },
+    {
+      "name": "org.zkoss.zul.grid.rod",
+      "kind": "BOOLEAN",
+      "values": [
+        "true",
+        "false"
+      ],
+      "defaultValue": "false",
+      "since": null,
+      "ee": false,
+      "note": null,
+      "docPath": "zk_config_ref/org_zkoss_zul_grid_rod"
+    },
+    {
+      "name": "org.zkoss.zul.image.preload",
+      "kind": "BOOLEAN",
+      "values": [
+        "true",
+        "false"
+      ],
+      "defaultValue": "false",
+      "since": "6.5.2",
+      "ee": false,
+      "note": null,
+      "docPath": "zk_config_ref/org_zkoss_zul_image_preload"
+    },
+    {
+      "name": "org.zkoss.zul.invalidateThreshold",
+      "kind": "INTEGER",
+      "values": [],
+      "defaultValue": "10",
+      "since": "8.0.1",
+      "ee": false,
+      "note": null,
+      "docPath": "zk_config_ref/org_zkoss_zul_invalidatethreshold"
+    },
+    {
+      "name": "org.zkoss.zul.listbox.autoSort",
+      "kind": "ENUM",
+      "values": [
+        "true",
+        "false",
+        "ignore.change"
+      ],
+      "defaultValue": "false",
+      "since": "5.0.7",
+      "ee": false,
+      "note": null,
+      "docPath": "zk_config_ref/org_zkoss_zul_listbox_autosort"
+    },
+    {
+      "name": "org.zkoss.zul.listbox.autohidePaging",
+      "kind": "BOOLEAN",
+      "values": [
+        "true",
+        "false"
+      ],
+      "defaultValue": "true",
+      "since": "7.0.1",
+      "ee": false,
+      "note": null,
+      "docPath": "zk_config_ref/org_zkoss_zul_listbox_autohidepaging"
+    },
+    {
+      "name": "org.zkoss.zul.listbox.checkmarkDeselectOthers",
+      "kind": "BOOLEAN",
+      "values": [
+        "true",
+        "false"
+      ],
+      "defaultValue": "false",
+      "since": "5.0.5",
+      "ee": false,
+      "note": null,
+      "docPath": "zk_config_ref/org_zkoss_zul_listbox_checkmarkdeselectothers"
+    },
+    {
+      "name": "org.zkoss.zul.listbox.groupSelect",
+      "kind": "BOOLEAN",
+      "values": [
+        "true",
+        "false"
+      ],
+      "defaultValue": "false",
+      "since": "5.0.7",
+      "ee": false,
+      "note": null,
+      "docPath": "zk_config_ref/org_zkoss_zul_listbox_groupselect"
+    },
+    {
+      "name": "org.zkoss.zul.listbox.initRodSize",
+      "kind": "INTEGER",
+      "values": [],
+      "defaultValue": "100",
+      "since": "5.0.8",
+      "ee": false,
+      "note": null,
+      "docPath": "zk_config_ref/org_zkoss_zul_listbox_initrodsize"
+    },
+    {
+      "name": "org.zkoss.zul.listbox.preloadSize",
+      "kind": "INTEGER",
+      "values": [],
+      "defaultValue": "50",
+      "since": "5.0.8",
+      "ee": false,
+      "note": null,
+      "docPath": "zk_config_ref/org_zkoss_zul_listbox_preloadsize"
+    },
+    {
+      "name": "org.zkoss.zul.listbox.responsive",
+      "kind": "ENUM",
+      "values": [
+        "stacking",
+        "none"
+      ],
+      "defaultValue": null,
+      "since": "11.0.0",
+      "ee": true,
+      "note": null,
+      "docPath": "zk_config_ref/org_zkoss_zul_listbox_responsive"
+    },
+    {
+      "name": "org.zkoss.zul.listbox.responsive.columns",
+      "kind": "STRING",
+      "values": [],
+      "defaultValue": null,
+      "since": "11.0.0",
+      "ee": true,
+      "note": null,
+      "docPath": "zk_config_ref/org_zkoss_zul_listbox_responsive_columns"
+    },
+    {
+      "name": "org.zkoss.zul.listbox.rightSelect",
+      "kind": "BOOLEAN",
+      "values": [
+        "true",
+        "false"
+      ],
+      "defaultValue": "true",
+      "since": "5.0.5",
+      "ee": false,
+      "note": null,
+      "docPath": "zk_config_ref/org_zkoss_zul_listbox_rightselect"
+    },
+    {
+      "name": "org.zkoss.zul.listbox.rod",
+      "kind": "BOOLEAN",
+      "values": [
+        "true",
+        "false"
+      ],
+      "defaultValue": "false",
+      "since": null,
+      "ee": false,
+      "note": null,
+      "docPath": "zk_config_ref/org_zkoss_zul_listbox_rod"
+    },
+    {
+      "name": "org.zkoss.zul.listbox.selectOnHighlight.disabled",
+      "kind": "BOOLEAN",
+      "values": [
+        "true",
+        "false"
+      ],
+      "defaultValue": "false",
+      "since": "7.0.4",
+      "ee": false,
+      "note": null,
+      "docPath": "zk_config_ref/org_zkoss_zul_listbox_selectonhighlight_disabled"
+    },
+    {
+      "name": "org.zkoss.zul.model.selectiveComponentUpdate.enable",
+      "kind": "BOOLEAN",
+      "values": [
+        "true",
+        "false"
+      ],
+      "defaultValue": "false",
+      "since": "10.2.0",
+      "ee": false,
+      "note": null,
+      "docPath": "zk_config_ref/org_zkoss_model_selectivecomponentupdate_enable"
+    },
+    {
+      "name": "org.zkoss.zul.nativebar",
+      "kind": "BOOLEAN",
+      "values": [
+        "true",
+        "false"
+      ],
+      "defaultValue": "true",
+      "since": "7.0.0",
+      "ee": false,
+      "note": null,
+      "docPath": "zk_config_ref/org_zkoss_zul_nativebar"
+    },
+    {
+      "name": "org.zkoss.zul.tree.autoSort",
+      "kind": "ENUM",
+      "values": [
+        "true",
+        "false",
+        "ignore.change"
+      ],
+      "defaultValue": "false",
+      "since": "5.0.7",
+      "ee": false,
+      "note": null,
+      "docPath": "zk_config_ref/org_zkoss_zul_tree_autosort"
+    },
+    {
+      "name": "org.zkoss.zul.tree.autohidePaging",
+      "kind": "BOOLEAN",
+      "values": [
+        "true",
+        "false"
+      ],
+      "defaultValue": "true",
+      "since": "7.0.1",
+      "ee": false,
+      "note": null,
+      "docPath": "zk_config_ref/org_zkoss_zul_tree_autohidepaging"
+    },
+    {
+      "name": "org.zkoss.zul.tree.checkmarkDeselectOthers",
+      "kind": "BOOLEAN",
+      "values": [
+        "true",
+        "false"
+      ],
+      "defaultValue": "false",
+      "since": "5.0.5",
+      "ee": false,
+      "note": null,
+      "docPath": "zk_config_ref/org_zkoss_zul_tree_checkmarkdeselectothers"
+    },
+    {
+      "name": "org.zkoss.zul.tree.initRodSize",
+      "kind": "INTEGER",
+      "values": [],
+      "defaultValue": "50",
+      "since": "7.0.0",
+      "ee": true,
+      "note": null,
+      "docPath": "zk_config_ref/org_zkoss_zul_tree_initrodsize"
+    },
+    {
+      "name": "org.zkoss.zul.tree.maxRodPageSize",
+      "kind": "INTEGER",
+      "values": [],
+      "defaultValue": "1",
+      "since": "7.0.0",
+      "ee": true,
+      "note": null,
+      "docPath": "zk_config_ref/org_zkoss_zul_tree_maxrodpagesize"
+    },
+    {
+      "name": "org.zkoss.zul.tree.rightSelect",
+      "kind": "BOOLEAN",
+      "values": [
+        "true",
+        "false"
+      ],
+      "defaultValue": "true",
+      "since": "5.0.5",
+      "ee": false,
+      "note": null,
+      "docPath": "zk_config_ref/org_zkoss_zul_tree_rightselect"
+    },
+    {
+      "name": "org.zkoss.zul.tree.selectOnHighlight.disabled",
+      "kind": "BOOLEAN",
+      "values": [
+        "true",
+        "false"
+      ],
+      "defaultValue": "false",
+      "since": "7.0.4",
+      "ee": false,
+      "note": null,
+      "docPath": "zk_config_ref/org_zkoss_zul_tree_selectonhighlight_disabled"
+    },
+    {
+      "name": "org.zkoss.zul.tree.throttleMillis",
+      "kind": "INTEGER",
+      "values": [],
+      "defaultValue": "300",
+      "since": "9.6.0",
+      "ee": true,
+      "note": null,
+      "docPath": "zk_config_ref/org_zkoss_zul_tree_throttlemillis"
+    }
+  ]
+}
