@@ -394,6 +394,38 @@ class ProjectZkXmlTest {
                 "no project class may be loaded, but these were: " + tracker.getAttempts());
     }
 
+    /**
+     * The shape the plugin hands over (FR-7): the compiled-output root and the resource root both
+     * hold the project's {@code zk.xml}, under the same config name. Both copies must be filtered.
+     */
+    @ParameterizedTest(name = "T12 the same zk.xml in the output and resource roots is filtered in both [{0}]")
+    @MethodSource("variants")
+    void projectClasspathZkXmlInOutputAndResourceRootsIsFiltered(Variants.Named variant, @TempDir Path temp)
+            throws Exception {
+        ZkClasspathResolver.Resolution res = resolve(variant);
+        Path docroot = temp.resolve("docroot");
+        write(docroot.resolve("page.zul"), VIEWMODEL_PAGE);
+        List<File> classpath = withClasspathZkXml(res, temp.resolve("classes"),
+                embed("<script>var TWOROOTSREADMARK=1;</script>")
+                        + "<listener><listener-class>org.zkoss.zkpreview.testcanary.ProjectListener"
+                        + "</listener-class></listener>");
+        Path resources = temp.resolve("resources");
+        write(resources.resolve("metainfo/zk/zk.xml"),
+                Files.readString(temp.resolve("classes/metainfo/zk/zk.xml"), StandardCharsets.UTF_8));
+        classpath.add(resources.toFile());
+        ForbiddenLoadTracker tracker = new ForbiddenLoadTracker(CANARY_PREFIX);
+
+        try (RenderEngine engine = RenderEngineFactory.create(classpath, docroot, tracker)) {
+            RenderResult r = engine.renderZul("/page.zul");
+            assertTrue(r.isSuccess(), () -> describe(r));
+            assertTrue(r.getHtml().contains("TWOROOTSREADMARK"),
+                    () -> "the classpath zk.xml was not read: " + r.getHtml());
+            assertTrue(r.getHtml().contains(PLACEHOLDER), r::getHtml);
+        }
+        assertTrue(tracker.getAttempts().isEmpty(),
+                "no project class may be loaded, but these were: " + tracker.getAttempts());
+    }
+
     /** The shape issue #116 reported: a config name and a listener, with no {@code <depends>}. */
     @ParameterizedTest(name = "T12 a classpath zk.xml without depends does not run its listener [{0}]")
     @MethodSource("variants")
