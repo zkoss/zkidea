@@ -120,6 +120,33 @@ public class ZkVersionDetectorTest extends BasePlatformTestCase {
         assertFalse(ZkVersionDetector.isZk11(getModule()));
     }
 
+    // Issue #65: the full version, for filtering by a property's "since".
+    public void testZk10Library_hasItsFullVersion() {
+        attach(OLD);
+
+        assertEquals(ZkVersion.parse("10.3.1"), ZkVersionDetector.zkVersion(getModule()));
+    }
+
+    public void testFlLibrary_hasItsReleaseNumbers() throws IOException {
+        File root = zulRootWithVersionClass();
+        FileUtil.writeToFile(new File(root, LANG_DEFINITION), zulLangDefinition("11.0.0.FL.20261028"));
+        attachRoot(root);
+
+        assertEquals(ZkVersion.parse("11.0.0"), ZkVersionDetector.zkVersion(getModule()));
+    }
+
+    public void testNoLibrary_hasNoVersion() {
+        assertEquals(Optional.empty(), ZkVersionDetector.zkVersion(getModule()));
+    }
+
+    public void testLangDefinitionWithoutVersionUid_hasNoVersion() throws IOException {
+        File root = zulRootWithVersionClass();
+        FileUtil.writeToFile(new File(root, LANG_DEFINITION), "<language>\n  <version/>\n</language>\n");
+        attachRoot(root);
+
+        assertEquals(Optional.empty(), ZkVersionDetector.zkVersion(getModule()));
+    }
+
     public void testRealZk10Jar_isNotZk11() {
         String jar = PathUtil.getJarPathForClass(org.zkoss.zul.Window.class);
         PsiTestUtil.addLibrary(getTestRootDisposable(), getModule(), "zul-10",
