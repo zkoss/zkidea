@@ -561,6 +561,52 @@ on fake `zul` library roots built per test (`ZulLibraries`). `CompletionCopyZk11
 `ZkVersionDetector.isZk11` also holds on the completion copy's element. Manual fixture:
 `manual-test-zk11/src/main/webapp/utility-classes.zul`.
 
+## Implicit object and component id completion (since 2.0.0, issue #4)
+
+### What it does
+In a `.zul` file, completion at the start of a name in zscript code offers the names ZK resolves
+without a declaration: the implicit objects (`self`, `event`, `session`, `page`, ...) and the ids of
+the components the code can reach, each with a short type text (`Component`, `Event`, `Map`, or the
+tag name for an id, e.g. `window`). In the popup the ids come first, nearest ID space first, then
+the implicit objects, all below other contributors' items such as `@command()` on an MVVM page.
+Only names are completed: after a `.` (`mywin.`) nothing is offered.
+
+### Key classes
+
+| Class | Path | Role |
+|-------|------|------|
+| `ZkImplicitVariableCompletionContributor` | `completion/ZkImplicitVariableCompletionContributor.java` | Decides whether the caret is in zscript code and at the start of a name, takes the identifier before the caret as the prefix, and adds the implicit objects and visible ids. |
+| `ImplicitObject` | `completion/ImplicitObject.java` | The table of implicit object names and their type texts: `EVERYWHERE` and `IN_FOR_EACH`. |
+| `IdSpaceScope` | `dom/IdSpaceScope.java` | `visibleIds(XmlTag)`: the ids visible from the tag that holds the code, nearest ID space first, each with its tag name. |
+
+### Rules
+- **Where.** The value of an unprefixed `on[A-Z]*` attribute; the text of `<attribute name="onXxx">`;
+  the text of `<zscript>`, CDATA included. Not when the attribute value starts with `@` (an MVVM
+  binding, see section 3), not for a prefixed attribute such as `w:onClick` (client-side
+  JavaScript), not in other attributes, and not in files `ZulDomUtil.isZKFile` rejects. No
+  `viewModel` is needed.
+- **Implicit objects.** The 18 names of ZK's `Components.getImplicit` (`log`, `self`, `spaceOwner`,
+  `page`, `desktop`, `session`, `application`, `componentScope`, `spaceScope`, `pageScope`,
+  `desktopScope`, `sessionScope`, `applicationScope`, `executionScope`, `requestScope`,
+  `execution`, `arg`, `param`) plus `event`, which ZK sets while an event listener runs, in all
+  three places. `each` and `forEachStatus` only in a `<zscript>` whose parent or another ancestor
+  has a `forEach` attribute: ZK resets them once the element is created, so an event handler
+  cannot use them (ZK Developer's Reference, "Iterative Evaluation").
+- **Visible ids.** ZK finds a name by walking up the parents and searching every ID space it passes
+  (`AbstractComponent.getAttributeOrFellow`), ending at the page. So the ids of the current ID space
+  and of every outer one are visible, but not the ids inside a nested ID space; the nested owner's
+  own id is visible, since it belongs to the outer space. An id in two visible spaces is listed once,
+  from the nearer one. ID space owners are the ZUL built-in tags whose class implements
+  `org.zkoss.zk.ui.IdSpace`: `window`, `idspace`, `include` and `macro`. A macro component declared
+  with `<?component macroURI?>`, or a `use` class that implements `IdSpace`, is not recognised.
+- An id that is not a Java identifier (`my-btn`, `${...}`) is not offered, since zscript cannot name it.
+- Not offered: variables declared in `<zscript>`, names from a `<?variable-resolver?>`, and EL
+  (`${...}`) or MVVM binding positions.
+
+### Tests
+`ZkImplicitVariableCompletionTest` (fixture tests). Manual fixture:
+`manual-test/src/main/webapp/implicit-variable.zul`.
+
 ---
 
 ## Shared Utilities

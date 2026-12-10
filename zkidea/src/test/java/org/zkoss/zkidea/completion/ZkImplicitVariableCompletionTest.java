@@ -17,7 +17,7 @@ import java.util.stream.Collectors;
  */
 public class ZkImplicitVariableCompletionTest extends BasePlatformTestCase {
 
-    /** Every name ZK resolves as an implicit object in zscript, spelled out so that a missing one fails. */
+    /** Every implicit object name of zscript, spelled out so that a missing one fails. */
     private static final Set<String> IMPLICIT_NAMES = Set.of(
             "log", "self", "spaceOwner", "page", "desktop", "session", "application",
             "componentScope", "spaceScope", "pageScope", "desktopScope", "sessionScope",
@@ -72,17 +72,55 @@ public class ZkImplicitVariableCompletionTest extends BasePlatformTestCase {
         assertFalse(names.contains("b1"));
     }
 
+    public void testIdInsideIdspaceElement_isHiddenFromOutside() {
+        List<String> names = complete("test.zul",
+                "<zk>\n" +
+                "  <button onClick=\"<caret>\"/>\n" +
+                "  <idspace id=\"panel\">\n" +
+                "    <button id=\"hidden\"/>\n" +
+                "  </idspace>\n" +
+                "</zk>");
+
+        assertTrue(names.contains("panel"));
+        assertFalse(names.contains("hidden"));
+    }
+
     public void testInsideNestedIdSpace_listsNearerIdsFirst() {
         List<String> names = complete("test.zul",
                 "<window id=\"outer\">\n" +
-                "  <button id=\"ok\"/>\n" +
+                "  <button id=\"alpha\"/>\n" +
                 "  <window id=\"inner\">\n" +
-                "    <button id=\"b1\" onClick=\"<caret>\"/>\n" +
+                "    <button id=\"zulu\" onClick=\"<caret>\"/>\n" +
                 "  </window>\n" +
                 "</window>");
 
-        assertTrue(names.containsAll(List.of("outer", "ok", "inner", "b1")));
-        assertTrue(names.indexOf("b1") < names.indexOf("ok"));
+        assertTrue(names.containsAll(List.of("outer", "alpha", "inner", "zulu")));
+        // Against alphabetical order, so that the test fails if the popup sorts the ids by name.
+        assertTrue(names.indexOf("zulu") < names.indexOf("alpha"));
+        assertTrue(names.indexOf("outer") < names.indexOf("self"));
+    }
+
+    public void testIdInTwoVisibleSpaces_comesFromTheNearerOne() {
+        complete("test.zul",
+                "<window>\n" +
+                "  <textbox id=\"save\"/>\n" +
+                "  <window>\n" +
+                "    <button id=\"save\" onClick=\"<caret>\"/>\n" +
+                "  </window>\n" +
+                "</window>");
+
+        assertEquals("button", typeText("save"));
+    }
+
+    public void testMvvmPage_keepsCommandAnnotationsAboveNames() {
+        List<String> names = complete("test.zul",
+                "<window id=\"mywin\" viewModel=\"@id('vm') @init('foo.VM')\">\n" +
+                "  <button onClick=\"<caret>\"/>\n" +
+                "</window>");
+
+        assertTrue(names.indexOf("@command()") >= 0);
+        assertTrue(names.indexOf("@command()") < names.indexOf("mywin"));
+        assertTrue(names.indexOf("mywin") < names.indexOf("self"));
     }
 
     public void testIdThatIsNotAnIdentifier_isNotOffered() {
@@ -125,6 +163,17 @@ public class ZkImplicitVariableCompletionTest extends BasePlatformTestCase {
         assertNoImplicitName(complete("test.zul", "<button label=\"<caret>\"/>"));
     }
 
+    public void testOtherAttributeElementText_offersNoImplicitObject() {
+        assertNoImplicitName(complete("test.zul",
+                "<button>\n" +
+                "  <attribute name=\"label\"><caret></attribute>\n" +
+                "</button>"));
+    }
+
+    public void testOtherElementText_offersNoImplicitObject() {
+        assertNoImplicitName(complete("test.zul", "<html><caret></html>"));
+    }
+
     public void testNonZulFile_offersNoImplicitObject() {
         assertNoImplicitName(complete("test.xml", "<button onClick=\"<caret>\"/>"));
     }
@@ -158,13 +207,42 @@ public class ZkImplicitVariableCompletionTest extends BasePlatformTestCase {
         assertTrue(names.containsAll(List.of("self", "session")));
     }
 
-    public void testForEachElement_offersEachAndForEachStatus() {
+    public void testZscriptInForEachElement_offersEachAndForEachStatus() {
         List<String> names = complete("test.zul",
                 "<window>\n" +
-                "  <button forEach=\"${items}\" onClick=\"<caret>\"/>\n" +
+                "  <button forEach=\"${items}\">\n" +
+                "    <zscript><caret></zscript>\n" +
+                "  </button>\n" +
                 "</window>");
 
         assertTrue(names.containsAll(List.of("each", "forEachStatus")));
+    }
+
+    public void testZscriptUnderForEachAncestor_offersEach() {
+        List<String> names = complete("test.zul",
+                "<div forEach=\"a, b\">\n" +
+                "  <button>\n" +
+                "    <zscript><caret></zscript>\n" +
+                "  </button>\n" +
+                "</div>");
+
+        assertTrue(names.contains("each"));
+    }
+
+    /** ZK resets each and forEachStatus once the element is created, before any event arrives. */
+    public void testEventHandlerInForEachElement_offersNoEach() {
+        List<String> handlerNames = complete("test.zul",
+                "<button forEach=\"${items}\" onClick=\"<caret>\"/>");
+        List<String> attributeNames = complete("test.zul",
+                "<button forEach=\"${items}\">\n" +
+                "  <attribute name=\"onClick\"><caret></attribute>\n" +
+                "</button>");
+
+        assertTrue(handlerNames.contains("self"));
+        assertFalse(handlerNames.contains("each"));
+        assertFalse(handlerNames.contains("forEachStatus"));
+        assertTrue(attributeNames.contains("self"));
+        assertFalse(attributeNames.contains("each"));
     }
 
     public void testWithoutForEach_offersNoEach() {

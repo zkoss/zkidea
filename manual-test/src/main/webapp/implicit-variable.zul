@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<?page title="Feature: Implicit Object and Component Id Completion (#4)"?>
+<!--
+  Manual test for issue #4: implicit object names and component ids in zscript code.
+
+  HOW TO TEST:
+    Place the caret where a case says, choose Code | Code Completion | Basic,
+    and compare the popup with the expected items.
+
+  TEST CASES:
+  [T01] onClick of "btnTop", at the start of the value: the ids first, in this order:
+        btnTop, inner, btnBottom (the space of window mywin), then mywin (the page);
+        then self, event, session, page and the other implicit objects.
+        NOT b1 (inside the nested window "inner").
+  [T02] onClick of "b1" inside window "inner": b1 first, then btnTop, inner, btnBottom, mywin.
+  [T03] In the empty onClick of the T03 button, type "se": self, session, sessionScope.
+  [T04] Caret right after "mywin." in the T04 onClick value: no implicit object, no id
+        (members after a dot are not completed).
+  [T05] Text of the attribute element named onClick: self, event and the ids.
+  [T06] Inside the zscript CDATA block, after "alert(": self, event and the ids.
+  [T07] Inside the zscript of the div with forEach: each and forEachStatus are listed.
+        In the onClick of that div they are not listed (ZK resets them before events).
+  [T08] w:onClick (client-side JavaScript) and onClick with an MVVM command: no implicit object.
+  [T09] label attribute value: no implicit object.
+-->
+<window id="mywin" title="Implicit object completion" border="normal" xmlns:w="client">
+    <button id="btnTop" label="T01" onClick=""/>
+    <button label="T03" onClick=""/>
+    <button label="T04" onClick="mywin.setTitle(&quot;clicked&quot;)"/>
+    <button label="T05">
+        <attribute name="onClick">
+            alert("T05");
+        </attribute>
+    </button>
+    <window id="inner" border="normal">
+        <button id="b1" label="T02" onClick=""/>
+    </window>
+    <zscript><![CDATA[
+        void greet() {
+            alert("T06");
+        }
+    ]]></zscript>
+    <div forEach="a, b" onClick="">
+        <label value="${each}"/>
+        <zscript>item = each;</zscript>
+    </div>
+    <button label="T08" w:onClick="" onClick="@command('save')"/>
+    <button id="btnBottom" label="T09"/>
+</window>
