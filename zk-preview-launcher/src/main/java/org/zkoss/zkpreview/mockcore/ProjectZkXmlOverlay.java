@@ -108,6 +108,13 @@ final class ProjectZkXmlOverlay {
     record FilteredZkXml(String xml, Optional<String> warning) {
     }
 
+    record FilteredClasspathZkXml(Optional<String> xml, Optional<String> warning) {
+    }
+
+    static FilteredClasspathZkXml filterClasspathFile(String source, byte[] projectXml) {
+        throw new UnsupportedOperationException("#116: not implemented yet");
+    }
+
     /**
      * {@code projectXml} is the file's bytes, so the parser honours its byte order mark and declared
      * encoding as ZK does.

@@ -21,7 +21,8 @@ import static org.junit.jupiter.api.Assertions.*;
 
 /**
  * T8 (#81): the pure filter over the project's {@code WEB-INF/zk.xml}. Only allow-listed settings
- * survive; the isolation hooks are served from a file of their own and never appear here.
+ * survive; the isolation hooks are served from a file of their own and never appear here. The same
+ * filter covers the project's classpath {@code metainfo/zk/zk.xml} (#116).
  */
 class ProjectZkXmlOverlayTest {
 
@@ -308,6 +309,88 @@ class ProjectZkXmlOverlayTest {
 
         assertEquals(List.of(), topLevelNames(filtered.xml()));
         assertTrue(filtered.warning().isEmpty(), () -> "unexpected warning: " + filtered.warning());
+    }
+
+    // ---- #116: a project's classpath metainfo/zk/zk.xml --------------------------------------
+
+    private static final String CLASSPATH_SOURCE = "/project/target/classes/metainfo/zk/zk.xml";
+
+    /** ZK's ClassLocator orders classpath files by these two, and rejects a file without a name. */
+    @Test
+    void classpathFileKeepsItsConfigNameAndDependsAndOnlyTheAllowedSettings() throws Exception {
+        String filtered = filterClasspath("<zk><config-name>probe</config-name><depends>zul,zkex</depends>"
+                + "<listener><listener-class>org.example.Listener</listener-class></listener>"
+                + "<desktop-config><theme-uri>/css/a.css</theme-uri></desktop-config>"
+                + libraryProperty("org.zkoss.zk.config.path", "/WEB-INF/elsewhere.xml")
+                + "</zk>").xml().orElseThrow();
+
+        assertEquals(List.of("config-name", "depends", "desktop-config"), topLevelNames(filtered), filtered);
+        assertEquals("probe", text(filtered, "/zk/config-name"));
+        assertEquals("zul,zkex", text(filtered, "/zk/depends"));
+        assertEquals("/css/a.css", text(filtered, "/zk/desktop-config/theme-uri"));
+    }
+
+    @Test
+    void webInfFileStillDropsConfigNameAndDepends() throws Exception {
+        String filtered = filteredXml("<zk><config-name>probe</config-name><depends>zul</depends></zk>");
+
+        assertEquals(List.of(), topLevelNames(filtered), filtered);
+    }
+
+    /**
+     * ZK's {@code XMLResource} throws on a classpath file without a non-empty {@code <config-name>},
+     * and that aborts the whole enumeration, ZK's own files included; so the file is dropped.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "<zk><desktop-config><theme-uri>/a.css</theme-uri></desktop-config></zk>",
+            "<zk><config-name> </config-name></zk>",
+            "<zk><config-name><b>probe</b></config-name></zk>",
+            "<zk xmlns:x=\"urn:example\"><x:config-name>probe</x:config-name></zk>"})
+    void classpathFileWithoutAConfigNameIsDroppedWithAWarning(String project) {
+        ProjectZkXmlOverlay.FilteredClasspathZkXml filtered = filterClasspath(project);
+
+        assertTrue(filtered.xml().isEmpty(), () -> "expected the file to be dropped: " + filtered.xml());
+        assertWarningNamesTheClasspathFile(filtered, "config-name");
+    }
+
+    @Test
+    void unparseableClasspathFileIsDroppedWithAWarning() {
+        ProjectZkXmlOverlay.FilteredClasspathZkXml filtered =
+                filterClasspath("<zk><config-name>probe</config-name><desktop-config></zk>");
+
+        assertTrue(filtered.xml().isEmpty(), () -> "expected the file to be dropped: " + filtered.xml());
+        assertWarningNamesTheClasspathFile(filtered, "could not be read");
+    }
+
+    @Test
+    void xml11ClasspathFileIsDroppedWithAWarning() {
+        ProjectZkXmlOverlay.FilteredClasspathZkXml filtered =
+                filterClasspath("<?xml version=\"1.1\"?><zk><config-name>probe</config-name></zk>");
+
+        assertTrue(filtered.xml().isEmpty(), () -> "expected the file to be dropped: " + filtered.xml());
+        assertWarningNamesTheClasspathFile(filtered, "1.1");
+    }
+
+    @Test
+    void settingZkWouldRejectInAClasspathFileIsReportedUnderThatFile() throws Exception {
+        ProjectZkXmlOverlay.FilteredClasspathZkXml filtered = filterClasspath("<zk><config-name>probe</config-name>"
+                + "<device-config><embed>no device type</embed></device-config></zk>");
+
+        assertEquals(List.of("config-name"), topLevelNames(filtered.xml().orElseThrow()));
+        assertWarningNamesTheClasspathFile(filtered, "device-config");
+    }
+
+    private static void assertWarningNamesTheClasspathFile(ProjectZkXmlOverlay.FilteredClasspathZkXml filtered,
+            String problem) {
+        String warning = filtered.warning().orElseThrow(() -> new AssertionError("expected a warning"));
+        assertTrue(warning.contains(CLASSPATH_SOURCE), warning);
+        assertTrue(warning.contains(problem), warning);
+        assertFalse(warning.contains("WEB-INF"), warning);
+    }
+
+    private static ProjectZkXmlOverlay.FilteredClasspathZkXml filterClasspath(String project) {
+        return ProjectZkXmlOverlay.filterClasspathFile(CLASSPATH_SOURCE, project.getBytes(StandardCharsets.UTF_8));
     }
 
     // ---- helpers -------------------------------------------------------------------------------
