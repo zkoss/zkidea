@@ -54,6 +54,14 @@ public class CommandNameInsertFixtureTest extends LightJavaCodeInsightFixtureTes
         myFixture.checkResult(zul("onClick=\"@command('saveAll<caret>')\""));
     }
 
+    public void testQuotedCommandPrefix_typingTheClosingQuoteSelectsWithoutDoublingIt() {
+        myFixture.configureByText("test.zul", zul("onClick=\"@command('sa<caret>')\""));
+        myFixture.completeBasic();
+        myFixture.type('\'');
+
+        myFixture.checkResult(zul("onClick=\"@command('save'<caret>)\""));
+    }
+
     public void testEmptyQuotedGlobalCommand_enterKeepsTheQuotes() {
         pick(zul("onClick=\"@global-command('<caret>')\""), "refresh", Lookup.NORMAL_SELECT_CHAR);
 
