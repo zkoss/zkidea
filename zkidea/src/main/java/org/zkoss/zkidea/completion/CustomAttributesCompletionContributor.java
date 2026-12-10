@@ -37,6 +37,9 @@ import java.util.stream.Collectors;
  * element's own attributes and the library properties settable at page or component scope, from
  * {@link CustomAttributesCatalog}. A property newer than the module's ZK version is left out; with
  * no known version, every property is offered. Only completion: names outside the catalog stay valid.
+ *
+ * <p>Registered with {@code order="first"}: items of a different relevance sorter form their own
+ * block in the popup, and without it the platform's {@code xml:base}, {@code xml:id}, ... lead.
  */
 public class CustomAttributesCompletionContributor extends CompletionContributor implements DumbAware {
 

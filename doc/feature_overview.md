@@ -615,7 +615,7 @@ commit the script and the JSON together; the build never needs zkdoc.
 
 | Class | Role |
 |-------|------|
-| `CustomAttributesCompletionContributor` | Name and value completion, the ranking (`NameRankWeigher`, placed before the platform's `liftShorter`, which would otherwise lift `image.preload` above `listbox.preloadSize` because of its `preload` lookup string), the version filter and the `=""` insert handler. Its ZUL-tag test is private (#65-D4). `DumbAware`. |
+| `CustomAttributesCompletionContributor` | Name and value completion, the ranking (`NameRankWeigher`, placed before the platform's `liftShorter`, which would otherwise lift `image.preload` above `listbox.preloadSize` because of its `preload` lookup string), the version filter and the `=""` insert handler. Its ZUL-tag test is private (#65-D4). `DumbAware`. Registered with `order="first"`, or the platform's `xml:base`, `xml:id`, ... would lead the popup. |
 | `CustomAttributesCatalog` / `CustomAttribute` | The bundled list, read once with Gson: the element's attributes and the library properties, each with value kind, values, default, `since`, `EE` and note. |
 | `ZkVersion` (`dom`) | The leading numbers of a `<version-uid>` and their comparison. |
 

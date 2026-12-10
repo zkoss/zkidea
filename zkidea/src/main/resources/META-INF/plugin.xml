@@ -369,7 +369,7 @@
                enabledByDefault="true" level="WEAK WARNING"
                implementationClass="org.zkoss.zkidea.marble.UnknownUtilityClassInspection" />
           <!-- #65 -->
-          <completion.contributor language="XML"
+          <completion.contributor language="XML" order="first"
                implementationClass="org.zkoss.zkidea.completion.CustomAttributesCompletionContributor" />
      </extensions>
 

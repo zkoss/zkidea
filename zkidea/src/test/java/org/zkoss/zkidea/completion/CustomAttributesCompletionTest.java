@@ -3,6 +3,7 @@ package org.zkoss.zkidea.completion;
 import com.intellij.codeInsight.daemon.impl.HighlightInfo;
 import com.intellij.codeInsight.lookup.Lookup;
 import com.intellij.codeInsight.lookup.LookupElement;
+import com.intellij.codeInsight.lookup.LookupElementPresentation;
 import com.intellij.codeInsight.lookup.LookupManager;
 import com.intellij.codeInsight.lookup.impl.LookupImpl;
 import com.intellij.lang.annotation.HighlightSeverity;
@@ -33,7 +34,26 @@ public class CustomAttributesCompletionTest extends BasePlatformTestCase {
     public void testEmptyTag_offersElementAttributes() {
         List<String> names = completionsIn("<zk>\n  <custom-attributes <caret>/>\n</zk>\n");
 
-        assertContainsElements(names, ELEMENT_ATTRIBUTES);
+        assertSameElements(names.subList(0, ELEMENT_ATTRIBUTES.size()), ELEMENT_ATTRIBUTES);
+    }
+
+    public void testZulNamespaces_offerElementAttributes() {
+        for (String namespace : List.of("http://www.zkoss.org/2005/zul", "zul")) {
+            List<String> names = completionsIn("<zk xmlns=\"" + namespace + "\">\n"
+                    + "  <custom-attributes <caret>/>\n</zk>\n");
+
+            assertContainsElements(names, "scope", "org.zkoss.zul.listbox.rod");
+        }
+    }
+
+    public void testNameItem_showsDefaultSinceEditionAndNote() {
+        myFixture.configureByText("test.zul", "<zk>\n  <custom-attributes <caret>/>\n</zk>\n");
+        myFixture.completeBasic();
+
+        assertEquals(" (since 11.0.0, EE)", presentationOf("org.zkoss.zul.grid.responsive").getTailText());
+        LookupElementPresentation grouping = presentationOf("org.zkoss.zk.ui.input.grouping.allowed");
+        assertEquals("true", grouping.getTypeText());
+        assertEquals(" (since 5.0.5, page scope only)", grouping.getTailText());
     }
 
     // T2
@@ -212,6 +232,14 @@ public class CustomAttributesCompletionTest extends BasePlatformTestCase {
 
         assertContainsElements(names, RESPONSIVE);
         assertContainsElements(names, SELECTIVE_UPDATE, "org.zkoss.zul.listbox.rod");
+    }
+
+    private LookupElementPresentation presentationOf(String name) {
+        LookupElement item = LookupManager.getActiveLookup(myFixture.getEditor()).getItems().stream()
+                .filter(e -> e.getLookupString().equals(name))
+                .findFirst()
+                .orElseThrow();
+        return LookupElementPresentation.renderElement(item);
     }
 
     private List<String> completionsIn(String text) {
