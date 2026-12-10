@@ -26,6 +26,8 @@ public class ZulSchemaProvider implements StandardResourceProvider {
 
 	// zul schema
 	public static final String ZUL_SCHEMA_URL = "http://www.zkoss.org/2005/zul";
+	/** The shorthand ZK accepts for {@link #ZUL_SCHEMA_URL}, as in {@code xmlns="zul"}. */
+	public static final String ZUL_SHORTHAND_NAMESPACE = "zul";
 	public static final String ZUL_PROJECT_SCHEMA_URL = "https://www.zkoss.org/2005/zul/zul.xsd";
 	public static final String ZUL_PROJECT_SCHEMA_PATH = "org/zkoss/zkidea/lang/resources/zul.xsd";
 
@@ -68,7 +70,7 @@ public class ZulSchemaProvider implements StandardResourceProvider {
 		// zul
 		// ZUL_SCHEMA_URL itself is resolved by ZkLibrarySchemaProvider, per module (issue #96):
 		// a mapping here would win over it and pin every module to the bundled copy.
-		registrar.addStdResource("zul", path, getClass());
+		registrar.addStdResource(ZUL_SHORTHAND_NAMESPACE, path, getClass());
 		registrar.addStdResource(ZUL_PROJECT_SCHEMA_URL, path, getClass());
 
 		// Namespaces ZK accepts but has no schema for: ignore them so IntelliJ does not

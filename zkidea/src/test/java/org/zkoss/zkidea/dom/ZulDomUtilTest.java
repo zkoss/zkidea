@@ -222,4 +222,9 @@ class ZulDomUtilTest {
 
         assertNull(ZulDomUtil.findViewModelTag(labelTag));
     }
+
+    @Test
+    void isZulTag_null_returnsFalse() {
+        assertFalse(ZulDomUtil.isZulTag(null));
+    }
 }

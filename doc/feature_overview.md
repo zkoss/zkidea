@@ -100,13 +100,13 @@ Provides code completion for ZK MVVM data binding annotations (`@init`, `@load`,
 
 | Class | Path | Role |
 |-------|------|------|
-| `MVVMAnnotationCompletionProvider` | `completion/MVVMAnnotationCompletionProvider.java` | Extends `CompletionContributor`. Activates only for ZK files that have a `viewModel` attribute in an ancestor tag. Context-aware: offers `@id`/`@init` for the `viewModel` attribute, `@command`/`@global-command` for event attributes (`on*`), and the full set of data binding annotations for other attributes. |
+| `MVVMAnnotationCompletionProvider` | `completion/MVVMAnnotationCompletionProvider.java` | Extends `CompletionContributor`. Activates only for ZK files that have a `viewModel` attribute in an ancestor tag. Context-aware: offers `@id`/`@init` for the `viewModel` attribute, `@command`/`@global-command` for event attributes (`on*`), and the full set of data binding annotations for other attributes. Only unprefixed attributes of a ZUL tag get them: `ZulDomUtil.isZulTag` accepts an empty namespace, the ZUL namespace or its `zul` shorthand. |
 | `ZulTypedHandler` | `editorActions/ZulTypedHandler.java` | Extends `CompletionAutoPopupHandler`. Intercepts the `@` character and triggers `AutoPopupController.scheduleAutoPopup()` to show the completion popup immediately. |
 | `ZulDomUtil` | `dom/ZulDomUtil.java` | `hasViewModel()` walks up the XML tree to determine if the current element is inside a component with a `viewModel` attribute, which is the precondition for MVVM annotations. |
 
 ### How it works
 1. User types inside a ZUL attribute value (e.g., `viewModel="..."` or `value="..."`).
-2. `MVVMAnnotationCompletionProvider.fillCompletionVariants()` checks: is it a ZK file? Does an ancestor have `viewModel`?
+2. `MVVMAnnotationCompletionProvider.fillCompletionVariants()` checks: is it a ZK file? Does an ancestor have `viewModel`? Is the attribute unprefixed and on a ZUL tag (`ZulDomUtil.isZulTag`)?
 3. Based on the attribute name, it offers the appropriate subset of annotations.
 4. `ZulTypedHandler` ensures the popup appears immediately when `@` is typed.
 
@@ -422,7 +422,7 @@ navigation keys, e.g. $#f1`.
 | Class | Path | Role |
 |-------|------|------|
 | `CtrlKeysSyntax` | `lang/CtrlKeysSyntax.java` | Pure logic, no IntelliJ types. `check(value)` scans the value character by character the way ZK's client parser (`zul.Widget#setCtrlKeys`) does and returns one `Problem` (offsets within the value, message) per invalid token. `NAVIGATION_KEYS` is the list of names allowed after `#`. |
-| `CtrlKeysAnnotator` | `lang/CtrlKeysAnnotator.java` | `Annotator` on `XmlAttributeValue`. Shifts each `Problem` by the value's text offset and reports it as a WARNING. `isCtrlKeysValue()` is the shared guard: an unprefixed `ctrlKeys` attribute, on a component tag whose namespace is empty, the ZUL namespace or its `zul` shorthand (not the `custom-attributes` and `variables` directives, whose attributes are user-defined names), in a file with the `.zul` extension (not `ZulDomUtil.isZKFile`, which also matches `zk.xml` and `lang-addon.xml`). |
+| `CtrlKeysAnnotator` | `lang/CtrlKeysAnnotator.java` | `Annotator` on `XmlAttributeValue`. Shifts each `Problem` by the value's text offset and reports it as a WARNING. `isCtrlKeysValue()` is the shared guard: an unprefixed `ctrlKeys` attribute, on a component tag that `ZulDomUtil.isZulTag` accepts (empty namespace, the ZUL namespace or its `zul` shorthand), not the `custom-attributes` and `variables` directives, whose attributes are user-defined names, in a file with the `.zul` extension (not `ZulDomUtil.isZKFile`, which also matches `zk.xml` and `lang-addon.xml`). |
 | `CtrlKeysCompletionContributor` | `completion/CtrlKeysCompletionContributor.java` | When the text before the caret ends with `#` plus letters or digits, offers `NAVIGATION_KEYS` with a start-only prefix matcher on the part after `#`, so `#f` lists only `f1`–`f12`. |
 
 ### Rules
@@ -523,7 +523,7 @@ binding and EL values (`@load(...)`, `${...}`).
 | `UtilityClassManifests` | Parses a manifest with the platform's Gson. A project manifest is parsed once per file content and shared by every module using the jar (kept as user data on the `VirtualFile` with its modification stamp; the platform forbids a `CachedValue` there). A manifest that cannot be read, has an unknown `schemaVersion` or an entry without `name`, `category` or `css` gives no list and is logged once as a warning. Also loads the bundled copy. |
 | `MarbleTheme` | Reads `org.zkoss.theme.preferred` from the page's `zk.xml` through PSI, so an unsaved edit counts. Cached on the page until any PSI change, VFS structure change or root change, so editing or adding `zk.xml` takes effect at the next completion. |
 | `DeclaredZulJars` | Tells when no `zul` library is on disk but a declared one is named as version 11 or later (`zul-11.0.0.jar`, `zul-11.0.0-Beta.jar`), i.e. Maven has not downloaded it yet. Cached per module until the roots change. |
-| `UtilityClassAttributes` | Which attribute values hold CSS classes (rules above). The ZUL tag test mirrors `CtrlKeysAnnotator.isZulTag`: empty namespace, the ZUL namespace or its `zul` shorthand, not `custom-attributes` / `variables`. |
+| `UtilityClassAttributes` | Which attribute values hold CSS classes (rules above). The ZUL tag test is `ZulDomUtil.isZulTag` (empty namespace, the ZUL namespace or its `zul` shorthand), minus `custom-attributes` / `variables`. |
 | `ClassListValue` | Splits a value into whitespace-separated classes with their ranges and marks binding/EL values as dynamic. |
 | `UtilityClassCompletionContributor` | The completion. `DumbAware`: nothing it reads needs an index. |
 | `UtilityClassDocumentationProvider` | The Quick Documentation (`lang.documentationProvider` for XML); `Target` is the fake PSI element carrying one class. |

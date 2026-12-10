@@ -1,6 +1,5 @@
 package org.zkoss.zkidea.reference;
 
-import com.intellij.codeInsight.completion.CompletionUtilCore;
 import com.intellij.openapi.diagnostic.Logger;
 import com.intellij.openapi.vfs.VirtualFile;
 import com.intellij.psi.PsiElement;
@@ -52,13 +51,7 @@ public class ZkTemplateUriReferenceProvider extends PsiReferenceProvider {
         String rawValue = attrValue.getValue();
         if (rawValue == null || rawValue.isEmpty()) return PsiReference.EMPTY_ARRAY;
 
-        // During completion IntelliJ inserts a dummy identifier at the caret position.
-        // Strip it before matching so the pattern succeeds while the user is mid-typing.
-        String value = rawValue
-                .replace(CompletionUtilCore.DUMMY_IDENTIFIER, "")
-                .replace(CompletionUtilCore.DUMMY_IDENTIFIER_TRIMMED, "");
-
-        Matcher matcher = TEMPLATE_URI_PATTERN.matcher(value);
+        Matcher matcher = TEMPLATE_URI_PATTERN.matcher(rawValue);
         if (!matcher.find()) return PsiReference.EMPTY_ARRAY;
 
         String path = matcher.group(1);
