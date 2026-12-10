@@ -8,6 +8,7 @@ import java.util.Optional;
 
 import com.intellij.openapi.progress.ProgressManager;
 import com.intellij.psi.xml.XmlAttribute;
+import com.intellij.psi.xml.XmlAttributeValue;
 import com.intellij.psi.xml.XmlFile;
 import com.intellij.psi.xml.XmlTag;
 
@@ -45,7 +46,7 @@ final class ZulListenerModelBuilder {
         }
     }
 
-    /** S1 and S8: {@code onClick="..."} and {@code w:onClick="..."}. */
+    /** S1, S2 and S8: {@code onClick="..."} and {@code w:onClick="..."}. */
     private void collectAttributeListeners(XmlTag tag) {
         for (XmlAttribute attribute : tag.getAttributes()) {
             String event = attribute.getLocalName();
@@ -55,9 +56,21 @@ final class ZulListenerModelBuilder {
             if (ComponentTags.isClient(attribute)) {
                 add(tag, clientEntry(event));
             } else if (ComponentTags.isUnprefixed(attribute)) {
-                add(tag, ListenerEntry.determined(
-                        event, ListenerSource.EVENT_ATTRIBUTE, attribute, ZSCRIPT_DETAIL));
+                collectServerListeners(tag, event, attribute);
             }
+        }
+    }
+
+    /** S2 when the value binds commands, S1 otherwise. */
+    private void collectServerListeners(XmlTag tag, String event, XmlAttribute attribute) {
+        XmlAttributeValue attributeValue = attribute.getValueElement();
+        List<ListenerEntry> commands = attributeValue == null
+                ? List.of() : CommandListeners.of(event, attributeValue);
+        if (commands.isEmpty()) {
+            add(tag, ListenerEntry.determined(
+                    event, ListenerSource.EVENT_ATTRIBUTE, attribute, ZSCRIPT_DETAIL));
+        } else {
+            commands.forEach(command -> add(tag, command));
         }
     }
 
