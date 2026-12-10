@@ -160,6 +160,14 @@ public class CustomAttributesCompletionTest extends BasePlatformTestCase {
         myFixture.checkResult("<zk>\n  <custom-attributes org.zkoss.zul.listbox.rod=\"<caret>\"/>\n</zk>\n");
     }
 
+    public void testNameBeforeExistingValue_addsNoSecondEquals() {
+        myFixture.configureByText("test.zul", "<zk>\n  <custom-attributes rod<caret>=\"true\"/>\n</zk>\n");
+
+        completeAndSelect("org.zkoss.zul.listbox.rod");
+
+        myFixture.checkResult("<zk>\n  <custom-attributes org.zkoss.zul.listbox.rod<caret>=\"true\"/>\n</zk>\n");
+    }
+
     // T14
     public void testUnknownName_offersNoValue() {
         assertEquals(List.of(), lookupStringsIn("<zk>\n  <custom-attributes myKey=\"<caret>\"/>\n</zk>\n"));
