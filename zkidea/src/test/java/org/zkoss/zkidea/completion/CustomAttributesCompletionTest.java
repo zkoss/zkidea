@@ -189,6 +189,29 @@ public class CustomAttributesCompletionTest extends BasePlatformTestCase {
         myFixture.checkResult("<zk>\n  <custom-attributes org.zkoss.zul.listbox.rod<caret>=\"true\"/>\n</zk>\n");
     }
 
+    // Typing '=' picks the highlighted item, as for any XML attribute; it must not add a second '='.
+    public void testTypingEqualsAfterLastSegment_insertsOneEqualsAndQuotes() {
+        myFixture.configureByText("test.zul", "<zk>\n  <custom-attributes rod<caret>/>\n</zk>\n");
+        assertNotNull("expected a completion popup", myFixture.completeBasic());
+        String picked = currentLookupString();
+
+        myFixture.type("=");
+
+        myFixture.checkResult("<zk>\n  <custom-attributes " + picked + "=\"<caret>\"/>\n</zk>\n");
+    }
+
+    public void testTypingEqualsAfterFullName_insertsOneEqualsAndQuotes() {
+        myFixture.configureByText("test.zul",
+                "<zk>\n  <custom-attributes org.zkoss.zul.grid.responsive<caret>/>\n</zk>\n");
+        assertNotNull("expected a completion popup", myFixture.completeBasic());
+        selectCurrentItem("org.zkoss.zul.grid.responsive");
+
+        myFixture.type("=");
+
+        myFixture.checkResult(
+                "<zk>\n  <custom-attributes org.zkoss.zul.grid.responsive=\"<caret>\"/>\n</zk>\n");
+    }
+
     public void testTypingDotInName_keepsTheLookupOpen() {
         myFixture.configureByText("test.zul", "<zk>\n  <custom-attributes org<caret>/>\n</zk>\n");
         assertNotNull("expected a completion popup", myFixture.completeBasic());
@@ -327,6 +350,12 @@ public class CustomAttributesCompletionTest extends BasePlatformTestCase {
     }
 
     private void selectLookupItem(String name) {
+        selectCurrentItem(name);
+        myFixture.finishLookup(Lookup.NORMAL_SELECT_CHAR);
+    }
+
+    /** Highlights {@code name} in the open lookup without finishing it. */
+    private void selectCurrentItem(String name) {
         LookupImpl lookup = (LookupImpl) LookupManager.getActiveLookup(myFixture.getEditor());
         assertNotNull(lookup);
         LookupElement item = lookup.getItems().stream()
@@ -335,7 +364,12 @@ public class CustomAttributesCompletionTest extends BasePlatformTestCase {
                 .orElse(null);
         assertNotNull("'" + name + "' not offered", item);
         lookup.setCurrentItem(item);
-        myFixture.finishLookup(Lookup.NORMAL_SELECT_CHAR);
+    }
+
+    private String currentLookupString() {
+        LookupElement current = LookupManager.getActiveLookup(myFixture.getEditor()).getCurrentItem();
+        assertNotNull("expected a highlighted item", current);
+        return current.getLookupString();
     }
 
     private void assertActiveLookupOffers(String lookupString) {
