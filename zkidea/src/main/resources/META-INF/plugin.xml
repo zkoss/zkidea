@@ -368,6 +368,9 @@
                displayName="Unknown ZK utility class" groupName="ZK"
                enabledByDefault="true" level="WEAK WARNING"
                implementationClass="org.zkoss.zkidea.marble.UnknownUtilityClassInspection" />
+          <!-- #4 -->
+          <completion.contributor language="XML"
+               implementationClass="org.zkoss.zkidea.completion.ZkImplicitVariableCompletionContributor" />
      </extensions>
 
      <extensions defaultExtensionNs="com.intellij">
