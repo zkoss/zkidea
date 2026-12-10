@@ -83,7 +83,7 @@ class NavigationNoticeHttpTest {
     @ParameterizedTest(name = "{0} gets the notice card")
     @ValueSource(strings = {"/", "/index.jsp", "https://example.com/a.zul", "//evil.example/a.zul",
             "///evil.example/a.zul", "/\\evil.example/a.zul", "javascript:alert(1)//.zul", "/foo?next=a.zul",
-            "/įevil.example/a.zul", "https://example.com/error.zul",
+            "/\u012Fevil.example/a.zul", "https://example.com/error.zul",
             "//evil.example/error.zul"})
     void anyOtherTargetGetsTheCardAndNeverALocation(String target, @TempDir Path docroot) throws Exception {
         withServer(docroot, RenderResult.redirected(target), base -> {
@@ -95,7 +95,10 @@ class NavigationNoticeHttpTest {
         });
     }
 
-    /** Following would load the page and redirect again: Chromium gives up after about 20 rounds. */
+    /**
+     * Following would render the page again, without its query, and redirect again: Chromium gives
+     * up after about 20 rounds.
+     */
     @ParameterizedTest(name = "{0} gets the redirects-to-itself card")
     @ValueSource(strings = {"/error.zul", "/error.zul?lang=en", "error.zul", "./error.zul?x=1", "?lang=en"})
     void aRedirectToThePageItselfGetsItsOwnCard(String target, @TempDir Path docroot) throws Exception {
@@ -130,7 +133,7 @@ class NavigationNoticeHttpTest {
      */
     @Test
     void aTargetWhoseCharsWouldBecomeCrLfAddsNoHeaderLine(@TempDir Path docroot) throws Exception {
-        String target = "/ačĊSet-Cookie:a=bčĊX-Injected:1.zul";
+        String target = "/a\u010D\u010ASet-Cookie:a=b\u010D\u010AX-Injected:1.zul";
         withServer(docroot, RenderResult.redirected(target), base -> {
             List<String> head = rawResponseHead(base, "/error.zul");
             for (String line : head) {

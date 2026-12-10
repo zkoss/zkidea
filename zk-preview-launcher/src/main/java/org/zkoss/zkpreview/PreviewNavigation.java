@@ -39,7 +39,7 @@ final class PreviewNavigation {
     enum RedirectRoute {
         /** Another {@code .zul} of this origin: answered with a {@code 302}, so the pane renders it. */
         FOLLOW,
-        /** The requested page itself: following would load the page and redirect again, without end. */
+        /** The requested page itself: rendered again without its query, it would redirect again. */
         TO_ITSELF,
         /** Anywhere else: the preview has nothing to serve there. */
         NOT_SERVED

@@ -194,11 +194,11 @@ public final class PreviewHttpServer {
 
     /**
      * A page that navigated away during its first paint (#68). Another {@code .zul} of this origin
-     * is followed, as the pane did before; the page itself is not, since following would redirect
-     * again without end; anything else is explained on the first paint, since the preview has
-     * nothing to serve there. {@code 200} rather than an error status: the page did not
-     * fail, and {@code preview-zul.py} then captures the notice like any other page. The header
-     * names the target for a caller that does not read the body.
+     * is followed, as the pane did before; the page itself is not, since the preview renders it
+     * without its query and it would redirect again; anything else is explained on the first paint,
+     * since the preview has nothing to serve there. {@code 200} rather than an error status: the
+     * page did not fail, and {@code preview-zul.py} then captures the notice like any other page.
+     * The header names the target for a caller that does not read the body.
      */
     private void sendRedirected(HttpExchange exchange, ErrorPageRenderer.Redirect redirect) throws IOException {
         switch (PreviewNavigation.redirectRoute(redirect.zulPath(), redirect.target())) {

@@ -109,16 +109,18 @@ public final class ErrorPageRenderer {
     }
 
     /**
-     * The notice for a page that redirects to itself during its first paint (#68): following it
-     * would load the page and redirect again, without end, so the preview shows this instead.
+     * The notice for a page that redirects to itself during its first paint (#68). The preview
+     * renders a page without its query string, so following would redirect again each time; even
+     * a redirect that only adds a query ({@code ?lang=en}), which the real app may answer with a
+     * page, loops here. The preview shows this instead.
      */
     public static String renderRedirectToItself(Redirect redirect, String reportEnv, String zulSource) {
         String title = "[Layout Preview] " + redirect.zulPath() + " redirects to itself: " + redirect.target();
         return page("redirect to itself",
                 "<h1>↻ This page redirects to itself during its first paint</h1>\n"
                 + redirectTargetAndPage(redirect)
-                + "<p class=\"note\">Each load of the page would redirect to it again, so Layout Preview "
-                + "shows this notice instead of following the redirect.</p>\n"
+                + "<p class=\"note\">Layout Preview renders a page without its query string, so following "
+                + "the redirect would load this page and redirect again. It shows this notice instead.</p>\n"
                 + reportSection(title, redirectReportBody(redirect, reportEnv, zulSource), REDIRECT_REPORT_HINT));
     }
 

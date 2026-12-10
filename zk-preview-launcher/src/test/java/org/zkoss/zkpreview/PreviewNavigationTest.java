@@ -19,7 +19,10 @@ class PreviewNavigationTest {
 
     private static final String PAGE = "/pages/self.zul";
 
-    /** A browser always sends an absolute {@code Referer}; a relative one would resolve against the wrong page. */
+    /**
+     * A browser always sends an absolute {@code Referer}; a relative one would resolve against the
+     * wrong page.
+     */
     @Test
     void aRefererWithoutASchemeIsNeverLinked() {
         assertEquals(Optional.empty(), PreviewNavigation.backLink("pages/a.zul?x=1", "127.0.0.1:1"));
@@ -70,9 +73,9 @@ class PreviewNavigationTest {
     }
 
     /**
-     * Following a redirect to the requested page would load it and redirect again, without end. A
-     * query-only target names the same page too: {@link java.net.URI#resolve} would drop the page's
-     * last segment there, where a browser keeps it.
+     * Following a redirect to the requested page would render it again, without its query, and so
+     * redirect again. A query-only target names the same page too: {@link java.net.URI#resolve}
+     * would drop the page's last segment there, where a browser keeps it.
      */
     @Test
     void aTargetThatNamesTheRequestedPageGoesToItself() {

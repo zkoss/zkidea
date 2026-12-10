@@ -208,9 +208,10 @@ explanatory message with a "Report on GitHub" link (see FR-19).
     fragment-only target (`#x`), a jump inside the page. Both render as success, as before #68.
   - `PreviewNavigation.redirectRoute` decides what the server does with a target (parsed with `URI`):
     - A target of this origin (no scheme, no authority, no leading `//`) that resolves to the
-      requested page, with any query or none (`/self.zul`, `self.zul`, `?lang=en`), is not followed,
-      since following would load the page and redirect again without end. It gets a `200` card saying
-      the page redirects to itself and naming the target.
+      requested page, with any query or none (`/self.zul`, `self.zul`, `?lang=en`), is not followed:
+      the preview renders a page without its query string, so following would render it again and
+      redirect again, even where the real app would answer `?lang=en` with a page. It gets a `200`
+      card saying the page redirects to itself and naming the target.
     - Another `.zul` of this origin (path ending in `.zul`, query allowed), made only of printable
       ASCII (`0x21`–`0x7E`), is followed with a `302`, so the pane renders that page as before. The JDK
       HTTP server writes each header char as its low byte, so a non-ASCII char in a `Location` could
