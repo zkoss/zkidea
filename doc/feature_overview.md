@@ -596,20 +596,18 @@ file's `source`). A property is taken when its `zk_config_ref` page includes
 `all-scopes-available.html`; name, default (the first `Default:` on the page), `since` (the lowest
 `supported-since` on the page) and `EE` come from the page. The generator's override table supplies
 what the pages do not say, and the generator fails when a page needs an override it lacks or an
-override names no page. Overrides decided against the ZK source code (#65-D2):
+override names no page. The pages' names and scopes were checked against the ZK source code
+(`Utils.testAttribute` versus `Library.getProperty`) and the errors found were corrected in zkdoc.
+The overrides only add what the pages leave out (#65-D2):
 
 | Property | Override | Reason |
 |----------|----------|--------|
-| `org.zkoss.web.util.resource.dir` | Left out | ZK reads it once at startup with `Library.getProperty` (`WebManager`) |
-| `org.zkoss.zkmax.touch.disabled` | Left out | Read with `Library.getProperty` into the global `zk.touchEnabled` (`Wpds`) |
-| `org.zkoss.zul.progressbox.position` | Left out | Read with `Library.getProperty` into `zkopt` (`HtmlPageRenders`) |
-| `org.zkoss.model.selectiveComponentUpdate.enable` | Renamed to `org.zkoss.zul.model.selectiveComponentUpdate.enable` | The page misspells it; ZK reads the `zul` name (`Attributes.SELECTIVE_COMPONENT_UPDATE`) |
 | `org.zkoss.zk.ui.input.grouping.allowed` | Note "page scope only" | ZK reads it from the page only (`HtmlPageRenders`) |
 | `org.zkoss.zul.tree.initRodSize`, `tree.maxRodPageSize`, `tree.throttleMillis` | `EE` | `Tree` reads them only when the EE feature is present |
 | `grid`/`listbox`/`tree` `.autoSort`, `grid`/`listbox` `.responsive`, `.responsive.columns` | Value kind and values | The pages list the values in prose only |
 
-That leaves 33 of the 36 all-scopes pages. Regenerate after the Configuration Reference changes and
-commit the script and the JSON together; the build never needs zkdoc.
+The 33 properties are the 33 all-scopes pages. Regenerate after the Configuration Reference
+changes and commit the script and the JSON together; the build never needs zkdoc.
 
 ### Key classes (`completion` package)
 

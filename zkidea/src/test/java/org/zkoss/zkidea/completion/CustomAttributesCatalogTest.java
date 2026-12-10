@@ -18,7 +18,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  */
 class CustomAttributesCatalogTest {
 
-    /** The 36 all-scopes pages of zkdoc less the 3 that ZK reads globally only (#65-D2). */
+    /** The all-scopes pages of zkdoc. */
     private static final int LIBRARY_PROPERTY_COUNT = 33;
 
     @Test

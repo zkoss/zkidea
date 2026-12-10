@@ -27,20 +27,6 @@ NO_DEFAULT = ("unset", "none")
 
 BOOLEAN_VALUES = ["true", "false"]
 
-# Source-code check behind #65-D2: the documentation marks these all scopes, but ZK reads them
-# with Library.getProperty only, so a <custom-attributes> value has no effect.
-EXCLUDED = {
-    "org.zkoss.web.util.resource.dir": "read once at startup by WebManager",
-    "org.zkoss.zkmax.touch.disabled": "written into the global zk.touchEnabled by Wpds",
-    "org.zkoss.zul.progressbox.position": "written into zkopt by HtmlPageRenders",
-}
-
-# The documentation misspells this name; ZK reads org.zkoss.zul.model... (Attributes.java).
-RENAMED = {
-    "org.zkoss.model.selectiveComponentUpdate.enable":
-        "org.zkoss.zul.model.selectiveComponentUpdate.enable",
-}
-
 AUTO_SORT = {"kind": "ENUM", "values": ["true", "false", "ignore.change"]}
 RESPONSIVE = {"kind": "ENUM", "values": ["stacking", "none"]}
 # A list of <breakpoint>-<value> tokens: free text, nothing to offer.
@@ -82,7 +68,7 @@ def main(zkdoc):
     entries = [read_property(page) for page in pages if ALL_SCOPES.search(page.read_text())]
     names = {entry["name"] for entry in entries}
     check_overrides_are_used(names)
-    properties = [apply_overrides(entry) for entry in entries if entry["name"] not in EXCLUDED]
+    properties = [apply_overrides(entry) for entry in entries]
     catalog = {
         "source": "zkdoc " + CONFIG_REF_DIR + " at " + git_head(zkdoc),
         "generatedBy": "tool/custom-attributes/generate_catalog.py",
@@ -130,14 +116,13 @@ def min_version(versions):
 
 def apply_overrides(entry):
     entry.update(OVERRIDES.get(entry["name"], {}))
-    entry["name"] = RENAMED.get(entry["name"], entry["name"])
     if entry["kind"] is None:
         sys.exit("No value kind for " + entry["name"] + ": add an override")
     return entry
 
 
 def check_overrides_are_used(names):
-    stale = (set(EXCLUDED) | set(RENAMED) | set(OVERRIDES)) - names
+    stale = set(OVERRIDES) - names
     if stale:
         sys.exit("Overrides name no all-scopes page: " + ", ".join(sorted(stale)))
 
