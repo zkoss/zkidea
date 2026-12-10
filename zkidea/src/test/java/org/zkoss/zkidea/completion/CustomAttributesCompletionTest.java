@@ -3,6 +3,7 @@ package org.zkoss.zkidea.completion;
 import com.intellij.codeInsight.daemon.impl.HighlightInfo;
 import com.intellij.codeInsight.lookup.Lookup;
 import com.intellij.codeInsight.lookup.LookupElement;
+import com.intellij.codeInsight.lookup.LookupElementBuilder;
 import com.intellij.codeInsight.lookup.LookupElementPresentation;
 import com.intellij.codeInsight.lookup.LookupFocusDegree;
 import com.intellij.codeInsight.lookup.LookupManager;
@@ -232,6 +233,64 @@ public class CustomAttributesCompletionTest extends BasePlatformTestCase {
 
         myFixture.checkResult("<zk>\n  <custom-attributes org.zkoss.zul.grid.responsive.c<caret>/>\n</zk>\n");
         assertActiveLookupOffers("org.zkoss.zul.grid.responsive.columns");
+    }
+
+    // The PSI is not committed while typing in the lookup: the name is not an XmlAttribute yet.
+    public void testTypingDotAfterCompletingAnEmptyName_keepsTheLookupOpen() {
+        myFixture.configureByText("test.zul", "<zk>\n  <custom-attributes <caret>/>\n</zk>\n");
+        assertNotNull("expected a completion popup", myFixture.completeBasic());
+
+        myFixture.type("org.zkoss.zul.listbox.r");
+
+        myFixture.checkResult("<zk>\n  <custom-attributes org.zkoss.zul.listbox.r<caret>/>\n</zk>\n");
+        assertActiveLookupOffers("org.zkoss.zul.listbox.rod");
+    }
+
+    // Renaming the tag itself is tag-name completion, where '.' picks the item as usual.
+    public void testTypingDotInTagNameLookup_picksTheItem() {
+        myFixture.configureByText("test.zul", "<zk>\n  <c<caret>ustom-attributes a=\"b\"/>\n</zk>\n");
+        assertNotNull("expected a completion popup", myFixture.completeBasic());
+        String picked = currentLookupString();
+
+        myFixture.type(".");
+
+        myFixture.checkResult("<zk>\n  <" + picked + ".<caret>ustom-attributes a=\"b\"/>\n</zk>\n");
+        assertNull(LookupManager.getActiveLookup(myFixture.getEditor()));
+    }
+
+    public void testTypingDotInOrdinaryTagAttributeLookup_picksTheItem() {
+        myFixture.configureByText("test.zul", "<zk>\n  <div st<caret>/>\n</zk>\n");
+        assertNotNull("expected a completion popup", myFixture.completeBasic());
+        String picked = currentLookupString();
+
+        myFixture.type(".");
+
+        myFixture.checkResult("<zk>\n  <div " + picked + "=\"\".<caret>/>\n</zk>\n");
+    }
+
+    public void testTypingDotInCustomAttributesOfXmlFile_picksTheItem() {
+        myFixture.configureByText("test.xml", "<zk xmlns=\"http://www.zkoss.org/2005/zul\">\n"
+                + "  <custom-attributes xml<caret>/>\n</zk>\n");
+        assertNotNull("expected a completion popup", myFixture.completeBasic());
+        String picked = currentLookupString();
+
+        myFixture.type(".");
+
+        myFixture.checkResult("<zk xmlns=\"http://www.zkoss.org/2005/zul\">\n"
+                + "  <custom-attributes " + picked + "=\"\".<caret>/>\n</zk>\n");
+    }
+
+    // Nothing completes in a native tag, so the lookup is shown directly; '.' still runs every CharFilter.
+    // Such a lookup is not a completion: it picks the item and drops the '.'.
+    public void testTypingDotInNativeCustomAttributesLookup_picksTheItem() {
+        myFixture.configureByText("test.zul",
+                "<zk xmlns:n=\"native\">\n  <n:custom-attributes st<caret>/>\n</zk>\n");
+        LookupManager.getInstance(getProject()).showLookup(myFixture.getEditor(),
+                new LookupElement[] {LookupElementBuilder.create("style")}, "st");
+
+        myFixture.type(".");
+
+        myFixture.checkResult("<zk xmlns:n=\"native\">\n  <n:custom-attributes style<caret>/>\n</zk>\n");
     }
 
     // An auto-popup lookup is semi-focused; there the platform closes it on '.'.
