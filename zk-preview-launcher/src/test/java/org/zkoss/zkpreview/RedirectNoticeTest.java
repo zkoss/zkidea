@@ -59,6 +59,22 @@ class RedirectNoticeTest {
         assertRedirectedTo("/redirect/landing.zul", renderIsolated(variant, "/redirect/zul-redirect.zul"));
     }
 
+    /** A fragment-only target is a jump inside the page a browser already shows: no navigation. */
+    @ParameterizedTest(name = "a fragment-only target is not a redirect [{0}]")
+    @MethodSource("variants")
+    void aFragmentOnlyTargetRendersThePage(Variants.Named variant) throws Exception {
+        RenderResult r = renderIsolated(variant, "/redirect/fragment-redirect.zul");
+        assertTrue(r.isSuccess(), () -> describe(r));
+        assertTrue(r.getHtml().contains("FRAGMENTPAGEBODY"), r::getHtml);
+    }
+
+    @ParameterizedTest(name = "a redirect to the page itself names it as written [{0}]")
+    @MethodSource("variants")
+    void aRedirectToThePageItselfIsReportedAsWritten(Variants.Named variant) throws Exception {
+        assertRedirectedTo("/redirect/self-redirect.zul", renderIsolated(variant, "/redirect/self-redirect.zul"));
+        assertRedirectedTo("?lang=en", renderIsolated(variant, "/redirect/query-redirect.zul"));
+    }
+
     /** Control: the detector is not a text match, so a page about redirects still renders. */
     @ParameterizedTest(name = "a page that only mentions redirect still renders [{0}]")
     @MethodSource("variants")

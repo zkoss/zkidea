@@ -22,7 +22,8 @@ import java.util.Optional;
  * seen only by someone who actually clicks to file (not every reader of the error pane).
  *
  * <p>The same page and report section also carry the navigation notices of #68: a page that
- * redirected during its first paint ({@link #renderRedirect}), a document navigation to a path
+ * redirected during its first paint ({@link #renderRedirect}, or {@link #renderRedirectToItself}
+ * when it named itself), a document navigation to a path
  * the preview does not route ({@link #renderUnrouted}), and one to a {@code .zul} that is not in
  * the docroot ({@link #renderNotFound}).
  */
@@ -102,10 +103,28 @@ public final class ErrorPageRenderer {
         String title = "[Layout Preview] " + redirect.zulPath() + " redirects to " + redirect.target();
         return page("redirect",
                 "<h1>↪ This page navigated away during its first paint</h1>\n"
-                + "<pre class=\"msg\">" + escape(redirect.target()) + "</pre>\n"
-                + "<div class=\"loc\">from " + escape(redirect.zulPath()) + "</div>\n"
+                + redirectTargetAndPage(redirect)
                 + "<p class=\"note\">The page navigated to the address above. " + NO_ROUTING + "</p>\n"
                 + reportSection(title, redirectReportBody(redirect, reportEnv, zulSource), REDIRECT_REPORT_HINT));
+    }
+
+    /**
+     * The notice for a page that redirects to itself during its first paint (#68): following it
+     * would load the page and redirect again, without end, so the preview shows this instead.
+     */
+    public static String renderRedirectToItself(Redirect redirect, String reportEnv, String zulSource) {
+        String title = "[Layout Preview] " + redirect.zulPath() + " redirects to itself: " + redirect.target();
+        return page("redirect to itself",
+                "<h1>↻ This page redirects to itself during its first paint</h1>\n"
+                + redirectTargetAndPage(redirect)
+                + "<p class=\"note\">Each load of the page would redirect to it again, so Layout Preview "
+                + "shows this notice instead of following the redirect.</p>\n"
+                + reportSection(title, redirectReportBody(redirect, reportEnv, zulSource), REDIRECT_REPORT_HINT));
+    }
+
+    private static String redirectTargetAndPage(Redirect redirect) {
+        return "<pre class=\"msg\">" + escape(redirect.target()) + "</pre>\n"
+                + "<div class=\"loc\">from " + escape(redirect.zulPath()) + "</div>\n";
     }
 
     /**

@@ -192,23 +192,31 @@ public final class PreviewHttpServer {
 
     /**
      * A page that navigated away during its first paint (#68). Another {@code .zul} of this origin
-     * is followed, as the pane did before; anything else is explained on the first paint, since the
-     * preview has nothing to serve there. {@code 200} rather than an error status: the page did not
+     * is followed, as the pane did before; the page itself is not, since following would redirect
+     * again without end; anything else is explained on the first paint, since the preview has
+     * nothing to serve there. {@code 200} rather than an error status: the page did not
      * fail, and {@code preview-zul.py} then captures the notice like any other page. The header
      * names the target for a caller that does not read the body.
      */
     private void sendRedirected(HttpExchange exchange, ErrorPageRenderer.Redirect redirect) throws IOException {
-        if (PreviewNavigation.isSameOriginZul(redirect.target())) {
-            exchange.getResponseHeaders().set("Location", redirect.target());
-            send(exchange, HTTP_FOUND, "text/plain;charset=UTF-8", new byte[0]);
-            return;
+        switch (PreviewNavigation.redirectRoute(redirect.zulPath(), redirect.target())) {
+            case FOLLOW -> {
+                exchange.getResponseHeaders().set("Location", redirect.target());
+                send(exchange, HTTP_FOUND, "text/plain;charset=UTF-8", new byte[0]);
+            }
+            case TO_ITSELF -> sendRedirectNotice(exchange, redirect.target(), ErrorPageRenderer.renderRedirectToItself(
+                    redirect, reportEnv, readZulSource(redirect.zulPath())));
+            case NOT_SERVED -> sendRedirectNotice(exchange, redirect.target(), ErrorPageRenderer.renderRedirect(
+                    redirect, reportEnv, readZulSource(redirect.zulPath())));
         }
-        String header = headerSafe(redirect.target());
+    }
+
+    private void sendRedirectNotice(HttpExchange exchange, String target, String card) throws IOException {
+        String header = headerSafe(target);
         if (header != null) {
             exchange.getResponseHeaders().set(REDIRECT_HEADER, header);
         }
-        sendHtml(exchange, HTTP_OK,
-                ErrorPageRenderer.renderRedirect(redirect, reportEnv, readZulSource(redirect.zulPath())));
+        sendHtml(exchange, HTTP_OK, card);
     }
 
     private void handleDocrootFile(HttpExchange exchange, String method) throws IOException {

@@ -259,6 +259,29 @@ class ErrorPageRendererTest {
     }
 
     @Test
+    void redirectToItselfCard_namesTheTargetAndSaysWhyItIsNotFollowed() {
+        String html = ErrorPageRenderer.renderRedirectToItself(
+                new ErrorPageRenderer.Redirect("/self.zul", "?lang=en"), null, "<zk/>");
+
+        assertTrue(html.contains("<pre class=\"msg\">?lang=en</pre>"), () -> "the target must be named: " + html);
+        assertTrue(html.contains("from /self.zul"), () -> "the page must be named: " + html);
+        assertTrue(html.contains("redirects to itself"), () -> "the card must say why: " + html);
+        assertFalse(html.contains("nothing is served there"), () -> "the page itself is served: " + html);
+        assertTrue(html.contains(URLEncoder.encode("Redirect target: ?lang=en", StandardCharsets.UTF_8)),
+                () -> "the report must carry the target: " + html);
+    }
+
+    @Test
+    void redirectToItselfCard_escapesTheTargetAndThePage() {
+        String html = ErrorPageRenderer.renderRedirectToItself(
+                new ErrorPageRenderer.Redirect("/<b>p.zul", "?\"/><script>x</script>"), null, null);
+
+        assertFalse(html.contains("<script>x") || html.contains("<b>p"), () -> "nothing may be injected: " + html);
+        assertTrue(html.contains("?&quot;/&gt;&lt;script&gt;x&lt;/script&gt;"), () -> "target escaped: " + html);
+        assertTrue(html.contains("/&lt;b&gt;p.zul"), () -> "page escaped: " + html);
+    }
+
+    @Test
     void unroutedCard_namesThePathAndLinksBackOnlyWhenGivenALink() {
         String withLink = ErrorPageRenderer.renderUnrouted("/app/home", Optional.of("/pages/a.zul?x=1&y=2"));
         String without = ErrorPageRenderer.renderUnrouted("/app/home", Optional.empty());

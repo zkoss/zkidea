@@ -240,7 +240,9 @@ public abstract class AbstractRenderEngine implements RenderEngine {
 
     /**
      * What a completed {@code service()} call produced: no page, a page that navigated away during
-     * its first paint (#68), or the rendered HTML exactly as ZK wrote it.
+     * its first paint (#68), or the rendered HTML exactly as ZK wrote it. A fragment-only target is
+     * no navigation: a browser jumps inside the page, so the page is served as rendered. That rule
+     * sits here rather than in the server because only the engine still holds the page's HTML.
      */
     private RenderResult servedOutcome(String zulPath, MockHttpServletRequestCore req,
             MockHttpServletResponseCore resp) {
@@ -248,6 +250,7 @@ public abstract class AbstractRenderEngine implements RenderEngine {
             return pageNotServed(zulPath, resp.getStatus());
         }
         return redirectTarget(req, resp)
+                .filter(target -> !PreviewNavigation.isSameDocumentJump(target))
                 .map(RenderResult::redirected)
                 .orElseGet(() -> RenderResult.success(resp.getContent()));
     }

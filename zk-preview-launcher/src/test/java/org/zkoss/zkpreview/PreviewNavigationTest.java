@@ -5,6 +5,9 @@ import org.junit.jupiter.api.Test;
 import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.zkoss.zkpreview.PreviewNavigation.RedirectRoute.FOLLOW;
+import static org.zkoss.zkpreview.PreviewNavigation.RedirectRoute.NOT_SERVED;
+import static org.zkoss.zkpreview.PreviewNavigation.RedirectRoute.TO_ITSELF;
 
 /**
  * The URL rules behind the #68 notices, for the inputs a browser does not send but a caller could:
@@ -12,6 +15,8 @@ import static org.junit.jupiter.api.Assertions.*;
  * {@link NavigationNoticeHttpTest} covers what a browser does send.
  */
 class PreviewNavigationTest {
+
+    private static final String PAGE = "/pages/self.zul";
 
     @Test
     void aRelativeZulRefererIsLinkedAsIs() {
@@ -30,7 +35,7 @@ class PreviewNavigationTest {
 
     @Test
     void absentValuesAreNeitherFollowedNorLinked() {
-        assertFalse(PreviewNavigation.isSameOriginZul(null));
+        assertEquals(NOT_SERVED, PreviewNavigation.redirectRoute(PAGE, null));
         assertEquals(Optional.empty(), PreviewNavigation.backLink(null, "127.0.0.1:1"));
         assertFalse(PreviewNavigation.isDocumentNavigation(null));
     }
@@ -49,13 +54,52 @@ class PreviewNavigationTest {
      */
     @Test
     void aTargetOutsidePrintableAsciiIsNeverFollowed() {
-        assertFalse(PreviewNavigation.isSameOriginZul("/įevil.example/a.zul"));
-        assertFalse(PreviewNavigation.isSameOriginZul("/ačĊSet-Cookie:a=b.zul"));
-        assertFalse(PreviewNavigation.isSameOriginZul("/a b.zul"));
+        assertEquals(NOT_SERVED, PreviewNavigation.redirectRoute(PAGE, "/\u012Fevil.example/a.zul"));
+        assertEquals(NOT_SERVED, PreviewNavigation.redirectRoute(PAGE, "/a\u010D\u010ASet-Cookie:a=b.zul"));
+        assertEquals(NOT_SERVED, PreviewNavigation.redirectRoute(PAGE, "/a b.zul"));
     }
 
     @Test
-    void aQueryThatMerelyEndsInZulIsNotAZulPage() {
-        assertFalse(PreviewNavigation.isSameOriginZul("?next=a.zul"));
+    void anotherZulOfThisOriginIsFollowed() {
+        assertEquals(FOLLOW, PreviewNavigation.redirectRoute(PAGE, "/other.zul?x=1"));
+        assertEquals(FOLLOW, PreviewNavigation.redirectRoute(PAGE, "other.zul"));
+        assertEquals(FOLLOW, PreviewNavigation.redirectRoute(PAGE, "../a.zul"));
+    }
+
+    /**
+     * Following a redirect to the requested page would load it and redirect again, without end. A
+     * query-only target names the same page too: {@link java.net.URI#resolve} would drop the page's
+     * last segment there, where a browser keeps it.
+     */
+    @Test
+    void aTargetThatNamesTheRequestedPageGoesToItself() {
+        for (String target : new String[]{"/pages/self.zul", "/pages/self.zul?lang=en", "self.zul",
+                "./self.zul?x=1", "../pages/self.zul", "?lang=en", "?next=a.zul"}) {
+            assertEquals(TO_ITSELF, PreviewNavigation.redirectRoute(PAGE, target), target);
+        }
+    }
+
+    /** Only the path is compared, so the same path on another origin must not count as this page. */
+    @Test
+    void theSamePathOnAnotherOriginIsNotThisPage() {
+        for (String target : new String[]{"https://example.com/pages/self.zul", "//evil.example/pages/self.zul",
+                "///evil.example/pages/self.zul", "http://127.0.0.1:1/pages/self.zul"}) {
+            assertEquals(NOT_SERVED, PreviewNavigation.redirectRoute(PAGE, target), target);
+        }
+    }
+
+    @Test
+    void aQueryThatMerelyEndsInZulOnAnotherPathIsNotAZulPage() {
+        assertEquals(NOT_SERVED, PreviewNavigation.redirectRoute(PAGE, "/foo?next=a.zul"));
+    }
+
+    /** A target that is only a fragment is a jump inside the page a browser already shows. */
+    @Test
+    void onlyAFragmentOnlyTargetIsASameDocumentJump() {
+        assertTrue(PreviewNavigation.isSameDocumentJump("#x"));
+        assertTrue(PreviewNavigation.isSameDocumentJump("#"));
+        assertFalse(PreviewNavigation.isSameDocumentJump("/pages/self.zul#x"));
+        assertFalse(PreviewNavigation.isSameDocumentJump("?lang=en#x"));
+        assertFalse(PreviewNavigation.isSameDocumentJump(null));
     }
 }

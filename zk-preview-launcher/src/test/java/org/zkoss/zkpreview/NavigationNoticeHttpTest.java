@@ -82,13 +82,30 @@ class NavigationNoticeHttpTest {
     @ParameterizedTest(name = "{0} gets the notice card")
     @ValueSource(strings = {"/", "/index.jsp", "https://example.com/a.zul", "//evil.example/a.zul",
             "///evil.example/a.zul", "/\\evil.example/a.zul", "javascript:alert(1)//.zul", "/foo?next=a.zul",
-            "/įevil.example/a.zul"})
+            "/įevil.example/a.zul", "https://example.com/error.zul",
+            "//evil.example/error.zul"})
     void anyOtherTargetGetsTheCardAndNeverALocation(String target, @TempDir Path docroot) throws Exception {
         withServer(docroot, RenderResult.redirected(target), base -> {
             HttpResponse<String> r = get(base + "/error.zul", null, null);
             assertEquals(200, r.statusCode(), () -> target + " must not be followed");
             assertNull(header(r, "location"));
             assertTrue(r.body().contains("no application routing"), r::body);
+            return null;
+        });
+    }
+
+    /** Following would load the page and redirect again: Chromium gives up after about 20 rounds. */
+    @ParameterizedTest(name = "{0} gets the redirects-to-itself card")
+    @ValueSource(strings = {"/error.zul", "/error.zul?lang=en", "error.zul", "./error.zul?x=1", "?lang=en"})
+    void aRedirectToThePageItselfGetsItsOwnCard(String target, @TempDir Path docroot) throws Exception {
+        withServer(docroot, RenderResult.redirected(target), base -> {
+            HttpResponse<String> r = get(base + "/error.zul", null, null);
+            assertEquals(200, r.statusCode(), () -> target + " must not be followed");
+            assertNull(header(r, "location"));
+            assertEquals(target, header(r, "x-zk-preview-redirect"));
+            assertTrue(r.body().contains("redirects to itself"), r::body);
+            assertTrue(r.body().contains("<pre class=\"msg\">" + target + "</pre>"), r::body);
+            assertFalse(r.body().contains("nothing is served there"), r::body);
             return null;
         });
     }
@@ -154,6 +171,20 @@ class NavigationNoticeHttpTest {
             HttpResponse<String> landing = get(base + header(r, "location"), null, null);
             assertEquals(200, landing.statusCode());
             assertTrue(landing.body().contains("LANDINGPAGEBODY"), landing::body);
+            return null;
+        });
+    }
+
+    @ParameterizedTest(name = "a real redirect to the page itself shows its own card [{0}]")
+    @MethodSource("variants")
+    void aRealRedirectToThePageItselfShowsItsOwnCard(Variants.Named variant) throws Exception {
+        withRealEngine(variant, base -> {
+            for (String page : new String[]{"/redirect/self-redirect.zul", "/redirect/query-redirect.zul"}) {
+                HttpResponse<String> r = get(base + page, null, null);
+                assertEquals(200, r.statusCode(), page);
+                assertNull(header(r, "location"), page);
+                assertTrue(r.body().contains("redirects to itself"), r::body);
+            }
             return null;
         });
     }

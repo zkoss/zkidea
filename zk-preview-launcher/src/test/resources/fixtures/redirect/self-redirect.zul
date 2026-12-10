@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- #68: a redirect to this very page; following it would load it again, forever. -->
+<zk xmlns="http://www.zkoss.org/2005/zul">
+    <zscript>Executions.sendRedirect("/redirect/self-redirect.zul");</zscript>
+    <label value="SELFPAGEBODY"/>
+</zk>

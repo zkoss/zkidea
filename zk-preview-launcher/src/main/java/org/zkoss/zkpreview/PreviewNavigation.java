@@ -21,6 +21,7 @@ final class PreviewNavigation {
     private static final String ZUL_SUFFIX = ".zul";
     /** How a browser starts another host's address when no scheme precedes it. */
     private static final String NETWORK_PATH_PREFIX = "//";
+    private static final String FRAGMENT_PREFIX = "#";
     /** {@code !} to {@code ~}: no space, no control char, nothing a header could carry as another byte. */
     private static final char FIRST_PRINTABLE_ASCII = 0x21;
     private static final char LAST_PRINTABLE_ASCII = 0x7E;
@@ -33,23 +34,44 @@ final class PreviewNavigation {
         return "document".equalsIgnoreCase(secFetchDest);
     }
 
+    /** What the server does with a redirect a page made during its first paint. */
+    enum RedirectRoute {
+        /** Another {@code .zul} of this origin: answered with a {@code 302}, so the pane renders it. */
+        FOLLOW,
+        /** The requested page itself: following would load the page and redirect again, without end. */
+        TO_ITSELF,
+        /** Anywhere else: the preview has nothing to serve there. */
+        NOT_SERVED
+    }
+
     /**
-     * True when a redirect target is a {@code .zul} on this origin: no scheme, no authority, and a
-     * path ending in {@code .zul}, absolute or relative, with or without a query. The preview can
-     * render such a page, so the redirect is followed.
+     * True when a target is only a fragment ({@code #x}): a browser jumps inside the page it already
+     * shows, so the page did not navigate away at all.
+     */
+    static boolean isSameDocumentJump(String target) {
+        return target != null && target.startsWith(FRAGMENT_PREFIX);
+    }
+
+    /**
+     * Where a redirect from {@code requestPath} (the decoded request path) to {@code target} leads.
+     * Only a target of this origin -- no scheme, no authority -- leads anywhere the preview serves.
+     * When it names the requested page, whatever its query, it goes {@link RedirectRoute#TO_ITSELF};
+     * else a path ending in {@code .zul}, absolute or relative, is followed.
      *
      * <p>Only a target made of printable ASCII is followed. The JDK's HTTP server writes each
      * header char as its low byte, so in a {@code Location} U+012F would go out as {@code /} and
      * U+010D U+010A as CR LF: another host's address, or extra header lines.
      */
-    static boolean isSameOriginZul(String target) {
-        return Optional.ofNullable(target)
-                .filter(PreviewNavigation::isPrintableAscii)
-                .flatMap(PreviewNavigation::parse)
-                .filter(uri -> uri.getScheme() == null && !namesAHost(uri))
-                .map(URI::getRawPath)
-                .filter(PreviewNavigation::isZulPathOfThisHost)
-                .isPresent();
+    static RedirectRoute redirectRoute(String requestPath, String target) {
+        Optional<URI> sameOrigin = parse(target).filter(PreviewNavigation::hasNoOrigin);
+        if (sameOrigin.isEmpty()) {
+            return RedirectRoute.NOT_SERVED;
+        }
+        if (namesThePage(requestPath, sameOrigin.get())) {
+            return RedirectRoute.TO_ITSELF;
+        }
+        boolean followable = isPrintableAscii(target) && isZulPathOfThisHost(sameOrigin.get().getRawPath());
+        return followable ? RedirectRoute.FOLLOW : RedirectRoute.NOT_SERVED;
     }
 
     /**
@@ -62,6 +84,24 @@ final class PreviewNavigation {
                 .filter(uri -> isSameOrigin(uri, host))
                 .filter(uri -> isZulPathOfThisHost(uri.getRawPath()))
                 .map(uri -> uri.getRawQuery() == null ? uri.getRawPath() : uri.getRawPath() + "?" + uri.getRawQuery());
+    }
+
+    /**
+     * True when a target without an origin resolves to the requested page; only the paths are
+     * compared. A target with no path ({@code ?q}) keeps the page: {@link URI#resolve} follows
+     * RFC 2396 there and drops the page's last segment, where a browser keeps it.
+     */
+    private static boolean namesThePage(String requestPath, URI target) {
+        if (target.getRawPath().isEmpty()) {
+            return true;
+        }
+        return pathAsUri(requestPath)
+                .map(page -> page.resolve(target).normalize().getPath().equals(page.normalize().getPath()))
+                .orElse(false);
+    }
+
+    private static boolean hasNoOrigin(URI uri) {
+        return uri.getScheme() == null && !namesAHost(uri);
     }
 
     private static boolean isPrintableAscii(String text) {
@@ -82,6 +122,15 @@ final class PreviewNavigation {
         }
         return "http".equalsIgnoreCase(uri.getScheme()) && host != null
                 && host.equalsIgnoreCase(uri.getRawAuthority());
+    }
+
+    /** A decoded path as a URI, quoting what a URI cannot hold; empty when it cannot be one. */
+    private static Optional<URI> pathAsUri(String path) {
+        try {
+            return Optional.of(new URI(null, null, path, null));
+        } catch (URISyntaxException unusable) {
+            return Optional.empty();
+        }
     }
 
     /** The value as a URI, or empty when it is absent or not a URI: such a value is never used. */
