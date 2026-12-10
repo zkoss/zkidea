@@ -258,6 +258,17 @@ public class CustomAttributesCompletionTest extends BasePlatformTestCase {
         assertActiveLookupOffers("org.zkoss.zul.listbox.rod");
     }
 
+    // A lookup whose prefix starts inside the name, as one with a prefix cut at a dot would.
+    public void testTypingDotInLookupStartedInsideName_keepsTyping() {
+        myFixture.configureByText("test.zul", "<zk>\n  <custom-attributes foo.ba<caret>/>\n</zk>\n");
+        LookupManager.getInstance(getProject()).showLookup(myFixture.getEditor(),
+                new LookupElement[] {LookupElementBuilder.create("bar")}, "ba");
+
+        myFixture.type(".");
+
+        myFixture.checkResult("<zk>\n  <custom-attributes foo.ba.<caret>/>\n</zk>\n");
+    }
+
     // 'base' matches only the platform's xml:base; a user-defined dotted name must not pick it.
     public void testTypingDotAfterNameMatchingOnlyAPlatformItem_keepsTyping() {
         myFixture.configureByText("test.zul", "<zk>\n  <custom-attributes <caret>/>\n</zk>\n");
