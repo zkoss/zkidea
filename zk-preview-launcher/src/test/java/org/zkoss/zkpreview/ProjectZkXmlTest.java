@@ -407,8 +407,7 @@ class ProjectZkXmlTest {
                 + embed("<script>var NODEPENDSREADMARK=1;</script>")
                 + "<listener><listener-class>org.zkoss.zkpreview.testcanary.ProjectListener</listener-class>"
                 + "</listener></zk>");
-        List<File> classpath = new ArrayList<>(res.jars);
-        classpath.add(classes.toFile());
+        List<File> classpath = plus(res, classes);
         ForbiddenLoadTracker tracker = new ForbiddenLoadTracker(CANARY_PREFIX);
 
         try (RenderEngine engine = RenderEngineFactory.create(classpath, docroot, tracker)) {
@@ -416,6 +415,32 @@ class ProjectZkXmlTest {
             assertTrue(r.isSuccess(), () -> describe(r));
             assertTrue(r.getHtml().contains("NODEPENDSREADMARK"),
                     () -> "the classpath zk.xml was not read: " + r.getHtml());
+            assertTrue(r.getHtml().contains(PLACEHOLDER), r::getHtml);
+        }
+        assertTrue(tracker.getAttempts().isEmpty(),
+                "no project class may be loaded, but these were: " + tracker.getAttempts());
+    }
+
+    /**
+     * ZK aborts every classpath {@code zk.xml}, its own included, at one without a config name, so
+     * the launcher drops such a file and the page still renders with ZK's theme setup.
+     */
+    @ParameterizedTest(name = "T12 a classpath zk.xml without a config name is dropped [{0}]")
+    @MethodSource("variants")
+    void projectClasspathZkXmlWithoutConfigNameIsDropped(Variants.Named variant, @TempDir Path temp)
+            throws Exception {
+        ZkClasspathResolver.Resolution res = resolve(variant);
+        Path docroot = temp.resolve("docroot");
+        write(docroot.resolve("page.zul"), VIEWMODEL_PAGE);
+        Path classes = temp.resolve("classes");
+        write(classes.resolve(CLASSPATH_ZK_XML), "<zk><listener><listener-class>"
+                + "org.zkoss.zkpreview.testcanary.ProjectListener</listener-class></listener></zk>");
+        List<File> classpath = plus(res, classes);
+        ForbiddenLoadTracker tracker = new ForbiddenLoadTracker(CANARY_PREFIX);
+
+        try (RenderEngine engine = RenderEngineFactory.create(classpath, docroot, tracker)) {
+            RenderResult r = engine.renderZul("/page.zul");
+            assertTrue(r.isSuccess(), () -> describe(r));
             assertTrue(r.getHtml().contains(PLACEHOLDER), r::getHtml);
         }
         assertTrue(tracker.getAttempts().isEmpty(),
@@ -632,14 +657,12 @@ class ProjectZkXmlTest {
 
     /**
      * The variant's jars plus a classes directory holding a {@code metainfo/zk/zk.xml} with
-     * {@code settings}, last, as the plugin puts the module's output after the library jars.
+     * {@code settings}.
      */
     private static List<File> withClasspathZkXml(ZkClasspathResolver.Resolution res, Path classes, String settings)
             throws Exception {
         write(classes.resolve(CLASSPATH_ZK_XML), probeZkXml(settings));
-        List<File> classpath = new ArrayList<>(res.jars);
-        classpath.add(classes.toFile());
-        return classpath;
+        return plus(res, classes);
     }
 
     /** As {@link #withClasspathZkXml}, with the file packaged in a jar, as a dependency ships it. */
@@ -650,8 +673,13 @@ class ProjectZkXmlTest {
             out.write(probeZkXml(settings).getBytes(StandardCharsets.UTF_8));
             out.closeEntry();
         }
+        return plus(res, jar);
+    }
+
+    /** The variant's jars, then {@code entry}, the order in which the plugin hands over the module's own roots. */
+    private static List<File> plus(ZkClasspathResolver.Resolution res, Path entry) {
         List<File> classpath = new ArrayList<>(res.jars);
-        classpath.add(jar.toFile());
+        classpath.add(entry.toFile());
         return classpath;
     }
 

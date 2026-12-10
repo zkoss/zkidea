@@ -50,8 +50,12 @@ learn a new test or verification lesson, add it to the matching section.
   fails the test instead of passing it.
   - A library property set through `-D` is not a stand-in for one set in `zk.xml`. The `-D` route loaded
     no `ScriptErrorListener` class; the `zk.xml` route did.
+  - A probe `metainfo/zk/zk.xml` in a classpath directory is filtered like `WEB-INF/zk.xml` (#116),
+    so it can carry only allow-listed settings. To reach ZK unfiltered (a class-valued property, a
+    config path), package the probe in a jar, as `ProjectZkXmlTest.withJarredZkXml` does.
   - A probe `metainfo/zk/zk.xml` on the classpath needs `<config-name>` and `<depends>zul</depends>`,
     and the file must come after `zul`; otherwise ZK's theme setup fails with a null `ThemeResolver`.
+    A directory probe without a `<config-name>` is now dropped by the launcher instead.
 - **Failure paths need the canary tracker.** A test that expects a render failure must pass
   `new ForbiddenLoadTracker(List.of("org.zkoss.zkpreview.testcanary."))`, as `StructuredFailureTest`
   does. With a null tracker, the canary class loads from the parent classloader and

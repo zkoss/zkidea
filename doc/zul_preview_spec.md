@@ -314,7 +314,7 @@ theme, a `<theme-uri>` stylesheet or `<embed>` content shows as in the running a
 a survey of ZK's `ConfigParser`, `Devices` and every library-property reader (ZK 9.6 / 10 / 11).
 
 - **FR-25 (two files)** ZK reads two configuration files at bootstrap, both served by
-  `MockServletContextCore`:
+  `MockServletContextCore`, after the classpath `metainfo/zk/zk.xml` files:
   - `/WEB-INF/zk.xml`: only the allow-listed settings of the project's file (`ProjectZkXmlOverlay`),
     or an empty `<zk/>`.
   - The bundled `/preview/zk.xml` (the isolation hooks), served at
@@ -324,11 +324,19 @@ a survey of ZK's `ConfigParser`, `Devices` and every library-property reader (ZK
     8.0.5, 8.6.4, 9.6.0.2, 9.6.6 and 10.1.0-jakarta-Eval). So the hooks win every setting they share
     with the project, and a project file ZK's parser rejects is logged and skipped without taking
     the hooks along.
+  - A classpath `metainfo/zk/zk.xml` from a project directory (a compiled-output or resource root,
+    FR-7) gets the FR-26 filter too (#116). ZK finds these files through the thread context class
+    loader, `ScopedZkClassLoader`, which hands ZK a filtered temp copy (`ClasspathZkXml`) in place
+    of each one with a `file:` URL (checked with `javap` on ZK 8.0.5 and 9.6.0: `ClassLocator`
+    enumerates through the context loader's `getResources`). One inside a jar, ZK's own included,
+    passes unchanged.
   - After bootstrap the engine checks that ZK registered the hooks' `PreviewUiFactory` and refuses
-    to start otherwise. A classpath `metainfo/zk/zk.xml` is parsed unfiltered, and a library
-    property set there outranks the system property, so it can move the config path; the check
-    turns that into a failed launch instead of a render without isolation.
-- **FR-26 (allow-list)** Kept, everything else dropped:
+    to start otherwise. A `metainfo/zk/zk.xml` inside a dependency jar or a
+    `metainfo/zk/config.xml` is still applied unfiltered, and a library property set there
+    outranks the system property, so it can move the config path; the check turns that into a
+    failed launch instead of a render without isolation.
+- **FR-26 (allow-list)** Kept, everything else dropped, in `WEB-INF/zk.xml` and in a project
+  directory's classpath `metainfo/zk/zk.xml` alike:
   - **Elements:** `desktop-config/theme-uri`, `desktop-config/disable-theme-uri`,
     `device-config/device-type` + `embed`, `client-config/data-handler`,
     `system-config/label-location`.
@@ -340,6 +348,12 @@ a survey of ZK's `ConfigParser`, `Devices` and every library-property reader (ZK
     location keys. The `<list>` and `<appendable>` forms are kept as written.
   - **Label locations** must be docroot paths: no URL scheme, no `~./`, no `..`. ZK reads them
     through the mock context, which confines them to the docroot.
+  - **Classpath files only:** `<config-name>` and `<depends>`, as written. ZK's `ClassLocator`
+    names and orders the classpath files by them before parsing any, and `ConfigParser` skips them.
+    A classpath file without a non-empty `<config-name>`, or one FR-28 would ignore, is left out of
+    the enumeration rather than kept empty: ZK's `XMLResource` throws on it, which aborts every
+    classpath `zk.xml`, ZK's own theme setup included. Its problems go to stderr only, as
+    `[zk-preview]` lines naming the file, not to the notice bar.
 - **FR-27 (why the rest is refused)**
   - *It names or loads a class.* At least 14 library properties name a class ZK instantiates at
     startup or render time (for example `org.zkoss.ui.script.ScriptErrorListener.class`,
@@ -460,9 +474,10 @@ resolved and is kept here only so the ID does not get reused.
   - After a save, the old launcher is stopped before the new one has reported a port. If the new
     one fails to start, the pane shows the failure and no launcher serves that docroot until the
     next save or reopen.
-  - A classpath `metainfo/zk/zk.xml` or `metainfo/zk/lang-addon.xml` (a Spring Boot project's
-    resources, for one) is applied unfiltered, as before #81. One that sets
-    `org.zkoss.zk.config.path` now stops the launcher (FR-25).
+  - The project's own classpath `metainfo/zk/zk.xml` (a Spring Boot project's resources, for one)
+    is filtered like `WEB-INF/zk.xml` since #116 (FR-25, FR-26). A `metainfo/zk/zk.xml` inside a
+    dependency jar, and any `metainfo/zk/config.xml` or `metainfo/zk/lang-addon.xml`, are still
+    applied unfiltered. One that sets `org.zkoss.zk.config.path` stops the launcher (FR-25).
   - On ZK older than 8.0.2, `<library-property>` accepts only `<value>`: a kept `<list>` form makes
     ZK skip that property and the project's later settings. The isolation hooks should be unaffected,
     since those versions also read the config path in a separate step; that comes from their
