@@ -1,5 +1,6 @@
 package org.zkoss.zkidea.listener;
 
+import java.awt.event.MouseEvent;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
@@ -7,16 +8,25 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
+import javax.swing.JList;
 
+import com.intellij.openapi.ui.popup.JBPopupFactory;
 import com.intellij.psi.PsiClass;
 import com.intellij.psi.PsiElement;
 import com.intellij.psi.PsiMethod;
+import com.intellij.psi.xml.XmlFile;
 import com.intellij.psi.xml.XmlTag;
+import com.intellij.ui.ColoredListCellRenderer;
+import com.intellij.ui.SimpleTextAttributes;
+import com.intellij.ui.awt.RelativePoint;
+import com.intellij.util.PsiNavigateUtil;
+import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
 /**
  * The popup listing the event listeners of one component tag. Each forward is followed to the
  * listeners its target has for the forwarded event, so a row ends at the handler that runs.
+ * Choosing a row with a target navigates to it; client rows have none (plan decision D4).
  */
 final class EventListenerPopup {
 
@@ -24,8 +34,32 @@ final class EventListenerPopup {
     private static final String HANDLER_PREFIX = "→ ";
     private static final String NO_HANDLER = "(no handler)";
     private static final String CYCLE = "(cycle)";
+    private static final String UNDETERMINED = " (cannot be determined)";
+    private static final String TITLE_PREFIX = "Event listeners of ";
+    private static final String ID = "id";
 
     private EventListenerPopup() {
+    }
+
+    /** Opens the popup for {@code tag} at the clicked gutter icon. */
+    static void show(MouseEvent event, XmlTag tag) {
+        if (!(tag.getContainingFile() instanceof XmlFile file)) {
+            return;
+        }
+        JBPopupFactory.getInstance()
+                .createPopupChooserBuilder(rows(tag, ZulListenerModel.of(file)))
+                .setTitle(title(tag))
+                .setRenderer(new RowRenderer())
+                .setItemChosenCallback(EventListenerPopup::navigate)
+                .createPopup()
+                .show(new RelativePoint(event));
+    }
+
+    /** {@code Event listeners of <button id="save">}. */
+    static String title(XmlTag tag) {
+        String id = tag.getAttributeValue(ID);
+        String idText = id == null ? "" : " " + ID + "=\"" + id + "\"";
+        return TITLE_PREFIX + "<" + tag.getName() + idText + ">";
     }
 
     static List<PopupRow> rows(XmlTag tag, ZulListenerModel model) {
@@ -53,7 +87,8 @@ final class EventListenerPopup {
         }
 
         void follow(ListenerEntry entry, String detailPrefix) {
-            String detail = detailPrefix + entry.detail();
+            String marker = entry.determined() ? "" : UNDETERMINED;
+            String detail = detailPrefix + entry.detail() + marker;
             ForwardTarget forwardTo = entry.forwardTo();
             if (forwardTo == null) {
                 rows.add(new PopupRow(event, detail, handlerText(entry.target()), entry.target()));
@@ -96,6 +131,31 @@ final class EventListenerPopup {
         PsiClass owner = method.getContainingClass();
         String ownerName = owner == null ? "" : owner.getName() + ".";
         return HANDLER_PREFIX + ownerName + method.getName() + "()";
+    }
+
+    private static void navigate(PopupRow row) {
+        PsiElement target = row.target();
+        if (target != null && target.isValid()) {
+            PsiNavigateUtil.navigate(target);
+        }
+    }
+
+    /** The event, then the declaration, then the handler in grey, as in the approved mockup. */
+    private static final class RowRenderer extends ColoredListCellRenderer<PopupRow> {
+
+        @Override
+        protected void customizeCellRenderer(@NotNull JList<? extends PopupRow> list, PopupRow row,
+                                             int index, boolean selected, boolean hasFocus) {
+            if (row.event() != null) {
+                append(row.event() + PopupRow.COLUMN_SEPARATOR,
+                        SimpleTextAttributes.REGULAR_BOLD_ATTRIBUTES);
+            }
+            append(row.detail());
+            if (!row.handler().isEmpty()) {
+                append(PopupRow.COLUMN_SEPARATOR + row.handler(),
+                        SimpleTextAttributes.GRAYED_ATTRIBUTES);
+            }
+        }
     }
 
     /**

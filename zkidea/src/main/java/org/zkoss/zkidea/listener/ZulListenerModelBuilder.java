@@ -205,7 +205,11 @@ final class ZulListenerModelBuilder {
         }
     }
 
+    /** Lists a listener named twice, as by {@code onClick=#a; onClick=button}, once. */
     private void add(XmlTag tag, ListenerEntry entry) {
-        entriesByTag.computeIfAbsent(tag, key -> new ArrayList<>()).add(entry);
+        List<ListenerEntry> entries = entriesByTag.computeIfAbsent(tag, key -> new ArrayList<>());
+        if (entries.stream().noneMatch(entry::isSameListenerAs)) {
+            entries.add(entry);
+        }
     }
 }

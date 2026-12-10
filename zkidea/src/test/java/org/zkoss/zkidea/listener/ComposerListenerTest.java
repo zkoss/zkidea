@@ -314,7 +314,8 @@ public class ComposerListenerTest extends LightJavaCodeInsightFixtureTestCase {
         List<EventListenerPopup.PopupRow> rows = EventListenerPopup.rows(tag("btn"), model());
 
         assertEquals(1, rows.size());
-        assertEquals("onClick  forward → win.onSave → apply ${ctrl}", rows.get(0).text());
+        assertEquals("onClick  forward → win.onSave → apply ${ctrl} (cannot be determined)",
+                rows.get(0).text());
     }
 
     // ─────────────────────────────────────────────────────────────────────────
