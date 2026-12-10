@@ -18,11 +18,27 @@ final class ComponentTags {
 
     private static final String EVENT_PREFIX = "on";
 
+    /** R1: the built-in components that implement {@code IdSpace}. {@code panel} does not. */
+    private static final Set<String> SPACE_OWNERS = Set.of("window", "idspace", "include");
+
+    private static final Set<String> NATIVE_NAMESPACES = Set.of(
+            "native", "http://www.zkoss.org/2005/zk/native");
+
     private ComponentTags() {
     }
 
     static boolean isComponent(XmlTag tag) {
         return !NON_COMPONENTS.contains(tag.getLocalName());
+    }
+
+    /** Whether the tag is in the native namespace ({@code n:}), i.e. plain HTML output. */
+    static boolean isNative(XmlTag tag) {
+        return NATIVE_NAMESPACES.contains(tag.getNamespace());
+    }
+
+    /** Whether {@code componentName} is a built-in component that owns an ID space. */
+    static boolean isSpaceOwnerName(String componentName) {
+        return SPACE_OWNERS.contains(componentName);
     }
 
     /** ZK's {@code Events.isValid}: {@code on} followed by an upper-case letter. */
