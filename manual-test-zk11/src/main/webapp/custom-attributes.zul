@@ -1,0 +1,13 @@
+<!-- #65: the ZK 11 counterpart of manual-test/src/main/webapp/custom-attributes.zul.
+     Put the caret after "custom-attributes " and run Code > Code Completion > Basic. -->
+<zk>
+    <grid>
+        <!-- Offered in this ZK 11 project, unlike in the ZK 10.1.0 one:
+             org.zkoss.zul.grid.responsive (values stacking and none), org.zkoss.zul.grid.responsive.columns
+             and org.zkoss.zul.model.selectiveComponentUpdate.enable. -->
+        <custom-attributes />
+        <rows>
+            <row><label value="one"/></row>
+        </rows>
+    </grid>
+</zk>
