@@ -31,7 +31,7 @@ final class ForwardResolver {
     private static final String VARIABLE_RESOLVER = "<?variable-resolver";
     private static final Set<String> NAME_DECLARATIONS = Set.of("variables", "custom-attributes");
 
-    /** ZK's {@code Components.getImplicitObjectNames()}. */
+    /** ZK's {@code Components.getImplicitNames()}. */
     private static final Set<String> IMPLICIT_NAMES = Set.of(
             "application", "applicationScope", "arg", "componentScope", "desktop", "desktopScope",
             "execution", "event", "self", "session", "sessionScope", "spaceOwner", "spaceScope",
