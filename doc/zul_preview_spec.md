@@ -219,7 +219,8 @@ explanatory message with a "Report on GitHub" link (see FR-19).
     - Both cards carry the error card's "Report on GitHub" link (the issue body carries the ZUL
       source, the environment and the target) and an `X-ZK-Preview-Redirect` header (`headerSafe`).
   - **Unrouted path.** A document navigation (`Sec-Fetch-Dest: document`) to a path nothing serves gets
-    a `404` card naming the path, with a link back only when the `Referer` is a `.zul` of this origin.
+    a `404` card naming the path, with a link back only when the `Referer` is an absolute `http` URL of
+    this origin (the request's `Host`) whose path is a `.zul`.
     A refused path (`WEB-INF`, dotfile, `..`) reads exactly like a missing one. Any other request keeps
     the empty `404`, so a missing image stays a broken image.
   - **Missing `.zul`.** A document navigation to a `.zul` ZK answered `404` gets a "not found in this

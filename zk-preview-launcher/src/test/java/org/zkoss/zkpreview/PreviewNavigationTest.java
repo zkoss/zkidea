@@ -10,17 +10,20 @@ import static org.zkoss.zkpreview.PreviewNavigation.RedirectRoute.NOT_SERVED;
 import static org.zkoss.zkpreview.PreviewNavigation.RedirectRoute.TO_ITSELF;
 
 /**
- * The URL rules behind the #68 notices, for the inputs a browser does not send but a caller could:
- * a relative {@code Referer}, a request without {@code Host}, and absent values.
+ * The URL rules behind the #68 notices: redirect targets, and for the back link the inputs a browser
+ * does not send but a caller could -- a relative {@code Referer}, a request without {@code Host},
+ * and absent values.
  * {@link NavigationNoticeHttpTest} covers what a browser does send.
  */
 class PreviewNavigationTest {
 
     private static final String PAGE = "/pages/self.zul";
 
+    /** A browser always sends an absolute {@code Referer}; a relative one would resolve against the wrong page. */
     @Test
-    void aRelativeZulRefererIsLinkedAsIs() {
-        assertEquals(Optional.of("pages/a.zul?x=1"), PreviewNavigation.backLink("pages/a.zul?x=1", "127.0.0.1:1"));
+    void aRefererWithoutASchemeIsNeverLinked() {
+        assertEquals(Optional.empty(), PreviewNavigation.backLink("pages/a.zul?x=1", "127.0.0.1:1"));
+        assertEquals(Optional.empty(), PreviewNavigation.backLink("/pages/a.zul", "127.0.0.1:1"));
     }
 
     @Test

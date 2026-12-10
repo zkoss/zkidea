@@ -76,9 +76,11 @@ final class PreviewNavigation {
     }
 
     /**
-     * Where a notice card may link back to: the {@code Referer}'s path and query when it is a
-     * {@code .zul} of this origin ({@code host} is the request's {@code Host} header), else nothing.
-     * Only the path and query are kept, so the link can never point at another origin.
+     * Where a notice card may link back to: the {@code Referer}'s path and query when it is an
+     * absolute {@code http} URL of this origin ({@code host} is the request's {@code Host} header)
+     * naming a {@code .zul}, else nothing. A browser always sends an absolute {@code Referer}; a
+     * relative one would resolve against the card's own address, not the page it came from. Only
+     * the path and query are kept, so the link can never point at another origin.
      */
     static Optional<String> backLink(String referer, String host) {
         return parse(referer)
@@ -118,9 +120,6 @@ final class PreviewNavigation {
     }
 
     private static boolean isSameOrigin(URI uri, String host) {
-        if (uri.getScheme() == null) {
-            return !namesAHost(uri);
-        }
         return "http".equalsIgnoreCase(uri.getScheme()) && host != null
                 && host.equalsIgnoreCase(uri.getRawAuthority());
     }

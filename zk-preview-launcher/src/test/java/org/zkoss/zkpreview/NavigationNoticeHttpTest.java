@@ -276,7 +276,7 @@ class NavigationNoticeHttpTest {
 
     @ParameterizedTest(name = "Referer {0} gets no link")
     @ValueSource(strings = {"http://evil.example/a.zul", "http://127.0.0.1:1/a.zul", "{base}/index.html",
-            "javascript:alert(1)//a.zul", "not a url"})
+            "javascript:alert(1)//a.zul", "not a url", "/pages/a.zul"})
     void anyOtherRefererGetsNoLink(String referer, @TempDir Path docroot) throws Exception {
         withServer(docroot, null, base -> {
             HttpResponse<String> r = get(base + "/app/home", DOCUMENT, referer.replace("{base}", base));
