@@ -21,6 +21,7 @@ import com.intellij.psi.xml.XmlAttribute;
 import com.intellij.psi.xml.XmlAttributeValue;
 import com.intellij.psi.xml.XmlTag;
 import org.jetbrains.annotations.NotNull;
+import org.jetbrains.annotations.Nullable;
 import org.zkoss.zkidea.dom.ZkVersion;
 import org.zkoss.zkidea.dom.ZkVersionDetector;
 import org.zkoss.zkidea.lang.ZulSchemaProvider;
@@ -82,8 +83,12 @@ public class CustomAttributesCompletionContributor extends CompletionContributor
 
     private static boolean isInCustomAttributes(@NotNull XmlAttribute attribute,
                                                 @NotNull CompletionParameters parameters) {
-        XmlTag tag = attribute.getParent();
-        return FileUtilRt.extensionEquals(parameters.getOriginalFile().getName(), ZUL_EXTENSION)
+        return isZulCustomAttributes(attribute.getParent(), parameters.getOriginalFile());
+    }
+
+    /** Whether {@code tag} is a ZUL {@code <custom-attributes>} in a {@code .zul} file. */
+    static boolean isZulCustomAttributes(@Nullable XmlTag tag, @NotNull PsiFile file) {
+        return FileUtilRt.extensionEquals(file.getName(), ZUL_EXTENSION)
                 && tag != null && CUSTOM_ATTRIBUTES.equals(tag.getLocalName()) && isZulNamespace(tag.getNamespace());
     }
 
