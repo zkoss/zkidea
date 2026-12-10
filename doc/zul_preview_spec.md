@@ -353,7 +353,8 @@ a survey of ZK's `ConfigParser`, `Devices` and every library-property reader (ZK
     A classpath file without a non-empty `<config-name>`, or one FR-28 would ignore, is left out of
     the enumeration rather than kept empty: ZK's `XMLResource` throws on it, which aborts every
     classpath `zk.xml`, ZK's own theme setup included. Its problems go to stderr only, as
-    `[zk-preview]` lines naming the file, not to the notice bar.
+    `[zk-preview]` lines naming the file, not to the notice bar. A copy that
+    cannot be written (a full disk) leaves the file out the same way.
 - **FR-27 (why the rest is refused)**
   - *It names or loads a class.* At least 14 library properties name a class ZK instantiates at
     startup or render time (for example `org.zkoss.ui.script.ScriptErrorListener.class`,
@@ -379,8 +380,10 @@ a survey of ZK's `ConfigParser`, `Devices` and every library-property reader (ZK
   `<device-config>` without a device type, a `<data-handler>` without a name or script) is dropped:
   ZK abandons the rest of the file at the first such element, so one bad element would silently cost
   the project's later settings. The file is read as bytes, so a byte order mark or a declared
-  encoding works as in ZK. Each problem puts a dismissible notice bar at the top of the page (the
-  error page included) and one `[zk-preview]` line on stderr.
+  encoding works as in ZK. It is parsed and written with the JDK's built-in XML factories
+  (`newDefaultInstance`), never one a project jar registers on the context class loader, whose
+  code would otherwise run while the untrusted file is read. Each problem puts a dismissible notice
+  bar at the top of the page (the error page included) and one `[zk-preview]` line on stderr.
 - **Risks kept on purpose.** `<embed>` and `<data-handler>` put project-written HTML and JavaScript
   into the page. The isolation guarantee covers the JVM only, so this does not break it, but that
   script runs in the preview pane like any page script. A `theme-uri` may use `~./` and EL; both

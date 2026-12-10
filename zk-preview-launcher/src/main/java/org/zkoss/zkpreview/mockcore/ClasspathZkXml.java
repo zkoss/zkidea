@@ -4,6 +4,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.net.URL;
 import java.util.Optional;
+import java.util.function.Function;
 
 /**
  * The copy of a project's classpath {@code metainfo/zk/zk.xml} that ZK reads in the preview (#116).
@@ -22,6 +23,11 @@ public final class ClasspathZkXml {
      * stderr, the launcher's diagnostics channel.
      */
     public static Optional<URL> filteredCopy(URL projectFile) {
+        return filteredCopy(projectFile, MockServletContextCore::writeTempFile);
+    }
+
+    /** {@link #filteredCopy(URL)}, writing the copy with {@code writer}. */
+    static Optional<URL> filteredCopy(URL projectFile, Function<String, URL> writer) {
         String source = projectFile.toExternalForm();
         byte[] projectXml;
         try (InputStream in = projectFile.openStream()) {
@@ -30,10 +36,16 @@ public final class ClasspathZkXml {
             warn(source + " could not be read (" + e + "), so the preview ignores it");
             return Optional.empty();
         }
-        ProjectZkXmlOverlay.FilteredClasspathZkXml filtered =
-                ProjectZkXmlOverlay.filterClasspathFile(source, projectXml);
-        filtered.warning().ifPresent(ClasspathZkXml::warn);
-        return filtered.xml().map(MockServletContextCore::writeTempFile);
+        // A failure here must not reach ZK: it would skip every classpath zk.xml, its own included.
+        try {
+            ProjectZkXmlOverlay.FilteredClasspathZkXml filtered =
+                    ProjectZkXmlOverlay.filterClasspathFile(source, projectXml);
+            filtered.warning().ifPresent(ClasspathZkXml::warn);
+            return filtered.xml().map(writer);
+        } catch (RuntimeException e) {
+            warn("the filtered copy of " + source + " could not be made (" + e + "), so the preview ignores it");
+            return Optional.empty();
+        }
     }
 
     private static void warn(String warning) {

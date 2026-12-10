@@ -361,7 +361,7 @@ final class ProjectZkXmlOverlay {
      */
     private static Document parseUntrusted(byte[] xml) throws SAXException, IOException {
         try {
-            DocumentBuilderFactory f = DocumentBuilderFactory.newInstance();
+            DocumentBuilderFactory f = DocumentBuilderFactory.newDefaultInstance();
             f.setNamespaceAware(true);
             f.setFeature(XMLConstants.FEATURE_SECURE_PROCESSING, true);
             f.setFeature("http://apache.org/xml/features/disallow-doctype-decl", true);
@@ -396,7 +396,7 @@ final class ProjectZkXmlOverlay {
     /** An empty {@code <zk>} document, without a namespace. */
     private static Document newZkDocument() {
         try {
-            Document doc = DocumentBuilderFactory.newInstance().newDocumentBuilder().newDocument();
+            Document doc = DocumentBuilderFactory.newDefaultInstance().newDocumentBuilder().newDocument();
             doc.appendChild(doc.createElementNS(null, "zk"));
             return doc;
         } catch (ParserConfigurationException e) {
@@ -406,7 +406,7 @@ final class ProjectZkXmlOverlay {
 
     private static String serialize(Document doc) {
         try {
-            Transformer t = TransformerFactory.newInstance().newTransformer();
+            Transformer t = TransformerFactory.newDefaultInstance().newTransformer();
             t.setOutputProperty(OutputKeys.ENCODING, "UTF-8");
             StringWriter out = new StringWriter();
             t.transform(new DOMSource(doc), new StreamResult(out));

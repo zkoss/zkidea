@@ -53,6 +53,9 @@ learn a new test or verification lesson, add it to the matching section.
   - A probe `metainfo/zk/zk.xml` in a classpath directory is filtered like `WEB-INF/zk.xml` (#116),
     so it can carry only allow-listed settings. To reach ZK unfiltered (a class-valued property, a
     config path), package the probe in a jar, as `ProjectZkXmlTest.withJarredZkXml` does.
+  - A test that swaps the thread context loader to offer a bogus JAXP provider must restore it before
+    its own XML assertions run: the test's XPath helper looks the provider up too, and then fails
+    whether or not the code under test is fixed (`parserProvidersFromTheContextLoaderAreNotUsed`).
   - A probe `metainfo/zk/zk.xml` on the classpath needs `<config-name>` and `<depends>zul</depends>`,
     and the file must come after `zul`; otherwise ZK's theme setup fails with a null `ThemeResolver`.
     A directory probe without a `<config-name>` is now dropped by the launcher instead.

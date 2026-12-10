@@ -1,6 +1,7 @@
 package org.zkoss.zkpreview.mockcore;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.w3c.dom.Document;
@@ -9,10 +10,15 @@ import org.w3c.dom.Node;
 import org.w3c.dom.NodeList;
 
 import javax.xml.parsers.DocumentBuilderFactory;
+import javax.xml.transform.TransformerFactory;
 import javax.xml.xpath.XPathConstants;
 import javax.xml.xpath.XPathFactory;
 import java.io.ByteArrayInputStream;
+import java.net.URL;
+import java.net.URLClassLoader;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
@@ -379,6 +385,35 @@ class ProjectZkXmlOverlayTest {
 
         assertEquals(List.of("config-name"), topLevelNames(filtered.xml().orElseThrow()));
         assertWarningNamesTheClasspathFile(filtered, "device-config");
+    }
+
+    /**
+     * The filter runs with the project's class loader as the thread context loader, and JAXP looks
+     * up its factories there. A project jar naming its own parser (xerces, saxon) must not get it
+     * used, or project code would run while the untrusted file is read.
+     */
+    @Test
+    void parserProvidersFromTheContextLoaderAreNotUsed(@TempDir Path temp) throws Exception {
+        Path services = Files.createDirectories(temp.resolve("META-INF/services"));
+        Files.writeString(services.resolve(DocumentBuilderFactory.class.getName()), "com.example.ProjectParser");
+        Files.writeString(services.resolve(TransformerFactory.class.getName()), "com.example.ProjectTransformer");
+        String project = "<zk><config-name>repro</config-name>"
+                + "<device-config><device-type>ajax</device-type><embed>x</embed></device-config></zk>";
+
+        String webInf;
+        String classpath;
+        Thread thread = Thread.currentThread();
+        ClassLoader previous = thread.getContextClassLoader();
+        try (URLClassLoader projectLoader = new URLClassLoader(new URL[] {temp.toUri().toURL()}, null)) {
+            thread.setContextClassLoader(projectLoader);
+            webInf = filteredXml(project);
+            classpath = filterClasspath(project).xml().orElseThrow();
+        } finally {
+            thread.setContextClassLoader(previous);
+        }
+
+        assertEquals("x", text(webInf, "/zk/device-config/embed"));
+        assertEquals("x", text(classpath, "/zk/device-config/embed"));
     }
 
     private static void assertWarningNamesTheClasspathFile(ProjectZkXmlOverlay.FilteredClasspathZkXml filtered,
