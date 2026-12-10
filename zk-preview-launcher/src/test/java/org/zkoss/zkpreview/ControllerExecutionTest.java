@@ -7,6 +7,9 @@ import org.junit.jupiter.params.provider.MethodSource;
 import org.zkoss.zkpreview.testutil.Variants;
 import org.zkoss.zkpreview.testutil.ZkClasspathResolver;
 
+import java.io.ByteArrayOutputStream;
+import java.io.PrintStream;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.List;
@@ -289,6 +292,31 @@ class ControllerExecutionTest {
             assertEquals(ControllerOutcome.SKIPPED, r.getControllers(),
                     "there is no page, so no controller can have run");
         }
+    }
+
+    // #71 on the controllers-on side: a missing page is terminal. Retrying it isolated would
+    // reach the same verdict, so only the absent "isolated retry" line on stderr shows it was not.
+    @ParameterizedTest(name = "a missing page is not retried with controllers on [{0}]")
+    @MethodSource("variants")
+    void aMissingPageIsNotRetriedWithControllersOn(Variants.Named variant) throws Exception {
+        ZkClasspathResolver.Resolution res = variant.resolve();
+        Assumptions.assumeTrue(res.jars != null, "skip: " + res.skipReason);
+
+        PrintStream realErr = System.err;
+        ByteArrayOutputStream captured = new ByteArrayOutputStream();
+        System.setErr(new PrintStream(captured, true, StandardCharsets.UTF_8));
+        try (RenderEngine engine = controllersOn(res.jars, 30)) {
+            RenderResult r = engine.renderZul("/no-such-page.zul");
+            assertTrue(r.isNotServed(), () -> describe(r));
+            assertEquals(ControllerOutcome.SKIPPED, r.getControllers(),
+                    "there is no page, so no controller can have run");
+            assertNull(r.getControllerFailure(), () -> describe(r));
+        } finally {
+            System.setErr(realErr);
+        }
+        String stderr = captured.toString(StandardCharsets.UTF_8);
+        assertFalse(stderr.contains("isolated retry of /no-such-page.zul"),
+                () -> "a missing page must not be retried isolated: " + stderr);
     }
 
     @ParameterizedTest(name = "an explicit isolation-on policy beats the property [{0}]")
