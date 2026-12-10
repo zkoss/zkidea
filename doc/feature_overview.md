@@ -569,22 +569,31 @@ without a declaration: the implicit objects (`self`, `event`, `session`, `page`,
 the components the code can reach, each with a short type text (`Component`, `Event`, `Map`, or the
 tag name for an id, e.g. `window`). In the popup the ids come first, nearest ID space first, then
 the implicit objects, all below other contributors' items such as `@command()` on an MVVM page.
-Only names are completed: after a `.` (`mywin.`) nothing is offered.
+Only names are completed: after a `.` (`mywin.`, also across whitespace such as `mywin. se` or a
+line break) nothing is offered, and neither inside a string literal or a comment.
 
 ### Key classes
 
 | Class | Path | Role |
 |-------|------|------|
-| `ZkImplicitVariableCompletionContributor` | `completion/ZkImplicitVariableCompletionContributor.java` | Decides whether the caret is in zscript code and at the start of a name, takes the identifier before the caret as the prefix, and adds the implicit objects and visible ids. |
+| `ZkImplicitVariableCompletionContributor` | `completion/ZkImplicitVariableCompletionContributor.java` | Decides whether the caret is in zscript code and at the start of a name (scanning the code before the caret for an open string or comment), takes the identifier before the caret as the prefix, and adds the implicit objects and visible ids. |
 | `ImplicitObject` | `completion/ImplicitObject.java` | The table of implicit object names and their type texts: `EVERYWHERE` and `IN_FOR_EACH`. |
 | `IdSpaceScope` | `dom/IdSpaceScope.java` | `visibleIds(XmlTag)`: the ids visible from the tag that holds the code, nearest ID space first, each with its tag name. |
 
 ### Rules
 - **Where.** The value of an unprefixed `on[A-Z]*` attribute; the text of `<attribute name="onXxx">`;
-  the text of `<zscript>`, CDATA included. Not when the attribute value starts with `@` (an MVVM
-  binding, see section 3), not for a prefixed attribute such as `w:onClick` (client-side
-  JavaScript), not in other attributes, and not in files `ZulDomUtil.isZKFile` rejects. No
-  `viewModel` is needed.
+  the text of `<zscript>`, CDATA included. Not when the code starts, after whitespace, with `@`
+  (an MVVM annotation such as `@command('save')`, see section 3), in an attribute value and in
+  an `<attribute>` or `<zscript>` text alike; not for a prefixed attribute such as `w:onClick`
+  (client-side JavaScript), not in other attributes, and not in files `ZulDomUtil.isZKFile`
+  rejects. No `viewModel` is needed.
+- **Strings and comments.** The code from its start to the caret is scanned, and nothing is
+  offered when the caret is inside an open string literal (`'...'` or `"..."`, with backslash
+  escapes), a `//` line comment or an unclosed `/* */` block comment. The code is the decoded
+  text: in an attribute value the XML quotes are not part of it and `&quot;` is a `"`, so
+  `onClick="alert('Hi se|')"` and `onClick="alert(&quot;Hi se|&quot;)"` are both inside a string;
+  in a body the `<![CDATA[` and `]]>` markers are not part of it. The scan starts at the start of
+  the attribute value or of the XML text node that holds the caret.
 - **Namespace.** The tag that holds the code (the tag of the `onXxx` attribute, the `<attribute>` or
   the `<zscript>`) must be a ZUL tag (`ZulDomUtil.isZulTag`: no namespace, the ZUL schema URL, or
   the `zul` shorthand), so a native `<n:div onClick="...">` gets no completion. In the ID space
@@ -611,6 +620,12 @@ Only names are completed: after a `.` (`mywin.`) nothing is offered.
   `org.zkoss.zk.ui.IdSpace`: `window`, `idspace`, `include` and `macro`. A macro component declared
   with `<?component macroURI?>`, or a `use` class that implements `IdSpace`, is not recognised.
 - An id that is not a Java identifier (`my-btn`, `${...}`) is not offered, since zscript cannot name it.
+- **An id hides an implicit object of the same name.** For `<button id="page"/>` or `id="event"`
+  only the id is listed (with its tag name as type text), since ZK's
+  `GenericInterpreter.getFromNamespace` looks up fellows before implicit objects. For simplicity
+  the rule also hides `each` and `forEachStatus`, although ZK does not always resolve those after
+  fellows: a `forEach` sets them as attributes of its scope, which `getAttributeOrFellow` checks
+  before the fellows of each ID space it passes.
 - Not offered: variables declared in `<zscript>`, names from a `<?variable-resolver?>`, and EL
   (`${...}`) or MVVM binding positions.
 

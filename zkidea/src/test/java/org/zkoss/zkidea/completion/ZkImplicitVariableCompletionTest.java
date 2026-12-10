@@ -1,10 +1,12 @@
 package org.zkoss.zkidea.completion;
 
+import com.intellij.codeInsight.lookup.Lookup;
 import com.intellij.codeInsight.lookup.LookupElement;
 import com.intellij.codeInsight.lookup.LookupElementPresentation;
 import com.intellij.testFramework.fixtures.BasePlatformTestCase;
 
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.List;
 import java.util.Set;
 import java.util.stream.Collectors;
@@ -391,19 +393,128 @@ public class ZkImplicitVariableCompletionTest extends BasePlatformTestCase {
         assertFalse(names.contains("forEachStatus"));
     }
 
-    private List<String> complete(String fileName, String text) {
-        myFixture.configureByText(fileName, text);
+    public void testUniqueMatch_isInsertedIntoTheHandler() {
+        myFixture.configureByText("test.zul", "<button onClick=\"sel<caret>\"/>");
         myFixture.completeBasic();
-        List<String> names = myFixture.getLookupElementStrings();
-        return names == null ? List.of() : names;
+
+        myFixture.checkResult("<button onClick=\"self<caret>\"/>");
     }
 
-    private String typeText(String name) {
-        LookupElement element = Arrays.stream(myFixture.getLookupElements())
+    public void testItemPickedFromTheList_replacesThePrefix() {
+        complete("test.zul",
+                "<window>\n" +
+                "  <zscript>alert(se<caret>);</zscript>\n" +
+                "</window>");
+
+        myFixture.getLookup().setCurrentItem(lookupElement("session"));
+        myFixture.finishLookup(Lookup.NORMAL_SELECT_CHAR);
+
+        myFixture.checkResult(
+                "<window>\n" +
+                "  <zscript>alert(session<caret>);</zscript>\n" +
+                "</window>");
+    }
+
+    public void testInsideSingleQuotedStringOfHandler_offersNoName() {
+        assertNoImplicitName(complete("test.zul",
+                "<button onClick=\"alert('Hello se<caret>')\"/>"));
+        assertNoImplicitName(complete("test.zul", "<button onClick=\"'se<caret>\"/>"));
+    }
+
+    public void testInsideDoubleQuotedStringOfHandler_offersNoName() {
+        assertNoImplicitName(complete("test.zul",
+                "<button onClick='alert(\"Hello se<caret>\")'/>"));
+        assertNoImplicitName(complete("test.zul",
+                "<button onClick=\"alert(&quot;Hello se<caret>&quot;)\"/>"));
+    }
+
+    public void testStringWithEscapedQuote_staysOpen() {
+        assertNoImplicitName(complete("test.zul",
+                "<button onClick='alert(\"a\\\" + se<caret>\")'/>"));
+    }
+
+    public void testAfterClosedString_listsNames() {
+        assertTrue(complete("test.zul", "<button onClick=\"alert('a', se<caret>\"/>")
+                .contains("self"));
+        assertTrue(complete("test.zul", "<button onClick='alert(\"a\\\\\" + se<caret>'/>")
+                .contains("self"));
+        assertTrue(complete("test.zul", "<zscript>\"//\" + se<caret></zscript>").contains("self"));
+    }
+
+    public void testInsideZscriptStringOrComment_offersNoName() {
+        assertNoImplicitName(complete("test.zul", "<zscript>alert(\"se<caret></zscript>"));
+        assertNoImplicitName(complete("test.zul", "<zscript>x = 1; // se<caret></zscript>"));
+        assertNoImplicitName(complete("test.zul", "<zscript>/* note\n  se<caret></zscript>"));
+        assertNoImplicitName(complete("test.zul",
+                "<zscript><![CDATA[\n" +
+                "  alert(\"se<caret>\n" +
+                "]]></zscript>"));
+    }
+
+    public void testAfterClosedZscriptComment_listsNames() {
+        assertTrue(complete("test.zul", "<zscript>// don't\nse<caret></zscript>").contains("self"));
+        assertTrue(complete("test.zul", "<zscript>/* c */ se<caret></zscript>").contains("self"));
+        assertTrue(complete("test.zul", "<zscript>a / se<caret></zscript>").contains("self"));
+    }
+
+    public void testMvvmCommandInAttributeElement_offersNoName() {
+        assertNoImplicitName(complete("test.zul",
+                "<button>\n" +
+                "  <attribute name=\"onClick\">@command('x', a=se<caret>)</attribute>\n" +
+                "</button>"));
+        assertNoImplicitName(complete("test.zul",
+                "<button>\n" +
+                "  <attribute name=\"onClick\">" +
+                "<![CDATA[ @command('x', a=se<caret>)]]></attribute>\n" +
+                "</button>"));
+    }
+
+    public void testWhitespaceBetweenDotAndName_offersNoName() {
+        assertNoImplicitName(complete("test.zul", "<button onClick=\"mywin. se<caret>\"/>"));
+        assertNoImplicitName(complete("test.zul", "<button onClick=\"mywin.\n  se<caret>\"/>"));
+        assertNoImplicitName(complete("test.zul", "<zscript>mywin.\n  se<caret></zscript>"));
+    }
+
+    /** ZK's GenericInterpreter.getFromNamespace finds a fellow before an implicit object. */
+    public void testIdNamedLikeImplicitObject_listsOnlyTheId() {
+        List<String> names = complete("test.zul",
+                "<window>\n" +
+                "  <button id=\"page\"/>\n" +
+                "  <button id=\"event\" onClick=\"<caret>\"/>\n" +
+                "</window>");
+
+        assertEquals(1, Collections.frequency(names, "page"));
+        assertEquals(1, Collections.frequency(names, "event"));
+        assertEquals("button", typeText("page"));
+        assertEquals("button", typeText("event"));
+    }
+
+    /**
+     * Returns the offered names. A single match is inserted without a popup, which also leaves no
+     * lookup, so this fails if completion changed the text rather than reporting "no names".
+     */
+    private List<String> complete(String fileName, String text) {
+        myFixture.configureByText(fileName, text);
+        String textBeforeCompletion = myFixture.getEditor().getDocument().getText();
+        myFixture.completeBasic();
+        List<String> names = myFixture.getLookupElementStrings();
+        if (names == null) {
+            assertEquals("completion inserted its only item", textBeforeCompletion,
+                    myFixture.getEditor().getDocument().getText());
+            return List.of();
+        }
+        return names;
+    }
+
+    private LookupElement lookupElement(String name) {
+        return Arrays.stream(myFixture.getLookupElements())
                 .filter(candidate -> candidate.getLookupString().equals(name))
                 .findFirst()
                 .orElseThrow(() -> new AssertionError(name + " is not offered"));
-        return LookupElementPresentation.renderElement(element).getTypeText();
+    }
+
+    private String typeText(String name) {
+        return LookupElementPresentation.renderElement(lookupElement(name)).getTypeText();
     }
 
     private static void assertNoImplicitName(List<String> names) {

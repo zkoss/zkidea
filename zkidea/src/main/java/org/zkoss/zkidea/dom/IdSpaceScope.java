@@ -63,7 +63,7 @@ public final class IdSpaceScope {
     private static void addSpaceMembers(XmlTag[] tags, Map<String, ComponentId> idsByName) {
         for (XmlTag tag : tags) {
             String id = tag.getAttributeValue("id");
-            if (ZulDomUtil.isZulTag(tag) && id != null && IDENTIFIER.matcher(id).matches()) {
+            if (id != null && IDENTIFIER.matcher(id).matches() && ZulDomUtil.isZulTag(tag)) {
                 idsByName.putIfAbsent(id, new ComponentId(id, tag.getLocalName()));
             }
             if (!isIdSpaceOwner(tag)) {
