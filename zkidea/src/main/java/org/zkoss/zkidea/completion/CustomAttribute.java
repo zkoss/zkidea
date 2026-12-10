@@ -1,6 +1,7 @@
 package org.zkoss.zkidea.completion;
 
 import org.jetbrains.annotations.NotNull;
+import org.zkoss.zkidea.dom.ZkVersion;
 
 import java.util.List;
 import java.util.Optional;
@@ -20,4 +21,9 @@ record CustomAttribute(@NotNull String name, @NotNull ValueKind kind, @NotNull L
                        boolean ee, @NotNull Optional<String> note) {
 
     enum ValueKind { BOOLEAN, ENUM, INTEGER, STRING }
+
+    /** Whether ZK {@code version} reads it; one without a known {@code since} always counts. */
+    boolean isAvailableIn(@NotNull ZkVersion version) {
+        return since.flatMap(ZkVersion::parse).map(version::isAtLeast).orElse(true);
+    }
 }
