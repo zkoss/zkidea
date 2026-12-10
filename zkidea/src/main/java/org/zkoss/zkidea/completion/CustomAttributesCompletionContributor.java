@@ -24,7 +24,7 @@ import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 import org.zkoss.zkidea.dom.ZkVersion;
 import org.zkoss.zkidea.dom.ZkVersionDetector;
-import org.zkoss.zkidea.lang.ZulSchemaProvider;
+import org.zkoss.zkidea.dom.ZulDomUtil;
 
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -46,8 +46,6 @@ public class CustomAttributesCompletionContributor extends CompletionContributor
 
     private static final String CUSTOM_ATTRIBUTES = "custom-attributes";
     private static final String ZUL_EXTENSION = "zul";
-    /** The shorthand ZK and {@link ZulSchemaProvider} accept for the ZUL namespace. */
-    private static final String ZUL_SHORTHAND_NAMESPACE = "zul";
     private static final String COMPONENT_PROPERTY_PREFIX = "org.zkoss.zul.";
 
     /** The platform weigher that lifts an item whose lookup string starts another one's. */
@@ -89,13 +87,7 @@ public class CustomAttributesCompletionContributor extends CompletionContributor
     /** Whether {@code tag} is a ZUL {@code <custom-attributes>} in a {@code .zul} file. */
     static boolean isZulCustomAttributes(@Nullable XmlTag tag, @NotNull PsiFile file) {
         return FileUtilRt.extensionEquals(file.getName(), ZUL_EXTENSION)
-                && tag != null && CUSTOM_ATTRIBUTES.equals(tag.getLocalName()) && isZulNamespace(tag.getNamespace());
-    }
-
-    /** A tag without any {@code xmlns} has an empty namespace, which is how most ZUL files look. */
-    private static boolean isZulNamespace(@NotNull String namespace) {
-        return namespace.isEmpty() || ZulSchemaProvider.ZUL_SCHEMA_URL.equals(namespace)
-                || ZUL_SHORTHAND_NAMESPACE.equals(namespace);
+                && tag != null && CUSTOM_ATTRIBUTES.equals(tag.getLocalName()) && ZulDomUtil.isZulTag(tag);
     }
 
     private static void addNames(@NotNull CompletionParameters parameters, @NotNull XmlAttribute completed,
