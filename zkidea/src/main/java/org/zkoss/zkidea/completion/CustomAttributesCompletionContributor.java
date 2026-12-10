@@ -62,6 +62,10 @@ public class CustomAttributesCompletionContributor extends CompletionContributor
             return;
         }
         document.insertString(tailOffset, EQUALS_AND_QUOTES);
+        // As the platform's XmlAttributeInsertHandler (IDEA-19449): the typed '=' is already in.
+        if (context.getCompletionChar() == '=') {
+            context.setAddCompletionChar(false);
+        }
         context.getEditor().getCaretModel().moveToOffset(tailOffset + CARET_INSIDE_QUOTES);
         AutoPopupController.getInstance(context.getProject()).scheduleAutoPopup(context.getEditor());
     };
