@@ -130,6 +130,12 @@ learn a new test or verification lesson, add it to the matching section.
   Enter case. Parentheses differ: a ZUL attribute value does not type over `)`, so inserting `()` for a typed `(`
   still leaves a stray `)` once the user types `)`. Let the typed `(` through instead, and test `type("()")` as
   well as `type("(")` (#129).
+- **The light fixture's mock JDK does not resolve `java.lang.String`.** `LightJavaCodeInsightFixtureTestCase`
+  runs on `MockSDK[java 1.7]`, whose `String` class does not resolve in this build. A `static final String`
+  field is then not a compile-time constant, so `computeConstantValue()` and
+  `AnnotationUtil.getStringAttributeValue` return null for a constant reference such as `@Command(Names.SAVE)`,
+  while string literals still evaluate. Add a `package java.lang; public final class String { }` stub with
+  `myFixture.addClass` before you test constant evaluation (`CommandAnnotationNamesTest`).
 
 ## 4. Running Gradle
 
