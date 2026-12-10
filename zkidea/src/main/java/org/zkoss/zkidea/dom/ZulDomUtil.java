@@ -12,6 +12,7 @@ Copyright (C) 2015 Potix Corporation. All Rights Reserved.
 */
 package org.zkoss.zkidea.dom;
 
+import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -39,6 +40,7 @@ import com.intellij.psi.xml.XmlText;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 import org.zkoss.zkidea.lang.ZulFileType;
+import org.zkoss.zkidea.lang.ZulSchemaProvider;
 
 /**
  * @author by jumperchen
@@ -76,6 +78,10 @@ public class ZulDomUtil {
 			Pattern.compile("<!--\\s*@init\\s*\\(\\s*(['\"])([^'\"]+)\\1\\s*\\)\\s*-->");
 	private static final int HINT_CLASS_NAME_GROUP = 2;
 
+	/** The namespaces of a ZUL tag; a tag without any {@code xmlns} has the empty one. */
+	private static final Set<String> ZUL_NAMESPACES = Set.of(
+			"", ZulSchemaProvider.ZUL_SCHEMA_URL, ZulSchemaProvider.ZUL_SHORTHAND_NAMESPACE);
+
 	// -------------------------------------------------------------------------
 	// File-type helpers
 	// -------------------------------------------------------------------------
@@ -109,6 +115,16 @@ public class ZulDomUtil {
 
 	public static boolean isZKFile(String ext) {
 		return ZulFileType.EXTENSION.equalsIgnoreCase(ext) || "zhtml".equalsIgnoreCase(ext);
+	}
+
+	/**
+	 * Whether {@code tag} is in the ZUL namespace: no {@code xmlns},
+	 * {@code http://www.zkoss.org/2005/zul}, or its {@code zul} shorthand. Only the namespace
+	 * counts; callers that must skip directive elements such as {@code custom-attributes} do so
+	 * themselves.
+	 */
+	public static boolean isZulTag(@Nullable XmlTag tag) {
+		return tag != null && ZUL_NAMESPACES.contains(tag.getNamespace());
 	}
 
 	public static boolean hasViewModel(PsiElement element) {

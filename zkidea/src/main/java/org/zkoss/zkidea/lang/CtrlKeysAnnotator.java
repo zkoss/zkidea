@@ -11,6 +11,7 @@ import com.intellij.psi.xml.XmlAttribute;
 import com.intellij.psi.xml.XmlAttributeValue;
 import com.intellij.psi.xml.XmlTag;
 import org.jetbrains.annotations.NotNull;
+import org.zkoss.zkidea.dom.ZulDomUtil;
 
 import java.util.Set;
 
@@ -25,9 +26,6 @@ public class CtrlKeysAnnotator implements Annotator {
     private static final String ZUL_EXTENSION = "zul";
 
     private static final char XML_REFERENCE_START = '&';
-
-    /** The shorthand ZK and {@link ZulSchemaProvider} accept for the ZUL namespace. */
-    private static final String ZUL_SHORTHAND_NAMESPACE = "zul";
 
     /** ZUML directive elements whose attributes are user-defined names, not component properties. */
     private static final Set<String> DIRECTIVE_ELEMENTS = Set.of("custom-attributes", "variables");
@@ -69,16 +67,8 @@ public class CtrlKeysAnnotator implements Annotator {
         return file != null && FileUtilRt.extensionEquals(file.getName(), ZUL_EXTENSION);
     }
 
-    /**
-     * A component tag in the ZUL namespace. A tag without any {@code xmlns} has an empty namespace,
-     * which is how most ZUL files look.
-     */
+    /** A component tag in the ZUL namespace, not a directive element. */
     private static boolean isZulTag(XmlTag tag) {
-        if (tag == null || DIRECTIVE_ELEMENTS.contains(tag.getLocalName())) {
-            return false;
-        }
-        String namespace = tag.getNamespace();
-        return namespace.isEmpty() || ZulSchemaProvider.ZUL_SCHEMA_URL.equals(namespace)
-                || ZUL_SHORTHAND_NAMESPACE.equals(namespace);
+        return ZulDomUtil.isZulTag(tag) && !DIRECTIVE_ELEMENTS.contains(tag.getLocalName());
     }
 }

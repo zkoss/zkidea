@@ -30,6 +30,20 @@ public class MVVMAnnotationNamespaceCompletionTest extends BasePlatformTestCase 
                 "</window>\n"));
     }
 
+    public void testZulTagWithShorthandNamespace_offersMvvmAnnotations() {
+        assertTrue(offersInitAnnotation(
+                "<zk xmlns=\"zul\"><window viewModel=\"@id('vm') @init('x.VM')\">\n" +
+                "  <label value=\"<caret>\"/>\n" +
+                "</window></zk>\n"));
+    }
+
+    public void testZulTagWithPrefixedShorthandNamespace_offersMvvmAnnotations() {
+        assertTrue(offersInitAnnotation(
+                "<zk xmlns:z=\"zul\"><z:window viewModel=\"@id('vm') @init('x.VM')\">\n" +
+                "  <z:label value=\"@<caret>\"/>\n" +
+                "</z:window></zk>\n"));
+    }
+
     public void testNativeTag_ignoresMvvmAnnotations() {
         assertFalse(offersInitAnnotation(
                 "<window viewModel=\"@id('vm') @init('x.VM')\">\n" +

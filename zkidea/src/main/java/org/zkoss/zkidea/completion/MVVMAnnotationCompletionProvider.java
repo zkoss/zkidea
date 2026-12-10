@@ -24,8 +24,6 @@ import com.intellij.psi.PsiFile;
 import com.intellij.psi.xml.XmlAttribute;
 import com.intellij.psi.xml.XmlAttributeValue;
 import com.intellij.psi.xml.XmlFile;
-import com.intellij.psi.xml.XmlTag;
-import org.zkoss.zkidea.lang.ZulSchemaProvider;
 import org.zkoss.zkidea.dom.ZulDomUtil;
 
 /**
@@ -107,15 +105,10 @@ public class MVVMAnnotationCompletionProvider extends CompletionContributor {
 	 * Returns {@code true} when the attribute belongs to a ZUL tag and is itself not
 	 * namespace-prefixed. MVVM annotations are meaningless on tags of other namespaces
 	 * (e.g. native, foreign) and on prefixed attributes such as {@code w:} or {@code ca:}.
-	 * A tag without any {@code xmlns} has an empty namespace, which is how most ZUL files look.
 	 */
 	private static boolean isZulAttribute(XmlAttribute attribute) {
-		if (!attribute.getNamespacePrefix().isEmpty()) {
-			return false;
-		}
-		XmlTag tag = attribute.getParent();
-		String namespace = tag == null ? "" : tag.getNamespace();
-		return namespace.isEmpty() || ZulSchemaProvider.ZUL_SCHEMA_URL.equals(namespace);
+		return attribute.getNamespacePrefix().isEmpty()
+				&& ZulDomUtil.isZulTag(attribute.getParent());
 	}
 
 	/**

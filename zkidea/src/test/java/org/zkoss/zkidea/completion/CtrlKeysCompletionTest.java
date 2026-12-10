@@ -41,6 +41,11 @@ public class CtrlKeysCompletionTest extends BasePlatformTestCase {
                 .containsAll(NAVIGATION_KEYS));
     }
 
+    public void testHashInZulShorthandNamespace_listsNavigationKeys() {
+        assertTrue(complete("test.zul", "<zk xmlns=\"zul\"><window ctrlKeys=\"#<caret>\"/></zk>")
+                .containsAll(NAVIGATION_KEYS));
+    }
+
     public void testFunctionKeyPrefix_listsOnlyFunctionKeys() {
         List<String> names = complete("test.zul", "<window ctrlKeys=\"^#f<caret>\"/>");
 
