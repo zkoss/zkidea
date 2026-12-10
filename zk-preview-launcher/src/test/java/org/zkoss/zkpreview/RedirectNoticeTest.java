@@ -3,6 +3,7 @@ package org.zkoss.zkpreview;
 import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.zkoss.zkpreview.testcanary.RedirectingViewModel;
 import org.zkoss.zkpreview.testutil.Variants;
 import org.zkoss.zkpreview.testutil.ZkClasspathResolver;
 
@@ -107,6 +108,24 @@ class RedirectNoticeTest {
         assertRedirectedTo("/", r);
         assertEquals(ControllerOutcome.EXECUTED, r.getControllers(),
                 () -> "a redirect is the page's own outcome, not a reason to retry isolated: " + describe(r));
+    }
+
+    @ParameterizedTest(name = "controllers on: a ViewModel redirect names its target [{0}]")
+    @MethodSource("variants")
+    void aViewModelRedirectIsReportedWhenControllersRun(Variants.Named variant) throws Exception {
+        RenderResult r = renderWithControllers(variant, "/redirect/viewmodel-redirect.zul");
+        assertRedirectedTo(RedirectingViewModel.TARGET, r);
+        assertEquals(ControllerOutcome.EXECUTED, r.getControllers(), () -> describe(r));
+    }
+
+    /** Isolated, the ViewModel is never built, so its redirect never happens. */
+    @ParameterizedTest(name = "isolated: a ViewModel that would redirect renders the page [{0}]")
+    @MethodSource("variants")
+    void aViewModelRedirectDoesNotHappenIsolated(Variants.Named variant) throws Exception {
+        RenderResult r = renderIsolated(variant, "/redirect/viewmodel-redirect.zul");
+        assertTrue(r.isSuccess(), () -> describe(r));
+        assertTrue(r.getHtml().contains("VIEWMODELPAGEBODY"), r::getHtml);
+        assertFalse(r.getHtml().contains("REDIRECTINGVIEWMODELVALUE"), r::getHtml);
     }
 
     /**
