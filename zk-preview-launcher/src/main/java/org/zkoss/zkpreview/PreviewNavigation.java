@@ -66,7 +66,7 @@ final class PreviewNavigation {
         }
         try {
             return Optional.of(new URI(value));
-        } catch (URISyntaxException notAUri) {
+        } catch (URISyntaxException unparsable) {
             return Optional.empty();
         }
     }
