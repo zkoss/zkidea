@@ -218,6 +218,60 @@ class ErrorPageRendererTest {
                 () -> "the paste guidance must still stay out of the IDE pane: " + html);
     }
 
+    // --- #101: the clipboard report is a JS string literal inside an inline <script>; report
+    // text must never end that script or that literal, and must still copy back unchanged. ---
+
+    /** Text a hostile or merely unlucky .zul can carry into the report. */
+    private static final String SCRIPT_BREAKERS =
+            "</script><b>&amp;</b>     \u0015 \u0001 \"quoted\" back\\slash";
+
+    @Test
+    void clipboardReport_isAJsLiteralThatCannotEndTheScriptAndCopiesBackUnchanged() {
+        String source = "<zk>\n" + ("  <label value=\"" + SCRIPT_BREAKERS + "\"/>\n").repeat(400) + "</zk>";
+        RenderError error = new RenderError(RenderPhase.PARSE, "bad", "/a.zul", null, null, "trace");
+        String html = ErrorPageRenderer.render(error, "Plugin: ZKIdea 0.8.0", source);
+        assertTrue(html.contains("id=\"copyReport\""),
+                () -> "precondition: this report must take the clipboard path: " + html);
+
+        String literal = reportLiteral(html);
+        for (char c : literal.toCharArray()) {
+            assertFalse(c == '<' || c == '>' || c == '&' || c == ' ' || c == ' ' || c < 0x20,
+                    () -> String.format("the report literal carries a raw U+%04X: %s", (int) c, literal));
+        }
+        assertEquals(ErrorPageRenderer.reportBody(error, "Plugin: ZKIdea 0.8.0", source), unquoteJs(literal),
+                "the clipboard must receive the report exactly as written");
+    }
+
+    /** The double-quoted literal assigned to {@code REPORT} in the clipboard script. */
+    private static String reportLiteral(String html) {
+        String start = "var REPORT=";
+        int from = html.indexOf(start) + start.length();
+        int to = html.indexOf(";\nvar a=", from);
+        assertTrue(from >= start.length() && to > from, () -> "no REPORT literal in: " + html);
+        return html.substring(from, to);
+    }
+
+    /** Reads a JS string literal back, for the escapes {@code jsString} writes. */
+    private static String unquoteJs(String literal) {
+        StringBuilder out = new StringBuilder();
+        for (int i = 1; i < literal.length() - 1; i++) {
+            char c = literal.charAt(i);
+            if (c != '\\') {
+                out.append(c);
+                continue;
+            }
+            char e = literal.charAt(++i);
+            switch (e) {
+                case 'n': out.append('\n'); break;
+                case 'r': out.append('\r'); break;
+                case 't': out.append('\t'); break;
+                case 'u': out.append((char) Integer.parseInt(literal.substring(i + 1, i + 5), 16)); i += 4; break;
+                default: out.append(e);
+            }
+        }
+        return out.toString();
+    }
+
     // --- report body layout (user feedback): source -> environment -> full stack trace,
     // no redundant "Message:" header (the trace carries it), no empty "Steps to reproduce". ---
 

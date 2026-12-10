@@ -1,5 +1,6 @@
 package org.zkoss.zkpreview;
 
+import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -7,6 +8,7 @@ import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 import java.io.ByteArrayOutputStream;
+import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
@@ -58,6 +60,13 @@ import static org.junit.jupiter.api.Assertions.*;
  * project already grants code execution in this JVM via {@code <zscript>}, so the read it would
  * prevent is a strict downgrade from what is already possible. Do not "fix" this by adding a
  * docroot-bounded real-path check: that breaks real previews and closes nothing.
+ *
+ * <p><b>Also not asserted: the {@code startsWith(root)} containment re-check in
+ * {@code PreviewHttpServer.staticFile}</b> (#101 item 7). No request reaches it on POSIX: the path is
+ * split on {@code /}, and every component that could leave the docroot ({@code ..}, anything
+ * starting with {@code .}, a backslash, a NUL) is refused before the path is resolved, so removing
+ * the check changes no answer here. It stays as the guard for platform-specific components such as
+ * a Windows drive prefix ({@code C:}), which this suite cannot produce.
  */
 class StaticAssetServingTest {
 
@@ -180,6 +189,23 @@ class StaticAssetServingTest {
             String body = new String(r.body(), StandardCharsets.UTF_8);
             assertEquals(StubEngine.RESOURCE_BODY, body,
                     "the classpath resource handler must keep precedence over the docroot");
+            return null;
+        });
+    }
+
+    /**
+     * A {@code /zkau/web/*} miss stays an empty plain-text 404 (#101): ZK's not-found result carries
+     * no content type, so sending it through instead would label the miss
+     * {@code application/octet-stream}.
+     */
+    @Test
+    void aMissingZkauResourceIsAnEmptyPlainText404(@TempDir Path docroot) throws Exception {
+        withServer(docroot, base -> {
+            HttpResponse<byte[]> r = getBytes(base + "/zkau/web/missing.js");
+            assertEquals(404, r.statusCode());
+            assertEquals(0, r.body().length, "a 404 must carry no body");
+            assertTrue(header(r, "content-type").startsWith("text/plain"),
+                    () -> "a miss must not be labelled as a binary resource: " + header(r, "content-type"));
             return null;
         });
     }
@@ -398,7 +424,9 @@ class StaticAssetServingTest {
         Files.writeString(docroot.resolve("a.txt"), "x");
         withServer(docroot, base -> {
             RawResponse r = raw(base, "GET", "/a.txt%00.png");
-            assertNotEquals(200, r.status, () -> "a NUL byte must be refused, not truncated: " + r.head);
+            // Exactly 404 (#101): without the route's own NUL check, Path.resolve throws and the
+            // client gets a dropped connection instead of an answer.
+            assertEquals(404, r.status, () -> "a NUL byte must be refused by the route: " + r.head);
             return null;
         });
     }
@@ -424,6 +452,24 @@ class StaticAssetServingTest {
             assertEquals(404, encoded.status,
                     () -> "an encoded backslash must be refused by the route: " + encoded.head);
             assertFalse(encoded.body.contains("SECRET OUTSIDE THE DOCROOT"));
+            return null;
+        });
+    }
+
+    /**
+     * The encoded case above also starts with {@code ..}, so the {@code ..} check refuses it first
+     * and the backslash check is never what decides (#101). Here nothing else refuses the path: on
+     * POSIX a backslash is an ordinary file-name character, so the file exists and only the
+     * backslash rule keeps it unserved -- the rule that matters on Windows, where it is a separator.
+     */
+    @Test
+    void anEncodedBackslashIsRefusedEvenWhenNoOtherRuleApplies(@TempDir Path docroot) throws Exception {
+        Assumptions.assumeTrue(File.separatorChar == '/', "a file name cannot hold a backslash on Windows");
+        Files.writeString(docroot.resolve("a\\b.txt"), "BACKSLASH NAMED FILE");
+        withServer(docroot, base -> {
+            RawResponse r = raw(base, "GET", "/a%5Cb.txt");
+            assertEquals(404, r.status, () -> "a backslash must never reach the file system: " + r.head);
+            assertFalse(r.body.contains("BACKSLASH NAMED FILE"));
             return null;
         });
     }
