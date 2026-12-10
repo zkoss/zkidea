@@ -1,9 +1,13 @@
 package org.zkoss.zkpreview;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Paths;
 import java.util.Locale;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -216,6 +220,14 @@ class ErrorPageRendererTest {
         // body, not in the pane -- the reminder is a different, always-applicable line.
         assertFalse(html.contains("class=\"report-note\""),
                 () -> "the paste guidance must still stay out of the IDE pane: " + html);
+    }
+
+    /** The error card is byte-for-byte what it was before the #68 notice cards shared its shell. */
+    @ParameterizedTest(name = "{0}")
+    @EnumSource(ErrorPageGolden.class)
+    void errorCardMatchesItsStoredOutput(ErrorPageGolden golden) throws Exception {
+        String expected = Files.readString(Paths.get("src/test/resources/golden", golden.fileName()));
+        assertEquals(expected, golden.render());
     }
 
     // --- #101: the clipboard report is a JS string literal inside an inline <script>; report

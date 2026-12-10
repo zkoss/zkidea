@@ -139,6 +139,27 @@ class PreviewHttpServerTest {
         assertEquals(in, PreviewHttpServer.withConfigNotice(in, Optional.empty()));
     }
 
+    /** A rendered page is served as the engine produced it, plus only the canvas default (#68 lock). */
+    @Test
+    void aRenderedPageIsServedByteForByte() throws Exception {
+        String rendered = "<html><head><title>t</title></head><body>RENDEREDBODY redirect</body></html>";
+        PreviewHttpServer server = new PreviewHttpServer(new FixedEngine(RenderResult.success(rendered)), 0);
+        server.start();
+        try {
+            HttpResponse<String> r = HttpClient.newHttpClient().send(
+                    HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + server.getPort() + "/page.zul"))
+                            .GET().build(),
+                    HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+            assertEquals(200, r.statusCode());
+            assertEquals("<html><head><style>html{background:#fff}</style><title>t</title></head>"
+                    + "<body>RENDEREDBODY redirect</body></html>", r.body());
+            assertTrue(r.headers().firstValue("X-ZK-Preview-Redirect").isEmpty(),
+                    "a page that rendered carries no redirect header");
+        } finally {
+            server.stop();
+        }
+    }
+
     // --- #101: header values and connection handling ---
 
     @Test
@@ -173,6 +194,33 @@ class PreviewHttpServerTest {
             fail("the client was left waiting on a connection nobody will answer");
         } finally {
             server.stop();
+        }
+    }
+
+    private static final class FixedEngine implements RenderEngine {
+        private final RenderResult result;
+
+        FixedEngine(RenderResult result) {
+            this.result = result;
+        }
+
+        @Override
+        public RenderResult renderZul(String zulPath) {
+            return result;
+        }
+
+        @Override
+        public ResourceResult resource(String pathInfo) {
+            return ResourceResult.notFound();
+        }
+
+        @Override
+        public byte[] auStub() {
+            return new byte[0];
+        }
+
+        @Override
+        public void close() {
         }
     }
 
