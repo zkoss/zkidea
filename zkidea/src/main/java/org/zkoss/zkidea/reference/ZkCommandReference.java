@@ -3,7 +3,6 @@ package org.zkoss.zkidea.reference;
 import java.util.ArrayList;
 import java.util.List;
 
-import com.intellij.codeInsight.lookup.LookupElement;
 import com.intellij.codeInsight.lookup.LookupElementBuilder;
 import com.intellij.icons.AllIcons;
 import com.intellij.openapi.diagnostic.Logger;
@@ -60,7 +59,7 @@ public class ZkCommandReference extends PsiReferenceBase<XmlAttributeValue> {
     @Override
     public Object @NotNull [] getVariants() {
         if (vmClass == null) return EMPTY_ARRAY;
-        List<LookupElement> variants = buildCommandLookupElements(vmClass);
+        List<LookupElementBuilder> variants = buildCommandLookupElements(vmClass);
         LOG.debug("ZkCommandReference.getVariants: " + variants.size()
                 + " command variants for " + vmClass.getName());
         return variants.toArray();
@@ -68,11 +67,13 @@ public class ZkCommandReference extends PsiReferenceBase<XmlAttributeValue> {
 
     /**
      * Builds lookup elements for all {@code @Command}/{@code @GlobalCommand}-annotated
-     * methods on the given class. Shared by {@link ZkCommandReference#getVariants()} and
-     * {@link ViewModelPropertyReference#getCommandVariants()}.
+     * methods on the given class. Each inserts the bare name, as a name typed inside quotes
+     * needs ({@link ZkCommandReference#getVariants()});
+     * {@link ViewModelPropertyReference#getCommandVariants()} adds the quotes for a name typed
+     * without them.
      */
-    public static List<LookupElement> buildCommandLookupElements(PsiClass psiClass) {
-        List<LookupElement> variants = new ArrayList<>();
+    public static List<LookupElementBuilder> buildCommandLookupElements(PsiClass psiClass) {
+        List<LookupElementBuilder> variants = new ArrayList<>();
         for (PsiMethod method : psiClass.getAllMethods()) {
             String cmdName = getCommandName(method);
             if (cmdName != null) {
@@ -81,11 +82,7 @@ public class ZkCommandReference extends PsiReferenceBase<XmlAttributeValue> {
                 variants.add(LookupElementBuilder.create(cmdName)
                         .withIcon(AllIcons.Nodes.Method)
                         .withTypeText("@Command")
-                        .withTailText("  (" + containingClassName + ")", true)
-                        .withInsertHandler((ctx, item) ->
-                                ctx.getDocument().replaceString(
-                                        ctx.getStartOffset(), ctx.getTailOffset(),
-                                        "'" + item.getLookupString() + "'")));
+                        .withTailText("  (" + containingClassName + ")", true));
             }
         }
         return variants;

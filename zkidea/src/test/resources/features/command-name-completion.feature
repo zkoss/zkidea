@@ -94,6 +94,17 @@ Feature: Command name completion in ZUL @command and @global-command annotations
     When the user selects "broadcast" from the completion list
     Then the editor contains "@global-command('broadcast')"
 
+  Scenario: Selecting a command typed inside quotes keeps the existing quotes
+    # Issue #128: the name is already inside a string literal, so no second pair is added.
+    Given the binding expression "@command('sa|')"
+    When the user selects "saveItem" from the completion list
+    Then the editor contains "@command('saveItem')"
+
+  Scenario: Selecting a before= command typed inside quotes keeps the existing quotes
+    Given the binding expression "@save(vm.name, before='va|')"
+    When the user selects "validate" from the completion list
+    Then the editor contains "@save(vm.name, before='validate')"
+
   # ── Incomplete expression (no closing parenthesis) ────────────────────────────
   # When the user is still typing and the closing ')' is absent, IntelliJ injects
   # a dummy identifier at the cursor. Command completion must still work.

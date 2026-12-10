@@ -61,13 +61,15 @@ public class CommandNameInsertFixtureTest extends LightJavaCodeInsightFixtureTes
     }
 
     public void testSaveBeforeCommand_enterKeepsTheQuotes() {
-        pick(zul("value=\"@save(vm.name, before='sa<caret>')\""), "save", Lookup.NORMAL_SELECT_CHAR);
+        pick(zul("value=\"@save(vm.name, before='sa<caret>')\""),
+                "save", Lookup.NORMAL_SELECT_CHAR);
 
         myFixture.checkResult(zul("value=\"@save(vm.name, before='save<caret>')\""));
     }
 
     public void testSaveAfterCommand_enterKeepsTheQuotes() {
-        pick(zul("value=\"@save(vm.name, after='sa<caret>')\""), "saveAll", Lookup.NORMAL_SELECT_CHAR);
+        pick(zul("value=\"@save(vm.name, after='sa<caret>')\""),
+                "saveAll", Lookup.NORMAL_SELECT_CHAR);
 
         myFixture.checkResult(zul("value=\"@save(vm.name, after='saveAll<caret>')\""));
     }
