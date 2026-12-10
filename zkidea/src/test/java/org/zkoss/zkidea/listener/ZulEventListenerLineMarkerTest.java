@@ -170,6 +170,20 @@ public class ZulEventListenerLineMarkerTest extends LightJavaCodeInsightFixtureT
         assertEquals(List.of("onClick  @Listen #a  → PairComposer.doA()"), rowTexts(tag("a")));
     }
 
+    public void testForwardsOfOneEventToTwoEventsOfOneTargetAreBothListed() {
+        configure("<window id=\"win\">\n" +
+                  "    <bu<caret>tton id=\"btn\" forward=\"onClick=win.onA, onClick=win.onB\"/>\n" +
+                  "</window>\n");
+
+        assertEquals("onClick ×2 (forwarded)", markerAtCaret().getLineMarkerTooltip());
+    }
+
+    public void testUndeterminedListenersWithTheSameTargetAreBothCounted() {
+        configure("<win<caret>dow id=\"win\" apply=\"${a}, ${b}\"/>\n");
+
+        assertEquals("2 not determinable statically", markerAtCaret().getLineMarkerTooltip());
+    }
+
     // ─────────────────────────────────────────────────────────────────────────
     // Navigation
     // ─────────────────────────────────────────────────────────────────────────
