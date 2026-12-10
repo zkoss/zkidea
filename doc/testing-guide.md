@@ -119,6 +119,15 @@ learn a new test or verification lesson, add it to the matching section.
   whole file is one PSI element and every problem anchors to it. A fix that makes the text longer moves the
   ranges of the fixes applied after it. Re-locate each target when it is applied. For a quick fix that changes
   the text length, test "fix all" with several problems on one line.
+- **A lookup opened after the prefix is typed does not test typing into an open lookup.** In #65, a change that
+  turned typing `base.x` into an auto-popup lookup into `xml:base=""` passed all 35 fixture tests, which
+  called `completeBasic()` on an already typed name. A `CharFilter` decides per typed character, against a PSI
+  that may still lag behind the text. Open the lookup first (for example on a space), then `type()` the name
+  one character at a time, and assert the text after each separator (`.`, `=`).
+- **Test picking an item by typing a character, not only with Enter.** An insert handler that adds `=""` or
+  `()` must call `context.setAddCompletionChar(false)` when the completion char is the one it inserts, as
+  `XmlAttributeInsertHandler` does; otherwise typing `=` gives `=""=` (#65). Add a `type("=")` case next to the
+  Enter case.
 
 ## 4. Running Gradle
 
