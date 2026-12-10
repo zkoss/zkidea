@@ -585,6 +585,14 @@ Only names are completed: after a `.` (`mywin.`) nothing is offered.
   binding, see section 3), not for a prefixed attribute such as `w:onClick` (client-side
   JavaScript), not in other attributes, and not in files `ZulDomUtil.isZKFile` rejects. No
   `viewModel` is needed.
+- **Namespace.** The tag that holds the code (the tag of the `onXxx` attribute, the `<attribute>` or
+  the `<zscript>`) must be a ZUL tag (`ZulDomUtil.isZulTag`: no namespace, the ZUL schema URL, or
+  the `zul` shorthand), so a native `<n:div onClick="...">` gets no completion. In the ID space
+  walk, only ZUL tags own an ID space or hold a visible id: a native element (`n:window`,
+  `n:div id="x"`) becomes an `HtmlNativeComponent`, which is no `IdSpace` and implements
+  `NonFellow` (`Native extends NonFellow`), so its id is never a fellow; the ZUL tags inside it
+  still belong to the enclosing ID space. Tags of other component namespaces, such as `xhtml`, are
+  treated the same way, although ZK makes their ids fellows.
 - **Implicit objects.** The 18 names of ZK's `Components.getImplicit` (`log`, `self`, `spaceOwner`,
   `page`, `desktop`, `session`, `application`, `componentScope`, `spaceScope`, `pageScope`,
   `desktopScope`, `sessionScope`, `applicationScope`, `executionScope`, `requestScope`,

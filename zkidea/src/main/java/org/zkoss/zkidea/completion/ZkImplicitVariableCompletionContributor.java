@@ -84,10 +84,16 @@ public class ZkImplicitVariableCompletionContributor extends CompletionContribut
     }
 
     /**
-     * Returns the tag that holds the zscript code at {@code position}: the tag of an event handler
-     * attribute, or an {@code <attribute name="onXxx">} or {@code <zscript>} whose text it is in.
+     * Returns the ZUL tag that holds the zscript code at {@code position}: the tag of an event
+     * handler attribute, or an {@code <attribute name="onXxx">} or {@code <zscript>} whose text it
+     * is in. A tag in another namespace, such as a native {@code <n:div onClick="...">}, holds no
+     * zscript.
      */
     private static Optional<XmlTag> findZscriptCodeTag(PsiElement position) {
+        return findCodeTag(position).filter(ZulDomUtil::isZulTag);
+    }
+
+    private static Optional<XmlTag> findCodeTag(PsiElement position) {
         XmlAttributeValue attributeValue =
                 PsiTreeUtil.getParentOfType(position, XmlAttributeValue.class);
         if (attributeValue != null) {

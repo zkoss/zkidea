@@ -159,6 +159,55 @@ public class ZkImplicitVariableCompletionTest extends BasePlatformTestCase {
                 "</window>"));
     }
 
+    public void testNativeElementHandler_offersNoName() {
+        List<String> names = complete("test.zul",
+                "<window id=\"mywin\" xmlns:n=\"native\">\n" +
+                "  <n:div onClick=\"<caret>\"/>\n" +
+                "</window>");
+
+        assertNoImplicitName(names);
+        assertFalse(names.contains("mywin"));
+    }
+
+    public void testZscriptInOtherNamespace_offersNoName() {
+        List<String> names = complete("test.zul",
+                "<window id=\"mywin\" xmlns:n=\"native\">\n" +
+                "  <n:zscript><caret></n:zscript>\n" +
+                "</window>");
+
+        assertNoImplicitName(names);
+        assertFalse(names.contains("mywin"));
+    }
+
+    public void testZulShorthandNamespace_listsImplicitObjectsAndIds() {
+        List<String> names = complete("test.zul",
+                "<zk xmlns=\"zul\">\n" +
+                "  <window id=\"w\">\n" +
+                "    <button onClick=\"<caret>\"/>\n" +
+                "  </window>\n" +
+                "</zk>");
+
+        assertTrue(names.containsAll(List.of("self", "w")));
+    }
+
+    /**
+     * A native element is created as a {@code HtmlNativeComponent}, which is neither an ID space
+     * nor a fellow ({@code Native extends NonFellow}), so its id cannot be named while the ids of
+     * the ZUL components inside it can.
+     */
+    public void testNativeElement_isNeitherIdSpaceNorIdHolder() {
+        List<String> names = complete("test.zul",
+                "<window xmlns:n=\"native\">\n" +
+                "  <button onClick=\"<caret>\"/>\n" +
+                "  <n:window id=\"nw\">\n" +
+                "    <button id=\"inside\"/>\n" +
+                "  </n:window>\n" +
+                "</window>");
+
+        assertTrue(names.contains("inside"));
+        assertFalse(names.contains("nw"));
+    }
+
     public void testNonEventAttribute_offersNoImplicitObject() {
         assertNoImplicitName(complete("test.zul", "<button label=\"<caret>\"/>"));
     }

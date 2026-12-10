@@ -14,7 +14,10 @@ import org.jetbrains.annotations.NotNull;
  * {@code AbstractComponent.getAttributeOrFellow}: the lookup walks up the parents and searches the
  * fellows of every ID space it passes, ending at the page. Ids in the current ID space and in every
  * outer one are visible; ids inside a nested ID space are not, although the nested owner's own id
- * is, since it belongs to the outer space.
+ * is, since it belongs to the outer space. Only ZUL tags ({@link ZulDomUtil#isZulTag}) own an ID
+ * space or hold an id: a native element such as {@code <n:div id="x">} becomes an
+ * {@code HtmlNativeComponent}, which implements {@code NonFellow}, so its id cannot be named, while
+ * the ZUL tags inside it still belong to the enclosing ID space.
  */
 public final class IdSpaceScope {
 
@@ -60,7 +63,7 @@ public final class IdSpaceScope {
     private static void addSpaceMembers(XmlTag[] tags, Map<String, ComponentId> idsByName) {
         for (XmlTag tag : tags) {
             String id = tag.getAttributeValue("id");
-            if (id != null && IDENTIFIER.matcher(id).matches()) {
+            if (ZulDomUtil.isZulTag(tag) && id != null && IDENTIFIER.matcher(id).matches()) {
                 idsByName.putIfAbsent(id, new ComponentId(id, tag.getLocalName()));
             }
             if (!isIdSpaceOwner(tag)) {
@@ -70,6 +73,6 @@ public final class IdSpaceScope {
     }
 
     private static boolean isIdSpaceOwner(XmlTag tag) {
-        return ID_SPACE_OWNER_TAGS.contains(tag.getLocalName());
+        return ZulDomUtil.isZulTag(tag) && ID_SPACE_OWNER_TAGS.contains(tag.getLocalName());
     }
 }
