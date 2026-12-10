@@ -8,7 +8,9 @@ import java.util.Set;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
+import com.intellij.codeInsight.AnnotationUtil;
 import com.intellij.openapi.progress.ProgressManager;
+import com.intellij.psi.PsiAnnotation;
 import com.intellij.psi.PsiClass;
 import com.intellij.psi.PsiCodeBlock;
 import com.intellij.psi.PsiMethod;
@@ -41,6 +43,9 @@ final class ComposerAnalyzer {
 
     private static final Set<String> REGISTERING_CALLS = Set.of("addEventListener", "addForward");
 
+    private static final String LISTEN_ANNOTATION = "org.zkoss.zk.ui.select.annotation.Listen";
+    private static final String LISTEN_VALUE = "value";
+
     private ComposerAnalyzer() {
     }
 
@@ -55,13 +60,17 @@ final class ComposerAnalyzer {
             return ComposerFacts.unknown();
         }
         List<PsiMethod> handlers = publicUserMethods(composer);
+        List<ComposerFacts.ListenMethod> listenMethods = kind == ComposerKind.SELECTOR
+                ? handlers.stream().flatMap(method -> listenMethod(method).stream()).toList()
+                : List.of();
         List<PsiMethod> eventMethods = kind.bindsEventMethods()
                 ? handlers.stream().filter(ComposerAnalyzer::isPlainEventMethod).toList()
                 : List.of();
         List<ComposerFacts.ForwardMethod> forwardMethods = kind == ComposerKind.FORWARD
                 ? handlers.stream().flatMap(method -> forwardMethod(method).stream()).toList()
                 : List.of();
-        return new ComposerFacts(kind, eventMethods, forwardMethods, programmaticMethods(composer));
+        return new ComposerFacts(kind, listenMethods, eventMethods, forwardMethods,
+                programmaticMethods(composer));
     }
 
     /** Risk 4: with a superclass that does not resolve, a ZK base class may be hidden. */
@@ -94,6 +103,21 @@ final class ComposerAnalyzer {
                 .filter(method -> method.hasModifierProperty(PsiModifier.PUBLIC))
                 .filter(method -> !isDeclaredByZk(method))
                 .toList();
+    }
+
+    /**
+     * R5(d): ZK reads the annotation of the visible method itself, so an override without
+     * {@code @Listen} is not wired, and it rejects a static method.
+     */
+    private static Optional<ComposerFacts.ListenMethod> listenMethod(PsiMethod method) {
+        PsiAnnotation listen = method.getModifierList().findAnnotation(LISTEN_ANNOTATION);
+        if (listen == null || method.hasModifierProperty(PsiModifier.STATIC)) {
+            return Optional.empty();
+        }
+        String listenValue = AnnotationUtil.getStringAttributeValue(listen, LISTEN_VALUE);
+        Optional<List<ListenParser.ListenClause>> clauses =
+                listenValue == null ? Optional.empty() : ListenParser.parse(listenValue);
+        return Optional.of(new ComposerFacts.ListenMethod(method, clauses));
     }
 
     private static boolean isPlainEventMethod(PsiMethod method) {

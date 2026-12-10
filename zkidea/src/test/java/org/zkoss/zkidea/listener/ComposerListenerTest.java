@@ -64,6 +64,17 @@ public class ComposerListenerTest extends LightJavaCodeInsightFixtureTestCase {
         assertEmpty(model().entriesOf(tag("btn")));
     }
 
+    public void testEmptyApplyItemsAreSkipped() {
+        addComposer("OrderComposer", "GenericComposer", "public void onOK() { }");
+        configure("<zk>\n" +
+                  "    <window id=\"empty\" apply=\"\"/>\n" +
+                  "    <window id=\"win\" apply=\"com.example.OrderComposer, \"/>\n" +
+                  "</zk>\n");
+
+        assertEmpty(model().entriesOf(tag("empty")));
+        assertEquals(List.of("onOK"), events(tag("win")));
+    }
+
     public void testUnknownClassIsOneUndeterminedEntry() {
         configure("<window id=\"win\" apply=\"com.example.Missing\"/>\n");
 

@@ -31,6 +31,7 @@ final class ZulListenerModelBuilder {
     private final ForwardResolver forwardResolver;
     private final Map<XmlTag, List<ListenerEntry>> entriesByTag = new HashMap<>();
     private final List<UnresolvedForward> unresolvedForwards = new ArrayList<>();
+    private final List<UnmatchedSelector> unmatchedSelectors = new ArrayList<>();
     private final List<XmlTag> applyTags = new ArrayList<>();
 
     private ZulListenerModelBuilder(IdSpaceIndex index, ForwardResolver forwardResolver) {
@@ -44,12 +45,12 @@ final class ZulListenerModelBuilder {
                 new ZulListenerModelBuilder(index, ForwardResolver.of(file, index));
         XmlTag root = file.getRootTag();
         if (root == null) {
-            return new ZulListenerModel(Map.of(), List.of());
+            return new ZulListenerModel(Map.of(), List.of(), List.of());
         }
         builder.visit(root);
         builder.collectComposerListeners();
         return new ZulListenerModel(builder.entriesInDocumentOrder(root),
-                builder.unresolvedForwards);
+                builder.unresolvedForwards, builder.unmatchedSelectors);
     }
 
     /** Collects the listeners each tag declares itself, and notes the tags that apply composers. */
@@ -180,7 +181,8 @@ final class ZulListenerModelBuilder {
 
     /** S5–S7 and R7, after the tag walk: a composer may add listeners to any tag of its scope. */
     private void collectComposerListeners() {
-        ComposerListeners composers = new ComposerListeners(index, this::add);
+        ComposerListeners composers =
+                new ComposerListeners(index, this::add, unmatchedSelectors::add);
         for (XmlTag applyTag : applyTags) {
             ProgressManager.checkCanceled();
             composers.collect(applyTag);

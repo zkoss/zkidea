@@ -13,17 +13,20 @@ import com.intellij.psi.xml.XmlTag;
 
 /**
  * The event listeners of every component in one ZUL page (issue #97), keyed by component tag
- * in document order, and the forwards whose target cannot exist. Built once per file and
- * cached until any PSI changes.
+ * in document order, the forwards whose target cannot exist and the {@code @Listen} selectors
+ * that select nothing. Built once per file and cached until any PSI changes.
  */
 public record ZulListenerModel(Map<XmlTag, List<ListenerEntry>> entriesByTag,
-                               List<UnresolvedForward> unresolvedForwards) {
+                               List<UnresolvedForward> unresolvedForwards,
+                               List<UnmatchedSelector> unmatchedSelectors) {
 
-    private static final ZulListenerModel EMPTY = new ZulListenerModel(Map.of(), List.of());
+    private static final ZulListenerModel EMPTY =
+            new ZulListenerModel(Map.of(), List.of(), List.of());
 
     public ZulListenerModel {
         entriesByTag = Collections.unmodifiableMap(new LinkedHashMap<>(entriesByTag));
         unresolvedForwards = List.copyOf(unresolvedForwards);
+        unmatchedSelectors = List.copyOf(unmatchedSelectors);
     }
 
     /**

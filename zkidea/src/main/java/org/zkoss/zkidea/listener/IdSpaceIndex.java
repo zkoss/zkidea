@@ -20,8 +20,8 @@ import org.jetbrains.annotations.Nullable;
  *   <li>R3: a tag looks fellows up in its own space when it is an owner, else in the space of
  *       its nearest owner ancestor.</li>
  *   <li>R4: an id written as EL or a binding is not a fellow, nor is a tag inside a
- *       {@code <template>}; templates, includes, macros and {@code <apply template...>} hold
- *       content that only exists at run time.</li>
+ *       {@code <template>}; templates, includes, macros, {@code <apply template...>} and
+ *       {@code fulfill} hold content that only exists at run time.</li>
  * </ul>
  */
 final class IdSpaceIndex {
@@ -30,6 +30,7 @@ final class IdSpaceIndex {
     private static final String TEMPLATE = "template";
     private static final String INCLUDE = "include";
     private static final String APPLY = "apply";
+    private static final String FULFILL = "fulfill";
     private static final Set<String> APPLY_TEMPLATE_ATTRIBUTES = Set.of("templateURI", TEMPLATE);
 
     private final ComponentDirectives directives;
@@ -112,7 +113,8 @@ final class IdSpaceIndex {
     private boolean createsDynamicContent(XmlTag tag) {
         String name = tag.getLocalName();
         return TEMPLATE.equals(name) || INCLUDE.equals(name) || directives.isMacro(name)
-                || (APPLY.equals(name) && appliesTemplate(tag));
+                || (APPLY.equals(name) && appliesTemplate(tag))
+                || tag.getAttribute(FULFILL) != null;
     }
 
     private static boolean appliesTemplate(XmlTag applyTag) {

@@ -1,14 +1,19 @@
 package org.zkoss.zkidea.listener;
 
+import java.util.List;
 import java.util.Optional;
 import java.util.function.BiConsumer;
+import java.util.function.Consumer;
 
 import com.intellij.openapi.util.TextRange;
+import com.intellij.psi.ElementManipulators;
 import com.intellij.psi.JavaPsiFacade;
 import com.intellij.psi.PsiClass;
 import com.intellij.psi.PsiElement;
+import com.intellij.psi.PsiMethod;
 import com.intellij.psi.search.GlobalSearchScope;
 import com.intellij.psi.xml.XmlAttribute;
+import com.intellij.psi.xml.XmlAttributeValue;
 import com.intellij.psi.xml.XmlTag;
 
 /**
@@ -24,64 +29,125 @@ final class ComposerListeners {
 
     private static final String EL_START = "${";
     private static final String COMPOSER_DETAIL = "composer";
+    private static final String LISTEN_DETAIL = "@Listen";
     private static final String APPLY_DETAIL = "apply ";
     private static final String CLASS_NOT_FOUND = " (class not found)";
     private static final String SUPERCLASS_NOT_FOUND = " (superclass not found)";
     private static final String CALL_SEPARATOR = ", ";
 
     private final IdSpaceIndex index;
+    private final SelectorMatcher matcher;
     private final BiConsumer<XmlTag, ListenerEntry> output;
+    private final Consumer<UnmatchedSelector> unmatchedOutput;
 
-    ComposerListeners(IdSpaceIndex index, BiConsumer<XmlTag, ListenerEntry> output) {
+    ComposerListeners(IdSpaceIndex index, BiConsumer<XmlTag, ListenerEntry> output,
+                      Consumer<UnmatchedSelector> unmatchedOutput) {
         this.index = index;
+        this.matcher = new SelectorMatcher(index);
         this.output = output;
+        this.unmatchedOutput = unmatchedOutput;
     }
 
     /** Collects the listeners of each composer that {@code applyTag}'s {@code apply} names. */
     void collect(XmlTag applyTag) {
         XmlAttribute apply = applyTag.getAttribute(APPLY_ATTRIBUTE);
-        String classNames = apply == null ? null : apply.getValue();
-        if (classNames == null) {
+        XmlAttributeValue applyValue = apply == null ? null : apply.getValueElement();
+        if (applyValue == null) {
             return;
         }
+        String classNames = applyValue.getValue();
+        int valueStart = ElementManipulators.getValueTextRange(applyValue).getStartOffset();
         for (TextRange item : ValueText.splitItems(classNames)) {
-            String className = item.substring(classNames);
-            if (!className.isEmpty()) {
-                collectComposer(applyTag, apply, className);
+            if (!item.isEmpty()) {
+                collectComposer(new AppliedComposer(applyTag, apply, applyValue,
+                        item.shiftRight(valueStart)));
             }
         }
     }
 
-    private void collectComposer(XmlTag applyTag, XmlAttribute apply, String className) {
+    private void collectComposer(AppliedComposer applied) {
+        String className = applied.className();
         if (className.contains(EL_START)) {
-            output.accept(applyTag, dynamicEntry(apply, APPLY_DETAIL + className));
+            output.accept(applied.tag(), dynamicEntry(applied.apply(), APPLY_DETAIL + className));
             return;
         }
         if (className.startsWith(ComposerAnalyzer.ZK_PACKAGE)) {
             return; // ZK's own composers, such as BindComposer, register no handler of the page
         }
-        PsiClass composer = JavaPsiFacade.getInstance(applyTag.getProject())
-                .findClass(className, GlobalSearchScope.allScope(applyTag.getProject()));
+        PsiClass composer = JavaPsiFacade.getInstance(applied.tag().getProject())
+                .findClass(className, GlobalSearchScope.allScope(applied.tag().getProject()));
         if (composer == null) {
-            output.accept(applyTag,
-                    dynamicEntry(apply, APPLY_DETAIL + className + CLASS_NOT_FOUND));
+            output.accept(applied.tag(),
+                    dynamicEntry(applied.apply(), APPLY_DETAIL + className + CLASS_NOT_FOUND));
             return;
         }
-        collectFacts(applyTag, composer, ComposerAnalyzer.factsOf(composer));
+        collectFacts(applied, composer, ComposerAnalyzer.factsOf(composer));
     }
 
-    private void collectFacts(XmlTag applyTag, PsiClass composer, ComposerFacts facts) {
+    private void collectFacts(AppliedComposer applied, PsiClass composer, ComposerFacts facts) {
+        XmlTag applyTag = applied.tag();
         if (facts.kind() == ComposerKind.UNKNOWN) {
             output.accept(applyTag, dynamicEntry(composer,
                     APPLY_DETAIL + composer.getQualifiedName() + SUPERCLASS_NOT_FOUND));
             return;
         }
+        facts.listenMethods().forEach(method -> collectListenMethod(applied, method));
         facts.eventMethods().forEach(method -> output.accept(applyTag, ListenerEntry.determined(
                 method.getName(), ListenerSource.COMPOSER_METHOD, method, COMPOSER_DETAIL)));
         facts.forwardMethods().forEach(method -> collectForwardMethod(applyTag, method));
         facts.programmaticMethods().forEach(method -> output.accept(applyTag,
                 ListenerEntry.undetermined(null, ListenerSource.PROGRAMMATIC, method.method(),
                         String.join(CALL_SEPARATOR, method.calls()))));
+    }
+
+    /** S5: a value that is no constant may select anything, so it is undetermined. */
+    private void collectListenMethod(AppliedComposer applied, ComposerFacts.ListenMethod listen) {
+        Optional<List<ListenParser.ListenClause>> clauses = listen.clauses();
+        if (clauses.isEmpty()) {
+            output.accept(applied.tag(), ListenerEntry.undetermined(
+                    null, ListenerSource.LISTEN, listen.method(), LISTEN_DETAIL));
+            return;
+        }
+        clauses.get().forEach(clause -> collectListenClause(applied, listen.method(), clause));
+    }
+
+    /**
+     * R5: a complex selector, or a miss that run-time content may explain (R5(e)), is
+     * undetermined; any other miss is an unmatched selector.
+     */
+    private void collectListenClause(AppliedComposer applied, PsiMethod method,
+                                     ListenParser.ListenClause clause) {
+        XmlTag applyTag = applied.tag();
+        String detail = LISTEN_DETAIL + " " + clause.selectorText();
+        Optional<List<ListenParser.SelectorSpec.Simple>> simpleSelectors = simpleSelectors(clause);
+        if (simpleSelectors.isEmpty()) {
+            output.accept(applyTag, ListenerEntry.undetermined(
+                    clause.event(), ListenerSource.LISTEN, method, detail));
+            return;
+        }
+        List<XmlTag> selected = matcher.select(applyTag, simpleSelectors.get());
+        selected.forEach(tag -> output.accept(tag, ListenerEntry.determined(
+                clause.event(), ListenerSource.LISTEN, method, detail)));
+        if (!selected.isEmpty()) {
+            return;
+        }
+        if (matcher.mayMatchRunTimeContent(applyTag, simpleSelectors.get())) {
+            output.accept(applyTag, ListenerEntry.undetermined(
+                    clause.event(), ListenerSource.LISTEN, method, detail));
+        } else {
+            unmatchedOutput.accept(new UnmatchedSelector(
+                    applied.applyValue(), applied.classRange(), method, clause.selectorText()));
+        }
+    }
+
+    /** The clause's selectors when every one of them is simple; empty otherwise. */
+    private static Optional<List<ListenParser.SelectorSpec.Simple>> simpleSelectors(
+            ListenParser.ListenClause clause) {
+        List<ListenParser.SelectorSpec.Simple> simple = clause.selectors().stream()
+                .filter(ListenParser.SelectorSpec.Simple.class::isInstance)
+                .map(ListenParser.SelectorSpec.Simple.class::cast)
+                .toList();
+        return simple.size() == clause.selectors().size() ? Optional.of(simple) : Optional.empty();
     }
 
     /**
@@ -109,5 +175,18 @@ final class ComposerListeners {
 
     private static ListenerEntry dynamicEntry(PsiElement target, String detail) {
         return ListenerEntry.undetermined(null, ListenerSource.DYNAMIC, target, detail);
+    }
+
+    /**
+     * One class name of an {@code apply} value.
+     *
+     * @param classRange the class name, relative to {@code applyValue}
+     */
+    private record AppliedComposer(XmlTag tag, XmlAttribute apply, XmlAttributeValue applyValue,
+                                   TextRange classRange) {
+
+        String className() {
+            return classRange.substring(applyValue.getText());
+        }
     }
 }

@@ -1,6 +1,7 @@
 package org.zkoss.zkidea.listener;
 
 import java.util.List;
+import java.util.Optional;
 
 import com.intellij.psi.PsiMethod;
 
@@ -9,17 +10,27 @@ import com.intellij.psi.PsiMethod;
  * it, so that every page applying the composer can share it.
  *
  * @param kind                the convention the composer follows
+ * @param listenMethods       S5: public non-static {@code @Listen} methods
  * @param eventMethods        R7: public {@code onX} methods, registered on the applied component
  * @param forwardMethods      S6: public {@code onX$id} methods
  * @param programmaticMethods S7: methods that register listeners in code
  */
 record ComposerFacts(ComposerKind kind,
+                     List<ListenMethod> listenMethods,
                      List<PsiMethod> eventMethods,
                      List<ForwardMethod> forwardMethods,
                      List<ProgrammaticMethod> programmaticMethods) {
 
     static ComposerFacts unknown() {
-        return new ComposerFacts(ComposerKind.UNKNOWN, List.of(), List.of(), List.of());
+        return new ComposerFacts(ComposerKind.UNKNOWN, List.of(), List.of(), List.of(), List.of());
+    }
+
+    /**
+     * A {@code @Listen} method.
+     *
+     * @param clauses the parsed value; empty when the value is no constant or ZK would reject it
+     */
+    record ListenMethod(PsiMethod method, Optional<List<ListenParser.ListenClause>> clauses) {
     }
 
     /**

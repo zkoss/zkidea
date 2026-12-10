@@ -129,6 +129,17 @@ public class IdSpaceIndexTest extends BasePlatformTestCase {
         assertEquals(Optional.empty(), index.spaceOf(tag("win")).fellow("row"));
     }
 
+    public void testFulfillMakesItsSubtreeDynamic() {
+        configure("<vlayout id=\"top\">\n" +
+                  "    <groupbox id=\"lazy\" fulfill=\"onOpen\"><button/></groupbox>\n" +
+                  "    <div id=\"static\"><button/></div>\n" +
+                  "</vlayout>\n");
+
+        assertTrue(index.hasDynamicContent(tag("lazy")));
+        assertTrue(index.hasDynamicContent(tag("top")));
+        assertFalse(index.hasDynamicContent(tag("static")));
+    }
+
     public void testTemplateIncludeMacroAndApplyTemplateMakeSubtreesDynamic() {
         configure("<?component name=\"address\" macroURI=\"address.zul\" inline=\"true\"?>\n" +
                   "<vlayout id=\"top\">\n" +
