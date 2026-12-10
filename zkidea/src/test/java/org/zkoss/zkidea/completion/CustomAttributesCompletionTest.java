@@ -246,6 +246,29 @@ public class CustomAttributesCompletionTest extends BasePlatformTestCase {
         assertActiveLookupOffers("org.zkoss.zul.listbox.rod");
     }
 
+    // 'base' matches only the platform's xml:base; a user-defined dotted name must not pick it.
+    public void testTypingDotAfterNameMatchingOnlyAPlatformItem_keepsTyping() {
+        myFixture.configureByText("test.zul", "<zk>\n  <custom-attributes <caret>/>\n</zk>\n");
+        assertNotNull("expected a completion popup", myFixture.completeBasic());
+
+        myFixture.type("base.x");
+
+        myFixture.checkResult("<zk>\n  <custom-attributes base.x<caret>/>\n</zk>\n");
+    }
+
+    // Text in the tag body is no name or value; such a lookup picks the item and drops the '.'.
+    public void testTypingDotInTagBodyLookup_picksTheItem() {
+        myFixture.configureByText("test.zul",
+                "<zk>\n  <custom-attributes a=\"b\">\n    ab<caret>\n  </custom-attributes>\n</zk>\n");
+        LookupManager.getInstance(getProject()).showLookup(myFixture.getEditor(),
+                new LookupElement[] {LookupElementBuilder.create("abc")}, "ab");
+
+        myFixture.type(".");
+
+        myFixture.checkResult(
+                "<zk>\n  <custom-attributes a=\"b\">\n    abc<caret>\n  </custom-attributes>\n</zk>\n");
+    }
+
     // Renaming the tag itself is tag-name completion, where '.' picks the item as usual.
     public void testTypingDotInTagNameLookup_picksTheItem() {
         myFixture.configureByText("test.zul", "<zk>\n  <c<caret>ustom-attributes a=\"b\"/>\n</zk>\n");
