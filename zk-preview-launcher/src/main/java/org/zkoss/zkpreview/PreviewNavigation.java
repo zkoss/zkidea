@@ -21,6 +21,9 @@ final class PreviewNavigation {
     private static final String ZUL_SUFFIX = ".zul";
     /** How a browser starts another host's address when no scheme precedes it. */
     private static final String NETWORK_PATH_PREFIX = "//";
+    /** {@code !} to {@code ~}: no space, no control char, nothing a header could carry as another byte. */
+    private static final char FIRST_PRINTABLE_ASCII = 0x21;
+    private static final char LAST_PRINTABLE_ASCII = 0x7E;
 
     private PreviewNavigation() {
     }
@@ -34,9 +37,15 @@ final class PreviewNavigation {
      * True when a redirect target is a {@code .zul} on this origin: no scheme, no authority, and a
      * path ending in {@code .zul}, absolute or relative, with or without a query. The preview can
      * render such a page, so the redirect is followed.
+     *
+     * <p>Only a target made of printable ASCII is followed. The JDK's HTTP server writes each
+     * header char as its low byte, so in a {@code Location} U+012F would go out as {@code /} and
+     * U+010D U+010A as CR LF: another host's address, or extra header lines.
      */
     static boolean isSameOriginZul(String target) {
-        return parse(target)
+        return Optional.ofNullable(target)
+                .filter(PreviewNavigation::isPrintableAscii)
+                .flatMap(PreviewNavigation::parse)
                 .filter(uri -> uri.getScheme() == null && !namesAHost(uri))
                 .map(URI::getRawPath)
                 .filter(PreviewNavigation::isZulPathOfThisHost)
@@ -53,6 +62,10 @@ final class PreviewNavigation {
                 .filter(uri -> isSameOrigin(uri, host))
                 .filter(uri -> isZulPathOfThisHost(uri.getRawPath()))
                 .map(uri -> uri.getRawQuery() == null ? uri.getRawPath() : uri.getRawPath() + "?" + uri.getRawQuery());
+    }
+
+    private static boolean isPrintableAscii(String text) {
+        return text.chars().allMatch(c -> c >= FIRST_PRINTABLE_ASCII && c <= LAST_PRINTABLE_ASCII);
     }
 
     private static boolean namesAHost(URI uri) {

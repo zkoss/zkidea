@@ -9,14 +9,19 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.zkoss.zkpreview.testutil.Variants;
 import org.zkoss.zkpreview.testutil.ZkClasspathResolver;
 
+import java.io.OutputStream;
+import java.net.Socket;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.time.Duration;
+import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.stream.Stream;
 
@@ -76,7 +81,8 @@ class NavigationNoticeHttpTest {
 
     @ParameterizedTest(name = "{0} gets the notice card")
     @ValueSource(strings = {"/", "/index.jsp", "https://example.com/a.zul", "//evil.example/a.zul",
-            "///evil.example/a.zul", "/\\evil.example/a.zul", "javascript:alert(1)//.zul", "/foo?next=a.zul"})
+            "///evil.example/a.zul", "/\\evil.example/a.zul", "javascript:alert(1)//.zul", "/foo?next=a.zul",
+            "/įevil.example/a.zul"})
     void anyOtherTargetGetsTheCardAndNeverALocation(String target, @TempDir Path docroot) throws Exception {
         withServer(docroot, RenderResult.redirected(target), base -> {
             HttpResponse<String> r = get(base + "/error.zul", null, null);
@@ -96,6 +102,26 @@ class NavigationNoticeHttpTest {
             assertTrue(r.body().contains("&quot;&gt;&lt;script&gt;x&lt;/script&gt;"), r::body);
             assertNull(header(r, "set-cookie"), "a CR/LF in the target must not split the header");
             assertEquals("/\"><script>x</script>  Set-Cookie: a=b", header(r, "x-zk-preview-redirect"));
+            return null;
+        });
+    }
+
+    /**
+     * The JDK's HTTP server writes each header char as its low byte, so U+010D U+010A in a target
+     * would reach the wire as CR LF. Read the raw response: a client may reject or hide a split header.
+     */
+    @Test
+    void aTargetWhoseCharsWouldBecomeCrLfAddsNoHeaderLine(@TempDir Path docroot) throws Exception {
+        String target = "/ačĊSet-Cookie:a=bčĊX-Injected:1.zul";
+        withServer(docroot, RenderResult.redirected(target), base -> {
+            List<String> head = rawResponseHead(base, "/error.zul");
+            for (String line : head) {
+                String name = line.toLowerCase(Locale.ROOT);
+                assertFalse(name.startsWith("location:") || name.startsWith("set-cookie:")
+                        || name.startsWith("x-injected:"), () -> "unexpected header line: " + head);
+            }
+            assertEquals("HTTP/1.1 200 OK", head.get(0));
+            assertTrue(head.contains("X-zk-preview-redirect: /a??Set-Cookie:a=b??X-Injected:1.zul"), head::toString);
             return null;
         });
     }
@@ -318,6 +344,20 @@ class NavigationNoticeHttpTest {
     private static HttpResponse<String> send(HttpRequest.Builder request) throws Exception {
         return HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(10)).build()
                 .send(request.timeout(Duration.ofSeconds(60)).build(), HttpResponse.BodyHandlers.ofString());
+    }
+
+    /** The status line and header lines exactly as they came over the socket, split at CR LF. */
+    private static List<String> rawResponseHead(String base, String path) throws Exception {
+        URI uri = URI.create(base);
+        try (Socket socket = new Socket(uri.getHost(), uri.getPort())) {
+            socket.setSoTimeout(60_000);
+            OutputStream out = socket.getOutputStream();
+            out.write(("GET " + path + " HTTP/1.1\r\nHost: " + uri.getAuthority() + "\r\nConnection: close\r\n\r\n")
+                    .getBytes(StandardCharsets.US_ASCII));
+            out.flush();
+            String response = new String(socket.getInputStream().readAllBytes(), StandardCharsets.ISO_8859_1);
+            return List.of(response.substring(0, response.indexOf("\r\n\r\n")).split("\r\n"));
+        }
     }
 
     private static String header(HttpResponse<?> r, String name) {

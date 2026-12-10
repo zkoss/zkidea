@@ -42,6 +42,18 @@ class PreviewNavigationTest {
         assertEquals(Optional.empty(), PreviewNavigation.backLink("///evil.example/a.zul", "127.0.0.1:1"));
     }
 
+    /**
+     * The JDK's HTTP server writes each header char as its low byte, so U+012F goes out as {@code /}
+     * and U+010D U+010A as CR LF: such a target would become another host's address or extra header
+     * lines in a {@code Location}.
+     */
+    @Test
+    void aTargetOutsidePrintableAsciiIsNeverFollowed() {
+        assertFalse(PreviewNavigation.isSameOriginZul("/įevil.example/a.zul"));
+        assertFalse(PreviewNavigation.isSameOriginZul("/ačĊSet-Cookie:a=b.zul"));
+        assertFalse(PreviewNavigation.isSameOriginZul("/a b.zul"));
+    }
+
     @Test
     void aQueryThatMerelyEndsInZulIsNotAZulPage() {
         assertFalse(PreviewNavigation.isSameOriginZul("?next=a.zul"));
