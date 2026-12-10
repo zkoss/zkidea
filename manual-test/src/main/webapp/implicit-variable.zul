@@ -22,6 +22,8 @@
         In the onClick of that div they are not listed (ZK resets them before events).
   [T08] w:onClick (client-side JavaScript) and onClick with an MVVM command: no implicit object.
   [T09] label attribute value: no implicit object.
+  [T10] Inside the zscript of the listitem in the listbox's model template: each and
+        forEachStatus are listed. In the onClick of that listitem they are not listed.
 -->
 <window id="mywin" title="Implicit object completion" border="normal" xmlns:w="client">
     <button id="btnTop" label="T01" onClick=""/>
@@ -46,4 +48,12 @@
     </div>
     <button label="T08" w:onClick="" onClick="@command('save')"/>
     <button id="btnBottom" label="T09"/>
+    <zscript>fruits = new org.zkoss.zul.ListModelList(new String[] {"apple", "banana"});</zscript>
+    <listbox model="${fruits}">
+        <template name="model">
+            <listitem label="${each}" onClick="">
+                <zscript>fruit = each;</zscript>
+            </listitem>
+        </template>
+    </listbox>
 </window>

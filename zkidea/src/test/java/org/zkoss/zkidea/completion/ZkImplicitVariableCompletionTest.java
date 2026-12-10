@@ -245,6 +245,93 @@ public class ZkImplicitVariableCompletionTest extends BasePlatformTestCase {
         assertFalse(attributeNames.contains("each"));
     }
 
+    public void testZscriptInListboxModelTemplate_offersEachAndForEachStatus() {
+        List<String> names = complete("test.zul",
+                "<listbox model=\"${m}\">\n" +
+                "  <template name=\"model\">\n" +
+                "    <listitem>\n" +
+                "      <zscript><caret></zscript>\n" +
+                "    </listitem>\n" +
+                "  </template>\n" +
+                "</listbox>");
+
+        assertTrue(names.containsAll(List.of("each", "forEachStatus")));
+    }
+
+    public void testZscriptInGridModelTemplate_offersEach() {
+        List<String> names = complete("test.zul",
+                "<grid model=\"${m}\">\n" +
+                "  <template name=\"model\">\n" +
+                "    <row>\n" +
+                "      <zscript><caret></zscript>\n" +
+                "    </row>\n" +
+                "  </template>\n" +
+                "</grid>");
+
+        assertTrue(names.contains("each"));
+    }
+
+    public void testZscriptInGroupModelTemplate_offersEach() {
+        List<String> names = complete("test.zul",
+                "<grid model=\"${m}\">\n" +
+                "  <template name=\"model:group\">\n" +
+                "    <group>\n" +
+                "      <zscript><caret></zscript>\n" +
+                "    </group>\n" +
+                "  </template>\n" +
+                "</grid>");
+
+        assertTrue(names.contains("each"));
+    }
+
+    /** ZK removes the template's resolver of each once the items are created. */
+    public void testEventHandlerInModelTemplate_offersNoEach() {
+        List<String> handlerNames = complete("test.zul",
+                "<listbox model=\"${m}\">\n" +
+                "  <template name=\"model\">\n" +
+                "    <listitem onClick=\"<caret>\"/>\n" +
+                "  </template>\n" +
+                "</listbox>");
+        List<String> attributeNames = complete("test.zul",
+                "<listbox model=\"${m}\">\n" +
+                "  <template name=\"model\">\n" +
+                "    <listitem>\n" +
+                "      <attribute name=\"onClick\"><caret></attribute>\n" +
+                "    </listitem>\n" +
+                "  </template>\n" +
+                "</listbox>");
+
+        assertTrue(handlerNames.contains("self"));
+        assertFalse(handlerNames.contains("each"));
+        assertFalse(handlerNames.contains("forEachStatus"));
+        assertTrue(attributeNames.contains("self"));
+        assertFalse(attributeNames.contains("each"));
+    }
+
+    public void testZscriptInNonModelTemplate_offersNoEach() {
+        List<String> namedNames = complete("test.zul",
+                "<div>\n" +
+                "  <template name=\"foo\">\n" +
+                "    <zscript><caret></zscript>\n" +
+                "  </template>\n" +
+                "</div>");
+        // ZK's Parser names a template without a name attribute "", not "model".
+        List<String> namelessNames = complete("test.zul",
+                "<listbox model=\"${m}\">\n" +
+                "  <template>\n" +
+                "    <listitem>\n" +
+                "      <zscript><caret></zscript>\n" +
+                "    </listitem>\n" +
+                "  </template>\n" +
+                "</listbox>");
+
+        assertTrue(namedNames.contains("self"));
+        assertFalse(namedNames.contains("each"));
+        assertFalse(namedNames.contains("forEachStatus"));
+        assertTrue(namelessNames.contains("self"));
+        assertFalse(namelessNames.contains("each"));
+    }
+
     public void testWithoutForEach_offersNoEach() {
         List<String> names = complete("test.zul",
                 "<window>\n" +

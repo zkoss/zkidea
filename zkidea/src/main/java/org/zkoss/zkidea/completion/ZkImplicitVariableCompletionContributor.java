@@ -29,6 +29,7 @@ import org.zkoss.zkidea.dom.ZulDomUtil;
 public class ZkImplicitVariableCompletionContributor extends CompletionContributor {
 
     private static final Pattern EVENT_HANDLER_NAME = Pattern.compile("on[A-Z]\\w*");
+    private static final Pattern MODEL_TEMPLATE_NAME = Pattern.compile("model(:.*)?");
 
     @Override
     public void fillCompletionVariants(@NotNull CompletionParameters parameters,
@@ -127,20 +128,32 @@ public class ZkImplicitVariableCompletionContributor extends CompletionContribut
     }
 
     /**
-     * Only a {@code <zscript>} runs while ZK creates a {@code forEach} element; ZK resets
-     * {@code each} and {@code forEachStatus} before any event listener runs.
+     * Only a {@code <zscript>} runs while ZK creates a {@code forEach} element or a model
+     * template's items; ZK resets {@code each} and {@code forEachStatus} before any event listener
+     * runs.
      */
     private static boolean seesForEachVariables(XmlTag codeTag) {
-        return "zscript".equals(codeTag.getLocalName()) && isInForEach(codeTag);
+        return "zscript".equals(codeTag.getLocalName()) && isCreatedPerItem(codeTag);
     }
 
-    private static boolean isInForEach(XmlTag codeTag) {
+    private static boolean isCreatedPerItem(XmlTag codeTag) {
         for (XmlTag tag = codeTag; tag != null; tag = tag.getParentTag()) {
-            if (tag.getAttribute("forEach") != null) {
+            if (tag.getAttribute("forEach") != null || isModelTemplate(tag)) {
                 return true;
             }
         }
         return false;
+    }
+
+    /**
+     * A component rendering its model through a template, such as {@code ListboxDataLoader},
+     * passes a resolver of {@code each} and {@code forEachStatus} to {@code Template.create},
+     * which adds it to the execution only while the items are created.
+     */
+    private static boolean isModelTemplate(XmlTag tag) {
+        String templateName = tag.getAttributeValue("name");
+        return "template".equals(tag.getLocalName()) && templateName != null
+                && MODEL_TEMPLATE_NAME.matcher(templateName).matches();
     }
 
     /** Returns where the identifier ending at {@code caret} starts, or {@code caret} if none. */

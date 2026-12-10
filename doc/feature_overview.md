@@ -590,8 +590,11 @@ Only names are completed: after a `.` (`mywin.`) nothing is offered.
   `desktopScope`, `sessionScope`, `applicationScope`, `executionScope`, `requestScope`,
   `execution`, `arg`, `param`) plus `event`, which ZK sets while an event listener runs, in all
   three places. `each` and `forEachStatus` only in a `<zscript>` whose parent or another ancestor
-  has a `forEach` attribute: ZK resets them once the element is created, so an event handler
-  cannot use them (ZK Developer's Reference, "Iterative Evaluation").
+  has a `forEach` attribute or is a `<template>` named `model` or `model:*` (e.g. `model:group`),
+  the template a component such as `listbox`, `grid` or `tree` renders its model with: ZK resets
+  them once the element or item is created, so an event handler cannot use them (ZK Developer's
+  Reference, "Iterative Evaluation"; for a model template, `ListboxDataLoader` passes their
+  resolver to `Template.create`, which `UiEngineImpl` keeps only while the items are created).
 - **Visible ids.** ZK finds a name by walking up the parents and searching every ID space it passes
   (`AbstractComponent.getAttributeOrFellow`), ending at the page. So the ids of the current ID space
   and of every outer one are visible, but not the ids inside a nested ID space; the nested owner's
