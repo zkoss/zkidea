@@ -75,6 +75,21 @@ class RedirectNoticeTest {
         assertRedirectedTo("?lang=en", renderIsolated(variant, "/redirect/query-redirect.zul"));
     }
 
+    /** {@code _blank} opens another window; this page composes and stays where it is. */
+    @ParameterizedTest(name = "a redirect into another window is not a redirect of this page [{0}]")
+    @MethodSource("variants")
+    void aRedirectIntoAnotherWindowRendersThePage(Variants.Named variant) throws Exception {
+        RenderResult r = renderIsolated(variant, "/redirect/new-window-redirect.zul");
+        assertTrue(r.isSuccess(), () -> describe(r));
+        assertTrue(r.getHtml().contains("NEWWINDOWPAGEBODY"), r::getHtml);
+    }
+
+    @ParameterizedTest(name = "a redirect that names this window still navigates it [{0}]")
+    @MethodSource("variants")
+    void aRedirectThatNamesThisWindowIsReported(Variants.Named variant) throws Exception {
+        assertRedirectedTo("/x", renderIsolated(variant, "/redirect/self-window-redirect.zul"));
+    }
+
     /** Control: the detector is not a text match, so a page about redirects still renders. */
     @ParameterizedTest(name = "a page that only mentions redirect still renders [{0}]")
     @MethodSource("variants")

@@ -29,6 +29,9 @@ public class RedirectRecorder implements ExecutionCleanup {
     /** The request attribute that holds the redirect target; read by the launcher by reflection. */
     public static final String TARGET_ATTRIBUTE = "org.zkoss.zkpreview.redirectTarget";
 
+    /** The browsing-context keywords that, in the pane, all name the window that shows the page. */
+    private static final List<String> THIS_WINDOW = List.of("_self", "_top", "_parent");
+
     @Override
     public void cleanup(Execution exec, Execution parent, List<Throwable> errs) throws Exception {
         Visualizer visualizer = ((ExecutionCtrl) exec).getVisualizer();
@@ -39,10 +42,23 @@ public class RedirectRecorder implements ExecutionCleanup {
         if (!(reason instanceof AbortBySendRedirect)) {
             return;
         }
-        Object url = reason.getResponse().getRawData()[0];
-        if (url instanceof String && !((String) url).isEmpty()) {
+        Object[] urlAndWindow = reason.getResponse().getRawData();
+        Object url = urlAndWindow[0];
+        if (url instanceof String && !((String) url).isEmpty() && navigatesThisWindow(urlAndWindow[1])) {
             exec.setAttribute(TARGET_ATTRIBUTE, url);
         }
+    }
+
+    /**
+     * True when the redirect replaces the page in the pane. Another window ({@code _blank} or a
+     * name) is only opened beside it, while this page composes and stays. The pane shows the page
+     * as the top-level document, so {@code _top} and {@code _parent} name it too.
+     */
+    private static boolean navigatesThisWindow(Object window) {
+        if (!(window instanceof String) || ((String) window).isEmpty()) {
+            return true;
+        }
+        return THIS_WINDOW.stream().anyMatch(name -> name.equalsIgnoreCase((String) window));
     }
 
     /**

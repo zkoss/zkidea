@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- #68: a redirect that names this window; the page navigates away. -->
+<zk xmlns="http://www.zkoss.org/2005/zul">
+    <zscript>Executions.getCurrent().sendRedirect("/x", "_self");</zscript>
+    <label value="SELFWINDOWPAGEBODY"/>
+</zk>
