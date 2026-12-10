@@ -699,6 +699,135 @@ cases of `ZkVersionDetectorTest`. Manual fixtures: `manual-test/src/main/webapp/
 
 ---
 
+## Event listeners of ZUL components (since 2.0.0, issue #97)
+
+### What it does
+Answers "what runs on the server when I click this component?" inside the ZUL editor, by static
+analysis of the page and the Java classes it names (nothing runs):
+- **Gutter icon.** A component tag with event listeners gets a lightning icon on the line of its
+  start tag. The icon is hollow when none of the tag's listeners can be determined statically.
+  Hovering shows a one-line summary, e.g. `onClick ×2, onOK (forwarded), 1 not determinable statically`.
+  The icon can be turned off under Settings > Editor > General > Gutter Icons ("ZK event listeners").
+- **Popup.** Clicking the icon lists one row per listener: event, how it is declared, and the
+  handler, e.g. `onClick  @Listen #save  → OrderComposer.doSave()`. A forward is followed to the
+  listeners of its target (`onOK  forward → win.onSubmit → @Listen #win  → OrderComposer.submit()`),
+  ending in `(no handler)` or `(cycle)` when that is where it goes. Rows that cannot be determined
+  statically end with `(cannot be determined)`. Choosing a row navigates to the Java method, the
+  event attribute, the `<attribute>` element or the forward's target tag; client rows have no target.
+  Go to Related Symbol (Navigate | Related Symbol...) offers each listener's direct target: for a
+  forward that is the target tag, not the handler the popup row ends at.
+- **Two warnings** (inspections in the ZK group, on by default):
+  - `Selector '#sav' of OrderComposer.submit() matches no component`, on the composer's class name
+    in `apply`, when a `@Listen` selector selects no component of the page.
+  - `'lst' not found in this ID space`, on the name in a `forward` target that the page cannot have.
+
+Listener sources:
+
+| # | Source | Example | Where it is listed |
+|---|--------|---------|--------------------|
+| S1 | Event attribute (zscript or EL) | `onClick="doSave()"` | The tag |
+| S2 | MVVM command | `onClick="@command('save')"`, `@global-command` | The tag; resolved through the existing command references, so aliases, multi-name `@Command` and the ViewModel hint comment work |
+| S3 | `<attribute name="onClick">` | zscript body | The parent tag |
+| S4 | `forward` | `forward="onOK=win.onSubmit"` | The tag, followed to the target's listeners in the popup |
+| S5 | `@Listen` of a `SelectorComposer` | `@Listen("onClick = #save")` | Each selected component |
+| S6 | `onX$id` of a `GenericForwardComposer` | `public void onClick$save(Event e)` | The component `id` names |
+| — | Plain `onX` of a `GenericComposer` subclass | `public void onSubmit(Event e)` | The `apply` tag |
+| S7 | Listeners added in code | `comp.addEventListener(...)` | The `apply` tag, undetermined |
+| S8 | Client listener | `w:onClick`, `<attribute w:name="onClick">` | The tag, marked client, no navigation |
+
+Undetermined entries are put on the tag they belong to when that is known (`@command(vm.x)`, an EL
+or unresolved forward target) and otherwise only on the `apply` tag (an EL `apply`, a composer class
+or superclass that cannot be found, a complex or non-constant `@Listen` value, S7); tags below the
+`apply` tag get no marker for them. `apply="org.zkoss.bind.BindComposer"` adds nothing: MVVM commands
+come from the bindings.
+
+### Key classes (`listener` package)
+
+| Class | Role |
+|-------|------|
+| `ZulListenerModel` | The output: listeners by component tag in document order, unresolved forwards and unmatched selectors. One per file, cached until any PSI change (a Java method body can change the result). |
+| `ZulListenerModelBuilder` | Builds the model in one tag walk (S1–S4, S8), then the composers. A listener found twice on one tag (`onClick=#a; onClick=button`) is kept once. |
+| `ListenerEntry` / `ListenerSource` | One listener: event, source, navigation target, whether it is determined, the popup's detail text, the forward target. |
+| `ZulPages`, `ComponentTags` | Which files are ZUL pages (`.zul`, `.zhtml`), which tags are components, event names, client and native namespaces. |
+| `CommandListeners` | S2 from `ZkCommandReference` results. |
+| `IdSpaceIndex` | ID spaces, fellows and dynamic content of a page (R1–R4). |
+| `ForwardParser` / `ForwardResolver` | S4 syntax (R8) and target lookup (R9). |
+| `ComposerAnalyzer` / `ComposerFacts` / `ComposerKind` | What a composer class declares (S5–S7, R7), cached per class. |
+| `ListenParser` / `SelectorMatcher` / `ComposerListeners` | `@Listen` syntax and matching (R5), and placing every composer listener. |
+| `ZulEventListenerLineMarkerProvider` | The gutter icon (`RelatedItemLineMarkerProvider`): only on the start-tag name token, only reads the cached model; rows are built on click. |
+| `ListenerSummary`, `EventListenerIcons` | The tooltip text; the plugin's own SVG icons (`icons/eventListener*.svg`, with `_dark` variants). |
+| `EventListenerPopup` | The rows (`rows`, the test seam) and the `JBPopupFactory` list (`show`). |
+| `ListenSelectorMatchesNothingInspection` | `ZkListenSelectorMatchesNothing`: reads `unmatchedSelectors`. |
+| `ForwardTargetNotFoundInspection` | `ZkForwardTargetNotFound`: reads `unresolvedForwards`. |
+
+### ID-space and listener rules
+The rules copy ZK's behaviour; the sources are in the ZK repository, cited by class and method.
+
+- **R1 Space owners.** `window`, `idspace`, `include`, a macro component that is not
+  `inline="true"`, and a component declared with `<?component ... extends="window|idspace|include"?>`
+  own an ID space; `panel`, `div`, shadow elements and `<zk>` do not. Without an owner the page is the
+  space. (`Window`, `Idspace`, `Include` implement `IdSpace`; `Macro` extends it; `Parser` handles
+  `inline` macros.)
+- **R2 An owner is a fellow of two spaces**, its own and the enclosing one
+  (`AbstractComponent.addToIdSpaces`).
+- **R3** A tag looks fellows up in its own space when it is an owner, else in its nearest owner's.
+- **R4 Run-time content.** An id written as EL or a binding is not a fellow, nor is a tag inside
+  `<template>`. Templates, includes, macros, `<apply template|templateURI>`, `fulfill`, and a tag with
+  an EL or binding id make their subtree "dynamic": a miss there is never reported.
+- **R5 `@Listen`** (`SelectorComposer` → `Selectors.wireEventListeners`, `ComponentIterator`).
+  (a) One distinct selector that starts with an id (`#id`, `type#id`) is looked up with
+  `getFellowIfAny` in the `apply` tag's space, which may lie outside its subtree, then the type is
+  checked (`ComponentIterator.getCommonSeqLength`). (b) Anything else (a type, a comma list) is
+  matched against the `apply` tag and every descendant, across nested windows
+  (`buildFirstChildCtx`); types compare ignoring case. (c) Clauses split on `;`, except inside quotes;
+  `=` inside `[...]` does not split a clause; a clause without event means `onClick`; `onClick(10)` sets
+  a priority (`Selectors.splitListenAnnotationValues`). (d) Only public non-static methods count, an
+  overriding method once. (e) Wiring runs again at `onCreate`, so a miss is undetermined, not
+  reported, when run-time content may supply the component (R4), when the composer registers
+  listeners in code (S7), or when the selector is complex (combinators, classes, attributes,
+  pseudo-classes) or not a constant.
+- **R6 `onX$id`** (`ConventionWires.addForwards`). Ids are read right to left; each is looked up from
+  the previous component with `getAttributeOrFellow(id, true)` (its space, then enclosing ones). ZK
+  skips an id it cannot find, so nothing is listed unless run-time content may supply it.
+- **R7 Plain `onX`** of a `GenericComposer` subclass is registered on the `apply` tag
+  (`GenericEventListener.bindComponent`); the methods of ZK's own base classes (`onEvent`) are left out.
+- **R8 `forward` syntax** (`ComponentsCtrl.applyForward`, `parseEventExpression`). Items split on
+  `,` outside quotes and parentheses; an item without `=` forwards `onClick`; an empty right side keeps
+  the source event; `(data)` is dropped; the last `.` separates path and event; no path means the
+  default target.
+- **R9 `forward` target** (`AbstractComponent.resolveForwardTarget`, `Components.pathToComponent`).
+  No path: the space owner, or the topmost component when the page is the space. `.`/`self` is the
+  component, `spaceOwner` its owner, `a/b` fellow `b` of the space `a` owns (a name after a component
+  that owns no space is not found). A name is found in the component's space or any enclosing one,
+  because ZK first evaluates the path as EL. EL paths, `/...`, `..` and implicit objects
+  (`Components.getImplicitNames`) are undetermined. A missing name is reported only when the page has
+  no `<zscript>` and no `<?variable-resolver?>`, no enclosing `<custom-attributes>`/`<variables>`
+  declares it, and no searched space is dynamic (R4); otherwise it is undetermined.
+- **R10 Client listeners.** Attributes in the `client` namespace (short or full URI) named `on[A-Z]…`,
+  and `<attribute w:name="onX">` (`Parser.isClientNamespace`). `client/attribute` (`ca:`) attributes are
+  DOM attributes, not listeners. A lower-case `onclick` is no event (`Events.isValid`).
+
+### Limitations
+- Listeners added in code (S7) are never resolved, only listed as undetermined on the `apply` tag.
+- Warnings are ZUL-side only: a `@Listen` typo is shown on the `apply` of the page that is open, not
+  on the Java annotation, and a composer shared by several pages is checked per page.
+- A custom `$` separator (`GenericForwardComposer(char)`) is not detected; an `onX$typo` method that
+  matches nothing is neither listed nor reported (ZK skips it silently).
+- `@global-command` resolves only against the nearest ViewModel (existing behaviour).
+- Composer kinds need the ZK jars on the module's classpath; without them a composer is undetermined.
+- Neither the gutter nor the inspections run while indexing (not `DumbAware`).
+
+### Tests
+Fixture tests in the `listener` test package: `EventListenerCollectorTest`, `EventListenerCommandTest`,
+`IdSpaceIndexTest`, `ForwardListenerTest`, `ComposerListenerTest`, `ListenSelectorMatchTest`,
+`ZulEventListenerLineMarkerTest` (the `plugin.xml`-registered provider),
+`ListenSelectorMatchesNothingInspectionTest` and `ForwardTargetNotFoundInspectionTest` (enabled through
+their registrations); plain JUnit: `ForwardParserTest`, `ListenParserTest`. `EventListenerSampleTest`
+runs the gutter and inspections over the manual fixture `manual-test/src/main/webapp/event-listeners.zul`
+(composers and ViewModel in `manual-test/src/main/java/com/example/plugin/test/listener/`).
+
+---
+
 ## Shared Utilities
 
 | Class | Path | Role |
@@ -736,6 +865,9 @@ All extensions and actions are registered in `zkidea/src/main/resources/META-INF
 | `lang.documentationProvider` | `UtilityClassDocumentationProvider` | Quick Documentation for Marble utility classes (#89) |
 | `localInspection` | `UnknownUtilityClassInspection` | Misspelled Marble utility class warning and quick fix (#89) |
 | `completion.contributor` | `CustomAttributesCompletionContributor` | Name and value completion in `<custom-attributes>` (#65) |
+| `codeInsight.lineMarkerProvider` | `ZulEventListenerLineMarkerProvider` | Event listener gutter icon and popup (#97) |
+| `localInspection` | `ListenSelectorMatchesNothingInspection` | `@Listen` selector that matches no component (#97) |
+| `localInspection` | `ForwardTargetNotFoundInspection` | `forward` target not found in the ID space (#97) |
 | `postStartupActivity` | `ZKProjectsManager` | Schema/archetype updates |
 | `postStartupActivity` | `ZKNews` | News notifications |
 | `postStartupActivity` | `ZulFileTypeRegistrar` | File type association fix |
