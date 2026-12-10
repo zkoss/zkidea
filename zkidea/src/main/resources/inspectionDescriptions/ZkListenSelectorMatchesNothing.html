@@ -1,0 +1,20 @@
+<html>
+<body>
+Reports a <code>@Listen</code> selector of a <code>SelectorComposer</code> applied in a ZUL page that selects no
+component of the page, so its method never runs. This is usually a typo in an id.
+<p>The warning is shown on the composer's class name in <code>apply</code>. A single <code>#id</code> or
+<code>type#id</code> is looked up in the ID space of the component that applies the composer, as ZK does; a type or a
+comma-separated list is matched against that component and all its descendants.</p>
+<p>Nothing is reported when the page could still supply the component at run time, or when the selector cannot be
+checked statically:</p>
+<ul>
+  <li>selectors with combinators, classes, attributes or pseudo-classes;</li>
+  <li><code>&lt;include&gt;</code>, <code>&lt;template&gt;</code>, macro components, <code>fulfill</code> or an id
+      written as EL or a binding in the selector's scope;</li>
+  <li>a composer that registers listeners in code (<code>addEventListener</code>, <code>addForward</code>);</li>
+  <li>an EL <code>apply</code>, or a composer class that cannot be found.</li>
+</ul>
+<p>Example: with <code>@Listen("onClick = #sav")</code> on <code>OrderComposer.submit()</code> and only a
+<code>&lt;button id="save"/&gt;</code> in the page, <code>apply="com.example.OrderComposer"</code> is reported.</p>
+</body>
+</html>

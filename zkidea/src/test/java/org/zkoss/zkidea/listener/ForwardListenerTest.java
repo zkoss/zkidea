@@ -248,6 +248,19 @@ public class ForwardListenerTest extends LightJavaCodeInsightFixtureTestCase {
                           "</window>\n");
     }
 
+    public void testNameMissingFromASpaceWithAComputedIdIsNotReported() {
+        assertNotReported("<window>\n" +
+                          "    <textbox id=\"${name}\"/>\n" +
+                          "    <button forward=\"onClick=lst.onX\"/>\n" +
+                          "</window>\n");
+        assertNotReported("<window>\n" +
+                          "    <window id=\"inner\">\n" +
+                          "        <textbox id=\"@load(vm.id)\"/>\n" +
+                          "    </window>\n" +
+                          "    <button forward=\"onClick=inner/lst.onX\"/>\n" +
+                          "</window>\n");
+    }
+
     // ─────────────────────────────────────────────────────────────────────────
     // Popup rows
     // ─────────────────────────────────────────────────────────────────────────

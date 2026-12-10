@@ -21,7 +21,8 @@ import org.jetbrains.annotations.Nullable;
  *       its nearest owner ancestor.</li>
  *   <li>R4: an id written as EL or a binding is not a fellow, nor is a tag inside a
  *       {@code <template>}; templates, includes, macros, {@code <apply template...>} and
- *       {@code fulfill} hold content that only exists at run time.</li>
+ *       {@code fulfill} hold content that only exists at run time, and a computed id may name
+ *       any component.</li>
  * </ul>
  */
 final class IdSpaceIndex {
@@ -114,7 +115,14 @@ final class IdSpaceIndex {
         String name = tag.getLocalName();
         return TEMPLATE.equals(name) || INCLUDE.equals(name) || directives.isMacro(name)
                 || (APPLY.equals(name) && appliesTemplate(tag))
-                || tag.getAttribute(FULFILL) != null;
+                || tag.getAttribute(FULFILL) != null
+                || hasComputedId(tag);
+    }
+
+    /** {@code id="${name}"} or {@code id="@load(vm.id)"}: the id is only known at run time. */
+    private static boolean hasComputedId(XmlTag tag) {
+        String id = tag.getAttributeValue(ID);
+        return ComponentTags.isComponent(tag) && id != null && !id.isBlank() && !isStaticId(id);
     }
 
     private static boolean appliesTemplate(XmlTag applyTag) {

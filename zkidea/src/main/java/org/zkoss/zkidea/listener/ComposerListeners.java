@@ -93,7 +93,8 @@ final class ComposerListeners {
                     APPLY_DETAIL + composer.getQualifiedName() + SUPERCLASS_NOT_FOUND));
             return;
         }
-        facts.listenMethods().forEach(method -> collectListenMethod(applied, method));
+        AnalysedComposer analysed = new AnalysedComposer(applied, facts);
+        facts.listenMethods().forEach(method -> collectListenMethod(analysed, method));
         facts.eventMethods().forEach(method -> output.accept(applyTag, ListenerEntry.determined(
                 method.getName(), ListenerSource.COMPOSER_METHOD, method, COMPOSER_DETAIL)));
         facts.forwardMethods().forEach(method -> collectForwardMethod(applyTag, method));
@@ -103,22 +104,23 @@ final class ComposerListeners {
     }
 
     /** S5: a value that is no constant may select anything, so it is undetermined. */
-    private void collectListenMethod(AppliedComposer applied, ComposerFacts.ListenMethod listen) {
+    private void collectListenMethod(AnalysedComposer composer, ComposerFacts.ListenMethod listen) {
         Optional<List<ListenParser.ListenClause>> clauses = listen.clauses();
         if (clauses.isEmpty()) {
-            output.accept(applied.tag(), ListenerEntry.undetermined(
+            output.accept(composer.applied().tag(), ListenerEntry.undetermined(
                     null, ListenerSource.LISTEN, listen.method(), LISTEN_DETAIL));
             return;
         }
-        clauses.get().forEach(clause -> collectListenClause(applied, listen.method(), clause));
+        clauses.get().forEach(clause -> collectListenClause(composer, listen.method(), clause));
     }
 
     /**
      * R5: a complex selector, or a miss that run-time content may explain (R5(e)), is
      * undetermined; any other miss is an unmatched selector.
      */
-    private void collectListenClause(AppliedComposer applied, PsiMethod method,
+    private void collectListenClause(AnalysedComposer composer, PsiMethod method,
                                      ListenParser.ListenClause clause) {
+        AppliedComposer applied = composer.applied();
         XmlTag applyTag = applied.tag();
         String detail = LISTEN_DETAIL + " " + clause.selectorText();
         Optional<List<ListenParser.SelectorSpec.Simple>> simpleSelectors = simpleSelectors(clause);
@@ -133,7 +135,8 @@ final class ComposerListeners {
         if (!selected.isEmpty()) {
             return;
         }
-        if (matcher.mayMatchRunTimeContent(applyTag, simpleSelectors.get())) {
+        if (composer.registersListenersInCode()
+                || matcher.mayMatchRunTimeContent(applyTag, simpleSelectors.get())) {
             output.accept(applyTag, ListenerEntry.undetermined(
                     clause.event(), ListenerSource.LISTEN, method, detail));
         } else {
@@ -173,6 +176,18 @@ final class ComposerListeners {
         }
         output.accept(component, ListenerEntry.determined(
                 method.event(), ListenerSource.FORWARD_METHOD, method.method(), COMPOSER_DETAIL));
+    }
+
+    /** An applied composer whose class was found, with what it declares. */
+    private record AnalysedComposer(AppliedComposer applied, ComposerFacts facts) {
+
+        /**
+         * A composer that registers listeners in code may also create the components a
+         * selector names, so a miss is no proof of a typo.
+         */
+        boolean registersListenersInCode() {
+            return !facts.programmaticMethods().isEmpty();
+        }
     }
 
     private static ListenerEntry dynamicEntry(PsiElement target, String detail) {

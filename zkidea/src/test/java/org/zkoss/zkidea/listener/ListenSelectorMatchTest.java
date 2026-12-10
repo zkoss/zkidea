@@ -262,6 +262,39 @@ public class ListenSelectorMatchTest extends LightJavaCodeInsightFixtureTestCase
         }
     }
 
+    public void testMissWithAComputedIdInScopeIsUndeterminedAndNotUnmatched() {
+        addComposer("@Listen(\"onClick=#sav\") public void doSave() { }\n" +
+                    "@Listen(\"onClick=#sav, #other\") public void doBoth() { }");
+        configure("<window id=\"win\">\n" +
+                  "    <div id=\"form\"" + APPLY + ">\n" +
+                  "        <button id=\"${name}\"/>\n" +
+                  "    </div>\n" +
+                  "</window>\n");
+
+        List<ListenerEntry> entries = model().entriesOf(tag("form"));
+
+        assertEquals(2, entries.size());
+        assertTrue(entries.stream().noneMatch(ListenerEntry::determined));
+        assertEmpty(model().unmatchedSelectors());
+    }
+
+    public void testMissOfAComposerThatRegistersListenersInCodeIsUndetermined() {
+        addComposer("@Listen(\"onClick=#sav\") public void doSave() { }\n" +
+                    "public void wire(org.zkoss.zk.ui.Component comp) {\n" +
+                    "    comp.addEventListener(\"onX\", null);\n" +
+                    "}");
+        configure("<window id=\"win\"" + APPLY + ">\n" +
+                  "    <button id=\"save\"/>\n" +
+                  "</window>\n");
+
+        List<ListenerEntry> entries = model().entriesOf(tag("win"));
+
+        assertEquals(List.of(ListenerSource.LISTEN, ListenerSource.PROGRAMMATIC),
+                entries.stream().map(ListenerEntry::source).toList());
+        assertTrue(entries.stream().noneMatch(ListenerEntry::determined));
+        assertEmpty(model().unmatchedSelectors());
+    }
+
     public void testMissWithoutRunTimeContentIsAnUnmatchedSelector() {
         myFixture.addClass("package com.example;\n" +
                            "import org.zkoss.zk.ui.util.GenericComposer;\n" +
