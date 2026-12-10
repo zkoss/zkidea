@@ -196,3 +196,32 @@ now closed by a check after bootstrap that the hooks registered.
 after untrusted content that can make the whole unit fail. Then check that it took effect, because
 another configuration route can still override it, and when a value moves to a fallback (a system
 property behind `Library.getProperty`), test what outranks the fallback before relying on it.
+
+## 25. IntelliJ platform and fixture-test traps met while building the ZK 11 editor features
+
+**What happened.** Four platform behaviours each cost a failed test or a reviewer round during
+#57, #89 and #93:
+
+1. **References inside an XML comment are never flagged as unresolved (#57).** The ViewModel hint
+   comment contributed a `PsiReference`, and a misspelled class still showed no error, even with
+   `setSoft(false)`: XML highlighting skips references inside `XmlComment`. The warning needed its
+   own `Annotator`, registered in `plugin.xml`.
+2. **A same-length rewrite within one second is invisible to the VFS (#89).** A fixture test that
+   rewrote `lang.xml` with a version string of the same length saw no change event, so the cached
+   value was never dropped. Related to #22. A separate review finding from the same work: do not
+   cache a result that failed because of I/O (a jar still downloading), and key a cached value by
+   the path it actually reads.
+3. **"Fix all" on a plain-text PSI shifts offsets (#93).** IntelliJ IDEA Community treats a `.css`
+   file as plain text, so the whole file is one PSI element and every problem anchors to it. Fixes
+   that make the text longer moved the ranges of the fixes applied after them. The fix re-locates
+   each target when it is applied.
+4. **A presence marker was verified on a sample (#89).** "ZK 11 jars contain
+   `web/zul/css/utility-classes.json`" was checked on four hand-picked jars; review found FL builds
+   before a certain date and all jakarta FL builds lack the file. Reading the version value itself
+   (the `lang.xml` `<version-uid>`) turned out to be simpler and matched `Version` in every jar.
+
+**Rule.** For a reference inside a comment, add an `Annotator` and test the warning. In a fixture
+test that rewrites a file, change its length or force a refresh. For a quick fix that changes text
+length, test "fix all" with several problems on one line. Before relying on a file in a versioned jar
+as a marker, scan every local version (including FL, jakarta and Eval builds), and list "read the
+version value" as an alternative in the plan.
