@@ -183,9 +183,10 @@ public abstract class AbstractRenderEngine implements RenderEngine {
 
     /**
      * Refuses to run a webapp in which ZK did not register the isolation hooks. The launcher serves
-     * them so that no project file it reads can remove them, but a project's classpath
-     * {@code metainfo/zk/zk.xml} is parsed unfiltered, and a library property set there outranks the
-     * system property {@link #readIsolationHooksAfterProjectSettings} sets. Whatever the route, a
+     * them so that no project file it reads can remove them, but a {@code metainfo/zk/zk.xml} inside
+     * a jar on the classpath reaches ZK unfiltered (only a project directory's is filtered, #116), as
+     * does a {@code metainfo/zk/config.xml}, and a library property set there outranks the system
+     * property {@link #readIsolationHooksAfterProjectSettings} sets. Whatever the route, a
      * preview without the hooks would run project classes, so it must fail instead of rendering.
      * The hooks file sets the ui factory together with the other hooks, so it stands for all of them.
      */
@@ -195,8 +196,8 @@ public abstract class AbstractRenderEngine implements RenderEngine {
         Class<?> uiFactory = (Class<?>) config.getClass().getMethod("getUiFactoryClass").invoke(config);
         if (uiFactory == null || !ISOLATION_UI_FACTORY.equals(uiFactory.getName())) {
             throw new IllegalStateException("ZK did not register the preview's isolation hooks (ui factory: "
-                    + uiFactory + "), so the preview will not render. Possible causes: a metainfo/zk/zk.xml or"
-                    + " metainfo/zk/config.xml on the project's classpath that sets " + CONFIG_PATH_PROPERTY
+                    + uiFactory + "), so the preview will not render. Possible causes: a metainfo/zk/zk.xml in a"
+                    + " jar, or a metainfo/zk/config.xml, on the project's classpath that sets " + CONFIG_PATH_PROPERTY
                     + ", or a damaged launcher jar.");
         }
     }

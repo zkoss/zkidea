@@ -4,7 +4,7 @@ import com.intellij.psi.PsiElement;
 import com.intellij.psi.xml.XmlAttribute;
 import com.intellij.psi.xml.XmlTag;
 import org.jetbrains.annotations.NotNull;
-import org.zkoss.zkidea.lang.ZulSchemaProvider;
+import org.zkoss.zkidea.dom.ZulDomUtil;
 
 import java.util.Set;
 
@@ -18,9 +18,6 @@ final class UtilityClassAttributes {
     private static final String SCLASS = "sclass";
     private static final String SCLASS_SUFFIX = "Sclass";
     private static final String CLASS = "class";
-
-    /** The shorthand ZK and {@link ZulSchemaProvider} accept for the ZUL namespace. */
-    private static final String ZUL_SHORTHAND_NAMESPACE = "zul";
 
     /** ZUML directive elements whose attributes are user-defined names, not component properties. */
     private static final Set<String> DIRECTIVE_ELEMENTS = Set.of("custom-attributes", "variables");
@@ -47,14 +44,9 @@ final class UtilityClassAttributes {
         return SCLASS.equals(attributeName) || attributeName.endsWith(SCLASS_SUFFIX);
     }
 
-    /** Mirrors {@code CtrlKeysAnnotator.isZulTag}: without {@code xmlns}, a tag is a ZUL component. */
+    /** A component tag in the ZUL namespace, not a directive element. */
     private static boolean isZulComponent(XmlTag tag) {
-        if (tag == null || DIRECTIVE_ELEMENTS.contains(tag.getLocalName())) {
-            return false;
-        }
-        String namespace = tag.getNamespace();
-        return namespace.isEmpty() || ZulSchemaProvider.ZUL_SCHEMA_URL.equals(namespace)
-                || ZUL_SHORTHAND_NAMESPACE.equals(namespace);
+        return ZulDomUtil.isZulTag(tag) && !DIRECTIVE_ELEMENTS.contains(tag.getLocalName());
     }
 
     private static boolean isNativeElement(XmlTag tag) {

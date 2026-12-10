@@ -78,6 +78,12 @@ public class UtilityClassCompletionTest extends BasePlatformTestCase {
                 .contains("z-p-4"));
     }
 
+    public void testZulSclassInZulShorthandNamespace_listsUtilityClasses() throws Exception {
+        attachZk11(MANIFEST);
+
+        assertTrue(complete("<zk xmlns=\"zul\"><div sclass=\"<caret>\"/></zk>").contains("z-p-4"));
+    }
+
     public void testStyleZclassAndClassOnZulComponent_listNoUtilityClass() throws Exception {
         attachZk11(MANIFEST);
 
