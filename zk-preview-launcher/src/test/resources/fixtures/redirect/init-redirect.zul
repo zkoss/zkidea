@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<?init zscript="init-redirect.zs"?>
+<!-- #68: an Initiator redirects before compose, so nothing below is ever built. -->
+<zk xmlns="http://www.zkoss.org/2005/zul">
+    <label value="INITPAGEBODY"/>
+</zk>

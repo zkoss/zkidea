@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- #68: redirects in a zscript, and its ViewModel fails once controllers run. -->
+<zk xmlns="http://www.zkoss.org/2005/zul">
+    <zscript>Executions.sendRedirect("/");</zscript>
+    <window viewModel="@id('vm') @init('org.zkoss.zkpreview.testcanary.FailingViewModel')">
+        <label value="@load(vm.greeting)"/>
+    </window>
+</zk>

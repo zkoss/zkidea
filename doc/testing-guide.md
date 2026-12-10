@@ -75,6 +75,18 @@ learn a new test or verification lesson, add it to the matching section.
   `@MethodSource` (48 cases × 2 variants in one method). A Playwright live-DOM sample
   (`SyntaxCorpusBrowserSampleTest`) checked four representative fixtures more deeply.
 
+- **Do not detect a ZK behaviour by scraping its bootstrap script.** The client `redirect` command a
+  first-paint `Executions.sendRedirect` writes is escaped differently by version:
+  `['redirect','["\\/",""]']` on ZK 9.6, `['redirect','[\x22\\\/\x22,\x22\x22]']` on ZK 10 and 11,
+  which also wrap it in `zk.afterLoad(...)`. A page's own text may contain the word as well. Read ZK's
+  own state from a hook instead (#68 reads the aborting reason in an `ExecutionCleanup`), and keep a
+  control fixture whose text mentions the word.
+- **A zscript redirect still renders the component tree; only an Initiator aborts before compose.**
+  Measured on ZK 9.6, 10 EE and 11: `<zscript>Executions.sendRedirect(...)</zscript>` still serializes
+  the page's components next to the `redirect` command, while `<?init?>` leaves the tree empty
+  (`{},[]`). A rule such as "an empty tree means a redirect" therefore misses the zscript case; give
+  each trigger its own fixture.
+
 - **Check a presence marker in every local version, not on a sample.** "ZK 11 jars contain
   `web/zul/css/utility-classes.json`" was checked on four hand-picked jars. Review found that FL builds
   before a certain date, and all jakarta FL builds, lack the file. Scan every local version (including FL,

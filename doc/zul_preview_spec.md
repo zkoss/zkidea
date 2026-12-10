@@ -193,6 +193,45 @@ explanatory message with a "Report on GitHub" link (see FR-19).
   (`ErrorPageRenderer.REPORT_HINT`, shown on both the prefilled and the clipboard path). `line`/`column` are
   best-effort: present for BeanShell/zscript failures, structurally absent for bare hierarchy
   `UiException`s. — `ErrorMapper`, `ErrorPageRenderer`
+- **FR-17a (navigation notices, #68)** A previewed page can send the pane somewhere the launcher
+  does not serve: it routes only `.zul` pages, `/zkau/*` and the docroot's files. Each case gets a
+  card in the error page's style (`ErrorPageRenderer`) instead of Chromium's own "page can't be found":
+  - **Redirect on first paint.** `Executions.sendRedirect` from an Initiator, a zscript or a controller
+    is, on an initial load, not an HTTP redirect: ZK sets an `AbortBySendRedirect` on the visualizer and
+    writes a client `redirect` command. The hooks' `RedirectRecorder` (an `ExecutionCleanup` registered
+    in `preview/zk.xml`) reads that reason and stores the target as an attribute of the render's own
+    request; `AbstractRenderEngine` reads it after `service()`, or else a servlet-level 3xx with a
+    `Location`, and returns `RenderResult.redirected(target)`. A redirect is not a failure: it is never
+    retried isolated, and the controller outcome is reported as usual.
+  - Not a redirect: a redirect into another window (`sendRedirect(url, "_blank")` or any window
+    other than none, `_self`, `_top` or `_parent`), because the page composes fully and stays; and a
+    fragment-only target (`#x`), a jump inside the page. Both render as success, as before #68.
+  - `PreviewNavigation.redirectRoute` decides what the server does with a target (parsed with `URI`):
+    - A target of this origin (no scheme, no authority, no leading `//`) that resolves to the
+      requested page, with any query or none (`/self.zul`, `self.zul`, `?lang=en`), is not followed:
+      the preview renders a page without its query string, so following would render it again and
+      redirect again, even where the real app would answer `?lang=en` with a page. It gets a `200`
+      card saying the page redirects to itself and naming the target.
+    - Another `.zul` of this origin (path ending in `.zul`, query allowed), made only of printable
+      ASCII (`0x21`–`0x7E`), is followed with a `302`, so the pane renders that page as before. The JDK
+      HTTP server writes each header char as its low byte, so a non-ASCII char in a `Location` could
+      turn into `/` or CR LF.
+    - Any other target gets a `200` notice card naming the page and the target.
+    - Both cards carry the error card's "Report on GitHub" link (the issue body carries the ZUL
+      source, the environment and the target) and an `X-ZK-Preview-Redirect` header (`headerSafe`).
+  - **Unrouted path.** A document navigation (`Sec-Fetch-Dest: document`) to a path nothing serves gets
+    a `404` card naming the path, with a link back only when the `Referer` is an absolute `http` URL of
+    this origin (the request's `Host`) whose path is a `.zul`.
+    A refused path (`WEB-INF`, dotfile, `..`) reads exactly like a missing one. Any other request keeps
+    the empty `404`, so a missing image stays a broken image.
+  - **Missing `.zul`.** A document navigation to a `.zul` ZK answered `404` gets a "not found in this
+    docroot" card naming the path and the docroot. A non-document request (curl, an HTTP client), and
+    every other status, keeps #71's plain-text line. `preview-zul.py` loads pages with Playwright's
+    `page.goto`, a document navigation, so it gets the card and reads only the status.
+  - Not recorded: `sendRedirect(null)` or `""`, which ZK answers by reloading the current page; the
+    preview behaves as before #68 there (not measured). A redirect from an event handler happens after
+    first paint, which the preview never reaches (L-1).
+  — `RedirectRecorder`, `AbstractRenderEngine`, `PreviewHttpServer`, `PreviewNavigation`, `ErrorPageRenderer`
 - **FR-18 (session per render)** Each `renderZul`/`resource` call gets a fresh `MockHttpSession`,
   so ZK desktops do not accumulate in one session for the JVM's life and separate preview tabs do
   not share a session.
@@ -538,7 +577,7 @@ HTTP server, encoded-length URL cap and the loopback authority check. What follo
 | **R2-MIN8** | `setDateHeader`/`addDateHeader` are silent no-ops, so `containsHeader`/`getHeader` report the value was never set. Latent — headers are not forwarded today (see M4). | `MockHttpServletResponseCore` |
 | **R2-MIN9** | `PreviewHttpServer.stop()` closes the HTTP server and executor but not the `RenderEngine`, and `close()` never fires `contextDestroyed` to match the constructor's `contextInitialized`. Harmless per-process; a leak for the "independently callable / embedded" use the factory advertises. | `PreviewHttpServer`, `AbstractRenderEngine` |
 | **R2-MIN10** | The javax mocks' class javadocs still say "Jakarta" (the dedup `sed` was lowercase-only). Contributor-facing only. | `javax/mock/*.java` (5 files) |
-| **M4** (review #1) | `send()` forwards only `Content-Type`; a ZK redirect (`Location`) or conditional-GET header (`ETag`/`Last-Modified`) is silently dropped. | `PreviewHttpServer.send` |
+| **M4** (review #1) | `send()` forwards only `Content-Type`; a conditional-GET header (`ETag`/`Last-Modified`) is silently dropped. A redirect's `Location` is no longer dropped: the engine reads it and the server answers with a `302` or a notice card (FR-17a, #68). | `PreviewHttpServer.send` |
 
 ### Carried over from field reports
 

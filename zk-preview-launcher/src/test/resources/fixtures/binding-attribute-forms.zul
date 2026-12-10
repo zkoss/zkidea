@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Binding annotations without a plain value: a named-only attribute, and empty ones. -->
+<zk xmlns="http://www.zkoss.org/2005/zul">
+    <window viewModel="@id('vm') @init('org.zkoss.zkpreview.testcanary.CanaryViewModel')">
+        <label value="@load(expr=vm.namedonly)"/>
+        <label value="@load(value=)"/>
+        <grid model="@load(value=)"/>
+    </window>
+</zk>

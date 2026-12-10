@@ -2,6 +2,7 @@ package org.zkoss.zkpreview;
 
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
+import java.util.Optional;
 
 /**
  * Renders a {@link RenderError} as a self-contained, theme-aware HTML page for the preview
@@ -19,8 +20,18 @@ import java.nio.charset.StandardCharsets;
  * report to the clipboard and opens a new issue whose <em>body</em> is pre-filled with a short
  * paste instruction ({@link #CLIPBOARD_NOTE}) — so nothing is truncated, and the guidance is
  * seen only by someone who actually clicks to file (not every reader of the error pane).
+ *
+ * <p>The same page and report section also carry the navigation notices of #68: a page that
+ * redirected during its first paint ({@link #renderRedirect}, or {@link #renderRedirectToItself}
+ * when it named itself), a document navigation to a path
+ * the preview does not route ({@link #renderUnrouted}), and one to a {@code .zul} that is not in
+ * the docroot ({@link #renderNotFound}).
  */
 public final class ErrorPageRenderer {
+
+    /** A page that navigated away during its first paint: which page, and where to. */
+    public record Redirect(String zulPath, String target) {
+    }
 
     private static final String NEW_ISSUE_URL = "https://github.com/zkoss/zkidea/issues/new";
     /** Pre-filled into the opened issue's body when the report is too large to pre-fill; the
@@ -45,6 +56,13 @@ public final class ErrorPageRenderer {
     static final String REPORT_HINT =
             "Opens a GitHub draft with your ZUL source, environment and stack trace — "
             + "review and edit it before submitting.";
+    /** {@link #REPORT_HINT} for the redirect notice, whose report carries no stack trace. */
+    static final String REDIRECT_REPORT_HINT =
+            "Opens a GitHub draft with your ZUL source, environment and the redirect target — "
+            + "review and edit it before submitting.";
+    /** Why nothing is served at a redirect target or an unrouted path; shared by both notices. */
+    private static final String NO_ROUTING =
+            "Layout Preview renders a single ZUL and has no application routing, so nothing is served there.";
 
     private ErrorPageRenderer() {
     }
@@ -65,25 +83,91 @@ public final class ErrorPageRenderer {
         String details = (trace == null || trace.isBlank()) ? ""
                 : "<details class=\"trace\"><summary>Show full stack trace</summary>"
                 + "<pre>" + escape(trace) + "</pre></details>\n";
-        String report = reportSection(error, reportEnv, zulSource);
+        String report = reportSection(reportTitle(error), reportBody(error, reportEnv, zulSource), REPORT_HINT);
 
-        return "<!doctype html>\n"
-                + "<html lang=\"en\">\n"
-                + "<head>\n"
-                + "<meta charset=\"utf-8\">\n"
-                + "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n"
-                + "<title>Layout Preview — render error</title>\n"
-                + "<style>\n" + STYLE + "</style>\n"
-                + "</head>\n"
-                + "<body>\n"
-                + "<div class=\"card\">\n"
-                + "<h1>⚠ This ZUL could not be rendered <span class=\"phase\">" + phase + "</span></h1>\n"
+        return page("render error",
+                "<h1>⚠ This ZUL could not be rendered <span class=\"phase\">" + phase + "</span></h1>\n"
                 + "<pre class=\"msg\">" + message + "</pre>\n"
                 + (location.isEmpty() ? "" : "<div class=\"loc\">" + location + "</div>\n")
                 + details
                 + "<p class=\"note\">Binding values are not evaluated and your ViewModel is not executed in the "
                 + "Layout Preview. Fix the ZUL (or its classpath) and save to re-render.</p>\n"
-                + report
+                + report);
+    }
+
+    /**
+     * The notice for a page that navigated away during its first paint (#68), with the same report
+     * link as a render error: the preview cannot follow it, and the reader may want to tell us.
+     */
+    public static String renderRedirect(Redirect redirect, String reportEnv, String zulSource) {
+        String title = "[Layout Preview] " + redirect.zulPath() + " redirects to " + redirect.target();
+        return page("redirect",
+                "<h1>↪ This page navigated away during its first paint</h1>\n"
+                + redirectTargetAndPage(redirect)
+                + "<p class=\"note\">The page navigated to the address above. " + NO_ROUTING + "</p>\n"
+                + reportSection(title, redirectReportBody(redirect, reportEnv, zulSource), REDIRECT_REPORT_HINT));
+    }
+
+    /**
+     * The notice for a page that redirects to itself during its first paint (#68). The preview
+     * renders a page without its query string, so following would redirect again each time; even
+     * a redirect that only adds a query ({@code ?lang=en}), which the real app may answer with a
+     * page, loops here. The preview shows this instead.
+     */
+    public static String renderRedirectToItself(Redirect redirect, String reportEnv, String zulSource) {
+        String title = "[Layout Preview] " + redirect.zulPath() + " redirects to itself: " + redirect.target();
+        return page("redirect to itself",
+                "<h1>↻ This page redirects to itself during its first paint</h1>\n"
+                + redirectTargetAndPage(redirect)
+                + "<p class=\"note\">Layout Preview renders a page without its query string, so following "
+                + "the redirect would load this page and redirect again. It shows this notice instead.</p>\n"
+                + reportSection(title, redirectReportBody(redirect, reportEnv, zulSource), REDIRECT_REPORT_HINT));
+    }
+
+    private static String redirectTargetAndPage(Redirect redirect) {
+        return "<pre class=\"msg\">" + escape(redirect.target()) + "</pre>\n"
+                + "<div class=\"loc\">from " + escape(redirect.zulPath()) + "</div>\n";
+    }
+
+    /**
+     * The notice for a document navigation to a path the preview does not route (#68). It names only
+     * the path: a refused path and a missing one must read the same.
+     */
+    public static String renderUnrouted(String path, Optional<String> backLink) {
+        String back = backLink
+                .map(link -> "<p class=\"report\"><a href=\"" + escape(link) + "\">Back to "
+                        + escape(link) + "</a></p>\n")
+                .orElse("");
+        return page("nothing served here",
+                "<h1>Nothing is served at this address</h1>\n"
+                + "<pre class=\"msg\">" + escape(path) + "</pre>\n"
+                + "<p class=\"note\">The previewed page navigated here. " + NO_ROUTING + "</p>\n"
+                + back);
+    }
+
+    /** The notice for a document navigation to a {@code .zul} that is not in the docroot (#68). */
+    public static String renderNotFound(String path, Optional<String> docroot) {
+        String where = docroot.map(d -> "<div class=\"loc\">docroot: " + escape(d) + "</div>\n").orElse("");
+        return page("page not found",
+                "<h1>This page was not found in this docroot</h1>\n"
+                + "<pre class=\"msg\">" + escape(path) + "</pre>\n"
+                + where
+                + "<p class=\"note\">Check the path, or that the preview uses the right web app folder.</p>\n");
+    }
+
+    /** The self-contained page every card of this class is served in. */
+    private static String page(String titleSuffix, String card) {
+        return "<!doctype html>\n"
+                + "<html lang=\"en\">\n"
+                + "<head>\n"
+                + "<meta charset=\"utf-8\">\n"
+                + "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n"
+                + "<title>Layout Preview — " + titleSuffix + "</title>\n"
+                + "<style>\n" + STYLE + "</style>\n"
+                + "</head>\n"
+                + "<body>\n"
+                + "<div class=\"card\">\n"
+                + card
                 + "</div>\n"
                 + "</body>\n"
                 + "</html>\n";
@@ -110,19 +194,17 @@ public final class ErrorPageRenderer {
      * truncated) and opens an issue whose body carries only the short paste instruction. Phase
      * + file live in the title; the user always reviews and submits — nothing is auto-posted.
      */
-    private static String reportSection(RenderError error, String reportEnv, String zulSource) {
-        String title = reportTitle(error);
-        String body = reportBody(error, reportEnv, zulSource);
+    private static String reportSection(String title, String body, String hint) {
         String directUrl = NEW_ISSUE_URL + "?title=" + enc(title) + "&body=" + enc(body);
         if (directUrl.length() <= MAX_URL_LENGTH) {
             return "<p class=\"report\"><a href=\"" + escape(directUrl)
                     + "\">Report this issue on GitHub ↗</a></p>\n"
-                    + reportHint();
+                    + reportHint(hint);
         }
         // Too large to prefill -> the link copies the full body to the clipboard and opens an
         // issue whose body is the paste instruction (the error info rides on the clipboard).
         String fallbackUrl = NEW_ISSUE_URL + "?title=" + enc(title) + "&body=" + enc(CLIPBOARD_NOTE);
-        return clipboardReportSection(fallbackUrl, body);
+        return clipboardReportSection(fallbackUrl, body, hint);
     }
 
     private static String reportTitle(RenderError error) {
@@ -137,13 +219,7 @@ public final class ErrorPageRenderer {
      * be redundant), and the always-empty "Steps to reproduce" prompt is omitted.
      */
     static String reportBody(RenderError error, String reportEnv, String zulSource) {
-        StringBuilder body = new StringBuilder();
-        if (zulSource != null && !zulSource.isBlank()) {
-            body.append("ZUL source:\n```xml\n").append(zulSource).append("\n```\n\n");
-        }
-        if (reportEnv != null && !reportEnv.isBlank()) {
-            body.append("---\n").append(reportEnv).append("\n\n");
-        }
+        StringBuilder body = sourceAndEnvironment(reportEnv, zulSource);
         String trace = error.getStackTrace();
         if (trace != null && !trace.isBlank()) {
             body.append("---\nStack trace:\n```\n").append(trace).append("\n```\n");
@@ -155,6 +231,24 @@ public final class ErrorPageRenderer {
         return body.toString();
     }
 
+    /** The redirect notice's issue body: source and environment as for an error, then the target. */
+    private static String redirectReportBody(Redirect redirect, String reportEnv, String zulSource) {
+        return sourceAndEnvironment(reportEnv, zulSource)
+                .append("---\nRedirect target: ").append(redirect.target()).append('\n').toString();
+    }
+
+    /** The first two sections of every issue body, each left out when there is nothing to say. */
+    private static StringBuilder sourceAndEnvironment(String reportEnv, String zulSource) {
+        StringBuilder body = new StringBuilder();
+        if (zulSource != null && !zulSource.isBlank()) {
+            body.append("ZUL source:\n```xml\n").append(zulSource).append("\n```\n\n");
+        }
+        if (reportEnv != null && !reportEnv.isBlank()) {
+            body.append("---\n").append(reportEnv).append("\n\n");
+        }
+        return body;
+    }
+
     /**
      * The copy-to-clipboard report link, used when the report is too large to prefill. It
      * looks exactly like the direct link (same label), but a click first copies the full body
@@ -164,7 +258,7 @@ public final class ErrorPageRenderer {
      * plugin's JCEF handler routes to the system browser. The paste instruction lives in the
      * opened issue's body (see {@link #CLIPBOARD_NOTE}), not in this pane.
      */
-    private static String clipboardReportSection(String issueUrl, String body) {
+    private static String clipboardReportSection(String issueUrl, String body, String hint) {
         return "<p class=\"report\"><a href=\"" + escape(issueUrl) + "\" id=\"copyReport\">"
                 + "Report this issue on GitHub ↗</a> <span id=\"copyStatus\" class=\"copy-status\"></span></p>\n"
                 + "<script>\n"
@@ -183,11 +277,11 @@ public final class ErrorPageRenderer {
                 + "});\n"
                 + "})();\n"
                 + "</script>\n"
-                + reportHint();
+                + reportHint(hint);
     }
 
-    private static String reportHint() {
-        return "<p class=\"report-hint\">" + escape(REPORT_HINT) + "</p>\n";
+    private static String reportHint(String hint) {
+        return "<p class=\"report-hint\">" + escape(hint) + "</p>\n";
     }
 
     private static String enc(String s) {
