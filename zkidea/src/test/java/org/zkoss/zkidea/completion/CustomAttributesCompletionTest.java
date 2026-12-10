@@ -4,6 +4,7 @@ import com.intellij.codeInsight.daemon.impl.HighlightInfo;
 import com.intellij.codeInsight.lookup.Lookup;
 import com.intellij.codeInsight.lookup.LookupElement;
 import com.intellij.codeInsight.lookup.LookupElementPresentation;
+import com.intellij.codeInsight.lookup.LookupFocusDegree;
 import com.intellij.codeInsight.lookup.LookupManager;
 import com.intellij.codeInsight.lookup.impl.LookupImpl;
 import com.intellij.lang.annotation.HighlightSeverity;
@@ -188,6 +189,53 @@ public class CustomAttributesCompletionTest extends BasePlatformTestCase {
         myFixture.checkResult("<zk>\n  <custom-attributes org.zkoss.zul.listbox.rod<caret>=\"true\"/>\n</zk>\n");
     }
 
+    public void testTypingDotInName_keepsTheLookupOpen() {
+        myFixture.configureByText("test.zul", "<zk>\n  <custom-attributes org<caret>/>\n</zk>\n");
+        assertNotNull("expected a completion popup", myFixture.completeBasic());
+
+        myFixture.type(".zkoss.zul.listbox.r");
+
+        myFixture.checkResult("<zk>\n  <custom-attributes org.zkoss.zul.listbox.r<caret>/>\n</zk>\n");
+        assertActiveLookupOffers("org.zkoss.zul.listbox.rod");
+    }
+
+    // Without a CharFilter the platform selects the highlighted exact match on '.'.
+    public void testTypingDotAfterExactName_keepsTypingTheLongerName() {
+        myFixture.configureByText("test.zul",
+                "<zk>\n  <custom-attributes org.zkoss.zul.grid.responsiv<caret>/>\n</zk>\n");
+        assertNotNull("expected a completion popup", myFixture.completeBasic());
+
+        myFixture.type("e.c");
+
+        myFixture.checkResult("<zk>\n  <custom-attributes org.zkoss.zul.grid.responsive.c<caret>/>\n</zk>\n");
+        assertActiveLookupOffers("org.zkoss.zul.grid.responsive.columns");
+    }
+
+    // An auto-popup lookup is semi-focused; there the platform closes it on '.'.
+    public void testTypingDotInAutoPopup_keepsTheLookupOpen() {
+        myFixture.configureByText("test.zul", "<zk>\n  <custom-attributes org<caret>/>\n</zk>\n");
+        assertNotNull("expected a completion popup", myFixture.completeBasic());
+        ((LookupImpl) LookupManager.getActiveLookup(myFixture.getEditor()))
+                .setLookupFocusDegree(LookupFocusDegree.SEMI_FOCUSED);
+
+        myFixture.type(".zkoss.zul.listbox.r");
+
+        myFixture.checkResult("<zk>\n  <custom-attributes org.zkoss.zul.listbox.r<caret>/>\n</zk>\n");
+        assertActiveLookupOffers("org.zkoss.zul.listbox.rod");
+    }
+
+    public void testTypingDotInValue_keepsTheLookupOpen() {
+        myFixture.configureByText("test.zul",
+                "<zk>\n  <custom-attributes org.zkoss.zul.grid.autoSort=\"<caret>\"/>\n</zk>\n");
+        assertNotNull("expected a completion popup", myFixture.completeBasic());
+
+        myFixture.type("ignore.c");
+
+        myFixture.checkResult(
+                "<zk>\n  <custom-attributes org.zkoss.zul.grid.autoSort=\"ignore.c<caret>\"/>\n</zk>\n");
+        assertActiveLookupOffers("ignore.change");
+    }
+
     // T14
     public void testUnknownName_offersNoValue() {
         assertEquals(List.of(), lookupStringsIn("<zk>\n  <custom-attributes myKey=\"<caret>\"/>\n</zk>\n"));
@@ -288,6 +336,15 @@ public class CustomAttributesCompletionTest extends BasePlatformTestCase {
         assertNotNull("'" + name + "' not offered", item);
         lookup.setCurrentItem(item);
         myFixture.finishLookup(Lookup.NORMAL_SELECT_CHAR);
+    }
+
+    private void assertActiveLookupOffers(String lookupString) {
+        Lookup lookup = LookupManager.getActiveLookup(myFixture.getEditor());
+        assertNotNull("the lookup should still be open", lookup);
+        List<String> offered = lookup.getItems().stream()
+                .map(LookupElement::getLookupString)
+                .collect(Collectors.toList());
+        assertContainsElements(offered, lookupString);
     }
 
     private static boolean isListboxProperty(String name) {
