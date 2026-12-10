@@ -214,8 +214,7 @@ class ProjectZkXmlTest {
     }
 
     /**
-     * T9's positive control ({@code doc/lessons.md}, "## 23. Measure a marker on the classpath the test
-     * runs on"): the same property and page, set through a classpath
+     * T9's positive control ({@code doc/testing-guide.md}, "2. Launcher render tests: markers"): the same property and page, set through a classpath
      * {@code metainfo/zk/zk.xml}, which the launcher does not filter, does make ZK load the class. So
      * T9's empty tracker means the filter dropped the property, not that the page never reads it.
      */
@@ -389,7 +388,7 @@ class ProjectZkXmlTest {
 
     /**
      * Each marker was measured with and without its setting on both variants before it was chosen
-     * (lessons #17); the control render without a zk.xml re-checks that here, so a marker the setting
+     * ({@code doc/testing-guide.md}, "2. Launcher render tests: markers"); the control render without a zk.xml re-checks that here, so a marker the setting
      * does not produce fails the test instead of passing it.
      */
     static Stream<Object[]> categoryCases() {
@@ -546,8 +545,7 @@ class ProjectZkXmlTest {
     /**
      * The variant's jars plus a classes directory holding a {@code metainfo/zk/zk.xml} with
      * {@code settings}. ZK orders such files by {@code <depends>}, and theme setup needs this one to
-     * come after {@code zul} ({@code doc/lessons.md}, "## 23. Measure a marker on the classpath the
-     * test runs on").
+     * come after {@code zul} ({@code doc/testing-guide.md}, "2. Launcher render tests: markers").
      */
     private static List<File> withClasspathZkXml(ZkClasspathResolver.Resolution res, Path classes, String settings)
             throws Exception {

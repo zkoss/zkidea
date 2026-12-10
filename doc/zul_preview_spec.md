@@ -43,6 +43,19 @@ explanatory message with a "Report on GitHub" link (see FR-19).
   the IDE. There is no in-IDE non-JCEF renderer.
   Missing JCEF must never cost more than the preview: no class outside `JcefPreviewBrowser` may name
   a JCEF type, or the `.zul` editor itself fails to link (issue #66).
+  A guard must sit in a class that links without the thing it checks for. A JCEF check in
+  `ZulPreviewFileEditor`'s constructor never ran where JCEF was unreachable: the class's own bytecode
+  names `org.cef` types, so the JVM failed verification at `new ZulPreviewFileEditor(...)`, and the
+  provider's `HIDE_DEFAULT_EDITOR` then hid the whole `.zul` editor. Reach the optional type only
+  through a seam whose declared type does not name it (a static factory returning the interface loads
+  nothing at verification time, JVMS 4.10.1.2).
+  Only `NoClassDefFoundError` means "JCEF is not on this classloader." Other `LinkageError`s, such as
+  `ExceptionInInitializerError` from `JBCefApp`'s own initializer (observed against the 2026.2 jars as an
+  NPE from `ApplicationManager.getApplication()`), mean "present but broken" and get a different message.
+  The plugin verifier does not model plugin classloader visibility. `runPluginVerifier` (verifier-cli
+  1.409, IU-262.8665.258) reported "Compatible" both for the build with the new `<depends>` line and for a
+  control build with that line stripped. Only a real IDE run, or a test that links the class with the
+  packages hidden, is evidence for a visibility question (see `testing-guide.md` §1).
   — `ZulPreviewFileEditor` ctor, `JcefAvailability`, `PreviewBrowser`, `PreviewEditorLinkageTest`
 - **FR-4 (ZK present)** The previewed file's **IntelliJ module must have at least one ZK jar on
   its resolved runtime classpath**. `ZkClasspathFilter.detectZkPresence` classifies three states,
@@ -134,6 +147,17 @@ explanatory message with a "Report on GitHub" link (see FR-19).
   cannot freeze the other tabs sharing the JVM. It prints `PREVIEW_PORT=<n>` on stdout when bound,
   then serves: `GET *.zul` → page render; `GET /zkau/web/*` → ZK-extendlet-processed JS/CSS
   resources; `POST /zkau` → a benign stubbed AU response (`{"rid":0,"rs":[]}`).
+  The rendered page's canvas is white: `PreviewHttpServer.withCanvasBackground` inserts
+  `<style>html{background:#fff}</style>` as the first child of `<head>`. Why: ZK's layout output sets no
+  background on the root elements (top-level rules are only `html{line-height:normal;…}` and
+  `body{margin:0}`; every `background:#FFFFFF` is scoped to a widget body). `JBCefBrowser` paints its base
+  colour from the IDE theme (dark under Darcula), which shows through wherever the page paints nothing,
+  so the page looked component-white and everything else black. This reproduces the browser's white
+  default. Being first in the cascade, it is overridden by any explicit background that a real page or
+  theme sets. Rejected: `JBCefBrowser.setPageBackgroundColor(...)` sets an inline `document.body.style`,
+  which would override a deliberately dark app, is not reload-safe, and cannot be tested headlessly.
+  It is applied at the server, not in the render engines, so `RenderEngine` output stays identical to
+  real ZK. Locked by `PreviewHttpServerTest`.
   — `PreviewHttpServer`
 - **FR-15 (variant)** javax vs. jakarta servlet API is auto-detected by scanning
   `DHtmlLayoutServlet.class` bytecode (canonical `zk-<version>.jar` tried first), then the matching
@@ -152,6 +176,13 @@ explanatory message with a "Report on GitHub" link (see FR-19).
   anything else leaves `src` unset (nothing is included), because expression text there made ZK
   seek a page literally named `'~./page.zul'` and fall through to a `RequestDispatcher` the
   headless preview has none of (issue #69).
+  Property changes made by these hooks must run post-composition (`PreviewComposer.doAfterCompose`,
+  where `injectModels` also runs), not in a `UiLifeCycle.afterComponentAttached` callback. A style set at
+  attach time does not reach the serialized page: ZK overwrites it when it assigns the component's own
+  static `style` attribute, and otherwise drops it before first-paint serialization. The text
+  placeholder survives only because ZK never assigns a literal for an `@load` value. Likewise, a model
+  injected before a grid's explicit `<rows>` have composed makes ZK create a second rows child ("Only one
+  rows child is allowed"). Prove such a change by rendering the page, not by re-reading the code.
 - **FR-17 (structured failure → formatted page)** A render exception is mapped to
   `RenderError { phase, message, zulFile, line, column }` (`phase ∈ {PARSE, COMPOSE, UNKNOWN}`;
   `CLASSPATH`/`RESOURCE` are reserved and unused). `RenderResult.toJson()` remains the structured
