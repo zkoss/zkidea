@@ -478,6 +478,10 @@ resolved and is kept here only so the ID does not get reused.
     is filtered like `WEB-INF/zk.xml` since #116 (FR-25, FR-26). A `metainfo/zk/zk.xml` inside a
     dependency jar, and any `metainfo/zk/config.xml` or `metainfo/zk/lang-addon.xml`, are still
     applied unfiltered. One that sets `org.zkoss.zk.config.path` stops the launcher (FR-25).
+  - Only a saved `WEB-INF/zk.xml` restarts the launcher. ZK reads a classpath `metainfo/zk/zk.xml`
+    once, when the launcher starts, and an edit to it (after a build) does not start a new one;
+    closing the preview tab does not either, since the launcher outlives its tabs. The edit shows
+    after the project is closed and reopened.
   - On ZK older than 8.0.2, `<library-property>` accepts only `<value>`: a kept `<list>` form makes
     ZK skip that property and the project's later settings. The isolation hooks should be unaffected,
     since those versions also read the config path in a separate step; that comes from their
