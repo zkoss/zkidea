@@ -40,8 +40,9 @@ import static org.junit.jupiter.api.Assertions.*;
  *       with the render-error card's report link, and an {@code X-ZK-Preview-Redirect} header;</li>
  *   <li>a document navigation ({@code Sec-Fetch-Dest: document}) to an unrouted path, or to a
  *       {@code .zul} that is not there, gets a card instead of an empty 404. Every other request
- *       keeps today's answer, so a missing image is still an empty 404 and {@code preview-zul.py}
- *       still reads the plain-text miss.</li>
+ *       keeps today's answer, so a missing image is still an empty 404 and a non-document request
+ *       (curl, an HTTP client) still gets the plain-text miss; {@code preview-zul.py} loads pages
+ *       as document navigations and reads only the status.</li>
  * </ul>
  */
 class NavigationNoticeHttpTest {

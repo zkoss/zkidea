@@ -149,9 +149,10 @@ public final class PreviewHttpServer {
         reportControllers(exchange, r);
         if (r.isNotServed()) {
             // Before isSuccess(), and before anything reads getError(): a page that is not
-            // there has no error to render (#71). Likewise a page that redirected (#68).
+            // there has no error to render (#71).
             sendNotServed(exchange, r, path);
         } else if (r.isRedirected()) {
+            // Likewise before isSuccess(): a page that redirected has no error to render (#68).
             sendRedirected(exchange, new ErrorPageRenderer.Redirect(path, r.getRedirectTarget().orElseThrow()));
         } else if (r.isSuccess()) {
             sendHtml(exchange, HTTP_OK, withCanvasBackground(r.getHtml()));
@@ -177,7 +178,8 @@ public final class PreviewHttpServer {
 
     /**
      * A page that is not there. A document navigation to a missing page gets a card the pane can
-     * show (#68); everything else keeps #71's plain-text line, which {@code preview-zul.py} reads.
+     * show (#68); a non-document request (curl, an HTTP client) keeps #71's plain-text line.
+     * {@code preview-zul.py} loads pages as document navigations and reads only the status.
      * Only a {@code 404} means "not in this docroot", so ZK's other statuses keep the line too.
      */
     private void sendNotServed(HttpExchange exchange, RenderResult r, String path) throws IOException {

@@ -203,18 +203,29 @@ explanatory message with a "Report on GitHub" link (see FR-19).
     request; `AbstractRenderEngine` reads it after `service()`, or else a servlet-level 3xx with a
     `Location`, and returns `RenderResult.redirected(target)`. A redirect is not a failure: it is never
     retried isolated, and the controller outcome is reported as usual.
-  - The server follows a target that is a `.zul` of this origin (no scheme, no authority and no leading
-    `//`, path ending in `.zul`, query allowed; parsed with `URI`) with a `302`, so the pane renders that page as before.
-    Any other target gets a `200` notice card naming the page and the target, with the error card's
-    "Report on GitHub" link (the issue body carries the ZUL source, the environment and the target),
-    plus an `X-ZK-Preview-Redirect` header (`headerSafe`).
+  - Not a redirect: a redirect into another window (`sendRedirect(url, "_blank")` or any window
+    other than none, `_self`, `_top` or `_parent`), because the page composes fully and stays; and a
+    fragment-only target (`#x`), a jump inside the page. Both render as success, as before #68.
+  - `PreviewNavigation.redirectRoute` decides what the server does with a target (parsed with `URI`):
+    - A target of this origin (no scheme, no authority, no leading `//`) that resolves to the
+      requested page, with any query or none (`/self.zul`, `self.zul`, `?lang=en`), is not followed,
+      since following would load the page and redirect again without end. It gets a `200` card saying
+      the page redirects to itself and naming the target.
+    - Another `.zul` of this origin (path ending in `.zul`, query allowed), made only of printable
+      ASCII (`0x21`–`0x7E`), is followed with a `302`, so the pane renders that page as before. The JDK
+      HTTP server writes each header char as its low byte, so a non-ASCII char in a `Location` could
+      turn into `/` or CR LF.
+    - Any other target gets a `200` notice card naming the page and the target.
+    - Both cards carry the error card's "Report on GitHub" link (the issue body carries the ZUL
+      source, the environment and the target) and an `X-ZK-Preview-Redirect` header (`headerSafe`).
   - **Unrouted path.** A document navigation (`Sec-Fetch-Dest: document`) to a path nothing serves gets
     a `404` card naming the path, with a link back only when the `Referer` is a `.zul` of this origin.
     A refused path (`WEB-INF`, dotfile, `..`) reads exactly like a missing one. Any other request keeps
     the empty `404`, so a missing image stays a broken image.
   - **Missing `.zul`.** A document navigation to a `.zul` ZK answered `404` gets a "not found in this
-    docroot" card naming the path and the docroot. Every other request, and every other status, keeps
-    #71's plain-text line, which `preview-zul.py` reads.
+    docroot" card naming the path and the docroot. A non-document request (curl, an HTTP client), and
+    every other status, keeps #71's plain-text line. `preview-zul.py` loads pages with Playwright's
+    `page.goto`, a document navigation, so it gets the card and reads only the status.
   - Not recorded: `sendRedirect(null)` or `""`, which ZK answers by reloading the current page; the
     preview behaves as before #68 there (not measured). A redirect from an event handler happens after
     first paint, which the preview never reaches (L-1).

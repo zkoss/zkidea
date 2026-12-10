@@ -5,10 +5,11 @@ import java.net.URISyntaxException;
 import java.util.Optional;
 
 /**
- * What a navigation inside the preview's own origin means (#68). The launcher serves one origin,
- * {@code http://127.0.0.1:<port>}, and routes only {@code .zul} pages, ZK's resources and the
- * docroot's files; these rules decide when a navigation the previewed page started can be followed
- * there and when the pane is told what happened instead.
+ * What a navigation inside the preview's own origin means (#68). The launcher serves one origin --
+ * whatever {@code Host} the pane loaded it by, {@code http://localhost:<port>} in the plugin -- and
+ * routes only {@code .zul} pages, ZK's resources and the docroot's files; these rules decide when a
+ * navigation the previewed page started can be followed there and when the pane is told what
+ * happened instead.
  *
  * <p>URLs are read with {@link URI}, never by string tests: a browser treats {@code //host/a.zul}
  * and {@code /\host/a.zul} as another origin, and {@code javascript:x.zul} as no page at all, yet
