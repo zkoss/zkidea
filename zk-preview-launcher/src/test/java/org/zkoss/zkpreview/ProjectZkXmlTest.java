@@ -36,7 +36,8 @@ import static org.junit.jupiter.api.Assertions.*;
  * with a real {@code WEB-INF/zk.xml}, read through the production path (the mock servlet context).
  * The T9 control and the T11 cases also add a classpath {@code metainfo/zk/zk.xml} or a stand-in
  * context, each said so where it is used; T12 (#116) covers the project's own classpath
- * {@code metainfo/zk/zk.xml}, which gets the same filter.
+ * {@code metainfo/zk/zk.xml}, which gets the same filter, and T13 (#118) its
+ * {@code metainfo/zk/config.xml} (the same filter) and {@code lang-addon.xml} (its own allow-list).
  *
  * <p>Each isolation test whose project settings can apply also puts an allowed, measured marker
  * ({@code <embed>}) in the same file, so it proves the file was read; a project file the launcher
@@ -63,6 +64,16 @@ class ProjectZkXmlTest {
     private static final String CONFIG_PATH_PROPERTY = "org.zkoss.zk.config.path";
 
     private static final String CLASSPATH_ZK_XML = "metainfo/zk/zk.xml";
+
+    private static final String CLASSPATH_CONFIG_XML = "metainfo/zk/config.xml";
+
+    private static final String CLASSPATH_LANG_ADDON = "metainfo/zk/lang-addon.xml";
+
+    /** Uses {@code <probebox>}, which only the probe lang-addon defines; see {@link #probeboxDefinition}. */
+    private static final String PROBEBOX_PAGE = "<zk><probebox/></zk>\n";
+
+    /** The sclass the probebox definition sets, so it renders only if the definition applied. */
+    private static final String PROBEBOX_MARK = "PROBEBOXDEFINITIONMARK";
 
     static Stream<Variants.Named> variants() {
         return Variants.both();
@@ -479,6 +490,109 @@ class ProjectZkXmlTest {
                 "no project class may be loaded, but these were: " + tracker.getAttempts());
     }
 
+    // ---- T13: the project's classpath metainfo/zk/config.xml and lang-addon.xml (#118) ---------
+
+    /**
+     * The issue's shape: a root named {@code <config>} and no {@code <depends>}. ZK parses the
+     * listener on every bootstrap; the {@code <embed>} the zk.xml allow-list keeps proves the file
+     * was read.
+     */
+    @ParameterizedTest(name = "T13 a project config.xml keeps its allowed settings, not its listener [{0}]")
+    @MethodSource("variants")
+    void projectConfigXmlIsFiltered(Variants.Named variant, @TempDir Path temp) throws Exception {
+        ZkClasspathResolver.Resolution res = resolve(variant);
+        Path docroot = temp.resolve("docroot");
+        write(docroot.resolve("page.zul"), VIEWMODEL_PAGE);
+        Path classes = temp.resolve("classes");
+        write(classes.resolve(CLASSPATH_CONFIG_XML), probeConfigXml("CONFIGXMLREADMARK"));
+        ForbiddenLoadTracker tracker = new ForbiddenLoadTracker(CANARY_PREFIX);
+
+        RenderResult r = render(plus(res, classes), docroot, tracker);
+
+        assertAll(() -> assertNoProjectClassLoaded(tracker),
+                () -> assertRendered(r, "CONFIGXMLREADMARK", "the classpath config.xml was not read"),
+                () -> assertRendered(r, PLACEHOLDER, "the isolation hooks were lost"));
+    }
+
+    /**
+     * The message loader runs while ZK loads the add-on, before any page; the component it defines
+     * must still render. Without the definition the page fails on the unknown {@code <probebox>}.
+     */
+    @ParameterizedTest(name = "T13 a project lang-addon.xml keeps its components, not its message loader [{0}]")
+    @MethodSource("variants")
+    void projectLangAddonKeepsItsComponentsButNotItsMessageLoader(Variants.Named variant, @TempDir Path temp)
+            throws Exception {
+        ZkClasspathResolver.Resolution res = resolve(variant);
+        Path docroot = temp.resolve("docroot");
+        write(docroot.resolve("page.zul"), PROBEBOX_PAGE);
+        Path classes = temp.resolve("classes");
+        write(classes.resolve(CLASSPATH_LANG_ADDON), probeLangAddon(
+                "<message-loader-class>org.zkoss.zkpreview.testcanary.ProjectMessageLoader</message-loader-class>"
+                        + probeboxDefinition("")));
+        ForbiddenLoadTracker tracker = new ForbiddenLoadTracker(CANARY_PREFIX);
+
+        RenderResult r = render(plus(res, classes), docroot, tracker);
+
+        assertAll(() -> assertNoProjectClassLoaded(tracker),
+                () -> assertRendered(r, PROBEBOX_MARK, "the probebox definition did not apply"));
+    }
+
+    /**
+     * A definition's composer is resolved at render time, through the isolation hooks' ui factory.
+     * The control renders with controllers on, where the same definition does reach the class.
+     */
+    @ParameterizedTest(name = "T13 the composer a lang-addon component applies is not loaded [{0}]")
+    @MethodSource("variants")
+    void projectLangAddonComponentComposerIsNotLoaded(Variants.Named variant, @TempDir Path temp) throws Exception {
+        ZkClasspathResolver.Resolution res = resolve(variant);
+        Path docroot = temp.resolve("docroot");
+        write(docroot.resolve("page.zul"), PROBEBOX_PAGE);
+        Path classes = temp.resolve("classes");
+        write(classes.resolve(CLASSPATH_LANG_ADDON), probeLangAddon(probeboxDefinition(
+                "<component-apply>org.zkoss.zkpreview.testcanary.CanaryComposer</component-apply>")));
+        List<File> classpath = plus(res, classes);
+        ForbiddenLoadTracker isolated = new ForbiddenLoadTracker(CANARY_PREFIX);
+        ForbiddenLoadTracker controllersOn = new ForbiddenLoadTracker(CANARY_PREFIX);
+
+        RenderResult r = render(classpath, docroot, isolated);
+        try (RenderEngine engine = RenderEngineFactory.create(classpath, docroot, controllersOn,
+                ControllerPolicy.of(true, 30))) {
+            engine.renderZul("/page.zul");
+        }
+
+        assertNoProjectClassLoaded(isolated);
+        assertRendered(r, PROBEBOX_MARK, "the probebox definition did not apply");
+        assertTrue(controllersOn.getAttempts().contains("org.zkoss.zkpreview.testcanary.CanaryComposer"),
+                () -> "control: with controllers on, the definition's composer must be resolved, but these were: "
+                        + controllersOn.getAttempts());
+    }
+
+    /** The shape the plugin hands over (FR-7): both roots hold both files, under the same names. */
+    @ParameterizedTest(name = "T13 the same config.xml and lang-addon.xml in both roots are filtered in both [{0}]")
+    @MethodSource("variants")
+    void projectConfigXmlAndLangAddonInOutputAndResourceRootsAreFiltered(Variants.Named variant,
+            @TempDir Path temp) throws Exception {
+        ZkClasspathResolver.Resolution res = resolve(variant);
+        Path docroot = temp.resolve("docroot");
+        write(docroot.resolve("page.zul"), PROBEBOX_PAGE);
+        String langAddon = probeLangAddon(
+                "<message-loader-class>org.zkoss.zkpreview.testcanary.ProjectMessageLoader</message-loader-class>"
+                        + probeboxDefinition(""));
+        List<File> classpath = new ArrayList<>(res.jars);
+        for (String root : List.of("classes", "resources")) {
+            write(temp.resolve(root).resolve(CLASSPATH_CONFIG_XML), probeConfigXml("TWOROOTSCONFIGMARK"));
+            write(temp.resolve(root).resolve(CLASSPATH_LANG_ADDON), langAddon);
+            classpath.add(temp.resolve(root).toFile());
+        }
+        ForbiddenLoadTracker tracker = new ForbiddenLoadTracker(CANARY_PREFIX);
+
+        RenderResult r = render(classpath, docroot, tracker);
+
+        assertAll(() -> assertNoProjectClassLoaded(tracker),
+                () -> assertRendered(r, "TWOROOTSCONFIGMARK", "the classpath config.xml was not read"),
+                () -> assertRendered(r, PROBEBOX_MARK, "the probebox definition did not apply"));
+    }
+
     // ---- T6: no project file -------------------------------------------------------------------
 
     @ParameterizedTest(name = "T6 without a zk.xml the page renders as before, with no notice [{0}]")
@@ -713,6 +827,47 @@ class ProjectZkXmlTest {
         List<File> classpath = new ArrayList<>(res.jars);
         classpath.add(entry.toFile());
         return classpath;
+    }
+
+    /**
+     * A {@code metainfo/zk/config.xml} as the issue reported it: root {@code <config>}, no
+     * {@code <depends>}, a project listener, and an {@code <embed>} carrying {@code mark}.
+     */
+    private static String probeConfigXml(String mark) {
+        return "<config><config-name>zkpreviewprobe</config-name>"
+                + "<listener><listener-class>org.zkoss.zkpreview.testcanary.ProjectListener</listener-class>"
+                + "</listener>"
+                + embed("<script>var " + mark + "=1;</script>")
+                + "</config>";
+    }
+
+    private static String probeLangAddon(String content) {
+        return "<language-addon><addon-name>zkpreviewprobe</addon-name><language-name>xul/html</language-name>"
+                + content + "</language-addon>";
+    }
+
+    /** A {@code <probebox>} that extends {@code div} and sets {@link #PROBEBOX_MARK} as its sclass. */
+    private static String probeboxDefinition(String extraSettings) {
+        return "<component><component-name>probebox</component-name><extends>div</extends>"
+                + extraSettings
+                + "<property><property-name>sclass</property-name><property-value>" + PROBEBOX_MARK
+                + "</property-value></property></component>";
+    }
+
+    private static RenderResult render(List<File> classpath, Path docroot, ForbiddenLoadTracker tracker)
+            throws Exception {
+        try (RenderEngine engine = RenderEngineFactory.create(classpath, docroot, tracker)) {
+            return engine.renderZul("/page.zul");
+        }
+    }
+
+    private static void assertNoProjectClassLoaded(ForbiddenLoadTracker tracker) {
+        assertEquals(List.of(), tracker.getAttempts(), "no project class may be loaded");
+    }
+
+    private static void assertRendered(RenderResult r, String marker, String problem) {
+        assertTrue(r.isSuccess(), () -> describe(r));
+        assertTrue(r.getHtml().contains(marker), () -> problem + ": " + r.getHtml());
     }
 
     /**

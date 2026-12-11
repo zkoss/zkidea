@@ -4,13 +4,15 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.net.URL;
 import java.util.Optional;
+import java.util.function.BiFunction;
 import java.util.function.Function;
 
 /**
- * The copy of a project's classpath {@code metainfo/zk/zk.xml} that ZK reads in the preview (#116).
- * ZK loads these files through the class loader, not the servlet context, so the filter that
- * {@code WEB-INF/zk.xml} gets in {@link MockServletContextCore} never sees them; the scoped class
- * loader hands ZK this copy instead.
+ * The copies of a project's classpath {@code metainfo/zk/zk.xml} (#116), {@code config.xml} and
+ * {@code lang-addon.xml} (#118) that ZK reads in the preview. ZK loads these files through the class
+ * loader, not the servlet context, so the filter that {@code WEB-INF/zk.xml} gets in
+ * {@link MockServletContextCore} never sees them; the scoped class loader hands ZK these copies
+ * instead.
  */
 public final class ClasspathZkXml {
 
@@ -18,16 +20,24 @@ public final class ClasspathZkXml {
     }
 
     /**
-     * {@code projectFile} reduced to the settings {@link ProjectZkXmlOverlay#filterClasspathFile}
-     * keeps, in a temp file, or empty when the preview drops the file. Each problem is reported on
-     * stderr, the launcher's diagnostics channel.
+     * {@code projectFile}, a {@code zk.xml} or {@code config.xml}, reduced to the settings
+     * {@link ProjectZkXmlOverlay#filterClasspathFile} keeps, in a temp file, or empty when the
+     * preview drops the file. Each problem is reported on stderr, the launcher's diagnostics channel.
      */
     public static Optional<URL> filteredCopy(URL projectFile) {
-        return filteredCopy(projectFile, MockServletContextCore::writeTempFile);
+        return filteredCopy(projectFile, ProjectZkXmlOverlay::filterClasspathFile,
+                MockServletContextCore::writeTempFile);
     }
 
-    /** {@link #filteredCopy(URL)}, writing the copy with {@code writer}. */
-    static Optional<URL> filteredCopy(URL projectFile, Function<String, URL> writer) {
+    /** As {@link #filteredCopy(URL)}, for a {@code lang-addon.xml} ({@link ProjectLangAddonOverlay}). */
+    public static Optional<URL> filteredLangAddonCopy(URL projectFile) {
+        return filteredCopy(projectFile, ProjectLangAddonOverlay::filter, MockServletContextCore::writeTempFile);
+    }
+
+    /** {@code projectFile} reduced by {@code filter}, written with {@code writer}. */
+    static Optional<URL> filteredCopy(URL projectFile,
+            BiFunction<String, byte[], ProjectZkXmlOverlay.FilteredClasspathFile> filter,
+            Function<String, URL> writer) {
         String source = projectFile.toExternalForm();
         byte[] projectXml;
         try (InputStream in = projectFile.openStream()) {
@@ -36,10 +46,9 @@ public final class ClasspathZkXml {
             warn(source + " could not be read (" + e + "), so the preview ignores it");
             return Optional.empty();
         }
-        // A failure here must not reach ZK: it would skip every classpath zk.xml, its own included.
+        // A failure here must not reach ZK: it would skip every classpath file of that name, its own included.
         try {
-            ProjectZkXmlOverlay.FilteredClasspathZkXml filtered =
-                    ProjectZkXmlOverlay.filterClasspathFile(source, projectXml);
+            ProjectZkXmlOverlay.FilteredClasspathFile filtered = filter.apply(source, projectXml);
             filtered.warning().ifPresent(ClasspathZkXml::warn);
             return filtered.xml().map(writer);
         } catch (RuntimeException e) {

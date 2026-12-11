@@ -59,6 +59,14 @@ learn a new test or verification lesson, add it to the matching section.
   - A probe `metainfo/zk/zk.xml` on the classpath needs `<config-name>` and `<depends>zul</depends>`,
     and the file must come after `zul`; otherwise ZK's theme setup fails with a null `ThemeResolver`.
     A directory probe without a `<config-name>` is now dropped by the launcher instead.
+  - A directory probe `metainfo/zk/config.xml` gets the same filter, and a directory
+    `metainfo/zk/lang-addon.xml` keeps only its identity, components and client resources (#118).
+    A probe message loader therefore never loads; package such a probe in a jar to reach ZK unfiltered.
+    The isolated render of a canary composer applied by a definition passes whether or not the filter
+    works, so pair it with a controllers-on control in which the tracker records the composer
+    (`ProjectZkXmlTest.projectLangAddonComponentComposerIsNotLoaded`). On the red run the message loader's
+    `ClassNotFoundException` aborts the whole add-on, so the page fails on the unknown component too;
+    assert the tracker in the same `assertAll` so the failure names the canary class.
 - **Failure paths need the canary tracker.** A test that expects a render failure must pass
   `new ForbiddenLoadTracker(List.of("org.zkoss.zkpreview.testcanary."))`, as `StructuredFailureTest`
   does. With a null tracker, the canary class loads from the parent classloader and

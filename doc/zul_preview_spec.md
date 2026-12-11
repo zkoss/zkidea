@@ -372,18 +372,34 @@ a survey of ZK's `ConfigParser`, `Devices` and every library-property reader (ZK
     with the project, and a project file ZK's parser rejects is logged and skipped without taking
     the hooks along.
   - A classpath `metainfo/zk/zk.xml` from a project directory (a compiled-output or resource root,
-    FR-7) gets the FR-26 filter too (#116). ZK finds these files through the thread context class
+    FR-7) gets the FR-26 filter too (#116), and so does a project directory's
+    `metainfo/zk/config.xml` (#118). ZK finds these files through the thread context class
     loader, `ScopedZkClassLoader`, which hands ZK a filtered temp copy (`ClasspathZkXml`) in place
     of each one with a `file:` URL (checked with `javap` on ZK 8.0.5 and 9.6.0: `ClassLocator`
     enumerates through the context loader's `getResources`). One inside a jar, ZK's own included,
-    passes unchanged.
+    passes unchanged. `config.xml` shares the `zk.xml` format: ZK 10's
+    `ConfigParser.parseConfigXml` ignores the root's name and reads each kept element with the
+    sub-parser `zk.xml` uses (`Devices.add`, `parseSystemConfig`, `parseClientConfig`,
+    `parseLibProperty`); it never reads `<desktop-config>` there, so that one is kept but inert.
+  - A project directory's `metainfo/zk/lang-addon.xml` gets its own allow-list (#118,
+    `ProjectLangAddonOverlay`), through the same loader: its `<addon-name>`, `<language-name>`,
+    `<depends>`, each `<component>` with its whole subtree, `<javascript>`, `<javascript-module>`
+    and `<stylesheet>`. Everything else is dropped: `<message-loader-class>` (instantiated while ZK
+    loads the add-on), `<version>` (its `version-class` is initialised), `<library-property>`,
+    `<system-property>`, `<zscript>`, the template, `renderer-class`, `dynamic-tag` and `strict`
+    elements, `<component-extends-language>`, and the file's processing instructions (a
+    `<?taglib?>`). A file without a non-empty `<addon-name>` is left out with a `[zk-preview]`
+    stderr line, like a classpath `zk.xml` without `<config-name>`; FR-28's parse rules apply.
+    A component's `<component-apply>` composer is resolved at render time through the isolation
+    hooks' `UiFactory`, so while isolation is on it does not run either. `metainfo/zk/lang.xml` is not filtered.
   - After bootstrap the engine checks that ZK registered the hooks' `PreviewUiFactory` and refuses
-    to start otherwise. A `metainfo/zk/zk.xml` inside a dependency jar or a
-    `metainfo/zk/config.xml` is still applied unfiltered, and a library property set there
-    outranks the system property, so it can move the config path; the check turns that into a
-    failed launch instead of a render without isolation.
+    to start otherwise. A `metainfo/zk/zk.xml` or `metainfo/zk/config.xml` inside a dependency
+    jar is still applied unfiltered, and a library property set there outranks the system
+    property, so it can move the config path; the check turns that into a failed launch instead of
+    a render without isolation.
 - **FR-26 (allow-list)** Kept, everything else dropped, in `WEB-INF/zk.xml` and in a project
-  directory's classpath `metainfo/zk/zk.xml` alike:
+  directory's classpath `metainfo/zk/zk.xml` and `metainfo/zk/config.xml` alike (a
+  `lang-addon.xml` has its own list, FR-25):
   - **Elements:** `desktop-config/theme-uri`, `desktop-config/disable-theme-uri`,
     `device-config/device-type` + `embed`, `client-config/data-handler`,
     `system-config/label-location`.
@@ -408,7 +424,8 @@ a survey of ZK's `ConfigParser`, `Devices` and every library-property reader (ZK
     `org.zkoss.util.resource.LabelLoader.class`, `org.zkoss.bind.appConverters`), as do every
     `*-class` element, `<listener>`, `<error-page>` (its `exception-type`), `<device-class>`,
     `<xel-config>`, `<zscript-config>` and `<language-config>` (a lang-addon can load component,
-    renderer and message-loader classes and carries its own unfiltered properties). Any of them
+    renderer and message-loader classes and carries its own properties; a project directory's
+    classpath `lang-addon.xml` is filtered since #118, FR-25). Any of them
     would run project code behind the isolation hooks. That is why the list is an allow-list: a
     deny-list misses keys, and `<FQCN>.mold` alone has no fixed set.
   - *It would bypass the filter.* `<system-property>` reaches every library property, because
@@ -435,6 +452,16 @@ a survey of ZK's `ConfigParser`, `Devices` and every library-property reader (ZK
   into the page. The isolation guarantee covers the JVM only, so this does not break it, but that
   script runs in the preview pane like any page script. A `theme-uri` may use `~./` and EL; both
   read data (CSS from the classpath), not code.
+- **Residual risks of the kept `lang-addon.xml` part (#118).**
+  - A kept `<javascript package>` or a component's `widget-class` makes the pane fetch the
+    project's `.wpd` for that package, and a `.wpd`'s `<function>` can call Java (the route FR-27
+    cites for `org.zkoss.web.util.resource.dir`).
+  - A kept `<component-class>` is loaded while ZK loads the add-on. ZK 10 loads it without
+    initialising it (`Classes.forNameByThread(name, false)`, ZK-5257); ZK 9.6 calls the
+    one-argument `forNameByThread`, which is `Class.forName(name, true, loader)`, so there the
+    class's static initialiser runs at bootstrap (checked with `javap` on 9.6.0.2, 9.6.6 and 9.6.7;
+    10.0.0 and 10.1.0-jakarta-Eval pass `false`). Rendering a page that uses the component runs
+    its code anyway, as for `use=` (§6).
 
 ---
 
@@ -526,11 +553,12 @@ resolved and is kept here only so the ID does not get reused.
     one fails to start, the pane shows the failure and no launcher serves that docroot until the
     next save or reopen.
   - The project's own classpath `metainfo/zk/zk.xml` (a Spring Boot project's resources, for one)
-    is filtered like `WEB-INF/zk.xml` since #116 (FR-25, FR-26). A `metainfo/zk/zk.xml` inside a
-    dependency jar, and any `metainfo/zk/config.xml` or `metainfo/zk/lang-addon.xml`, are still
-    applied unfiltered. One that sets `org.zkoss.zk.config.path` stops the launcher (FR-25).
-  - Only a saved `WEB-INF/zk.xml` restarts the launcher. ZK reads a classpath `metainfo/zk/zk.xml`
-    once, when the launcher starts, and an edit to it (after a build) does not start a new one;
+    is filtered like `WEB-INF/zk.xml` since #116 (FR-25, FR-26), and its `metainfo/zk/config.xml`
+    and `metainfo/zk/lang-addon.xml` since #118 (FR-25). The same files inside a dependency jar,
+    and a project directory's `metainfo/zk/lang.xml`, are still applied unfiltered. One that sets
+    `org.zkoss.zk.config.path` stops the launcher (FR-25).
+  - Only a saved `WEB-INF/zk.xml` restarts the launcher. ZK reads a classpath `metainfo/zk/zk.xml`,
+    `config.xml` or `lang-addon.xml` once, when the launcher starts, and an edit to it (after a build) does not start a new one;
     closing the preview tab does not either, since the launcher outlives its tabs. The edit shows
     after the project is closed and reopened.
   - On ZK older than 8.0.2, `<library-property>` accepts only `<value>`: a kept `<list>` form makes
@@ -623,8 +651,10 @@ Open items left behind by shipped bug fixes — the defect itself is fixed, thes
   in the IDE"). Placeholder rendering (FR-16) is the intended ceiling.
   Note the story is about *application lifecycle code*, not about bytecode in general: since FR-7
   hands over the compiled output, code the page itself invokes — `<zscript>`, a `use="user.X"`
-  component, a custom EL function, a class named by the project's `metainfo/zk/config.xml` — does
-  execute in the helper JVM. `<zscript>` always could execute arbitrary code (R2-MIN7); what
+  component, a custom EL function — does execute in the helper JVM. Since #118 the bootstrap
+  classes a project directory's `metainfo/zk/config.xml` or `lang-addon.xml` names (a listener, a
+  message loader) do not (FR-25); a kept `<component-class>` is still loaded at bootstrap, and on
+  ZK 9.6 initialised there (§2.9, residual risks). `<zscript>` always could execute arbitrary code (R2-MIN7); what
   changed is which classes it can reach.
 - **`ForbiddenLoadTracker` is a no-op in production** — by design. `Main` calls the 2-arg
   `RenderEngineFactory.create` (tracker `null`); the real guarantee is the `UiFactory` no-op hook,
@@ -635,8 +665,10 @@ Open items left behind by shipped bug fixes — the defect itself is fixed, thes
 - **The render classpath entry is the whole resource root, not just `web/`** — cannot be narrowed.
   ZK's `ClassWebResource` resolves `~./foo.zul` to the classpath resource `/web/foo.zul`, so the
   entry must be the directory that *contains* `web/`. Narrowing it would break `~./` resolution.
-  The residual — a user's `metainfo/zk/config.xml` is scanned, and since FR-7 the classes it names
-  are now reachable, so a configured listener does run at the helper JVM's ZK bootstrap.
+  The residual — the root's `metainfo/zk/config.xml` and `lang-addon.xml` are scanned. Since #118
+  ZK reads only their filtered copies (FR-25), so a configured listener or message loader no
+  longer runs at the helper JVM's ZK bootstrap; the root's `metainfo/zk/lang.xml` is still read
+  as written.
 - **jakarta/javax duplication is reduced, not eliminated.** The drift-prone *logic* lives once
   (Bridge over `mockcore/*Core` for the mocks, Template Method via `AbstractRenderEngine` for the
   engines; verified 0 semantic divergence). The remaining `@Override` interface shells cannot be

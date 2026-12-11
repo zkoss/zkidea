@@ -24,7 +24,7 @@ class ClasspathZkXmlTest {
         Files.writeString(zkXml, "<zk><config-name>repro</config-name></zk>");
         URL source = zkXml.toUri().toURL();
 
-        assertTrue(ClasspathZkXml.filteredCopy(source, xml -> {
+        assertTrue(ClasspathZkXml.filteredCopy(source, ProjectZkXmlOverlay::filterClasspathFile, xml -> {
             throw new UncheckedIOException(new IOException("No space left on device"));
         }).isEmpty());
     }
