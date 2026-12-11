@@ -42,15 +42,26 @@ public final class Main {
         int port = Integer.parseInt(opts.getOrDefault("port", "0"));
         ControllerPolicy controllerPolicy = controllerPolicy(opts);
 
-        List<File> zkJars = classpathEntries(opts);
-        Path webappDir = Paths.get(webappArg);
+        RenderEngine engine = null;
+        PreviewHttpServer server;
+        try {
+            List<File> zkJars = classpathEntries(opts);
+            Path webappDir = Paths.get(webappArg);
 
-        // Detected here as well as inside the factory so the report can name it; it is a single
-        // jar-entry read, and by construction it agrees with the engine the factory then builds.
-        ZkVariant variant = VariantDetector.detect(zkJars);
-        RenderEngine engine = RenderEngineFactory.create(zkJars, webappDir, null, controllerPolicy);
-        PreviewHttpServer server = new PreviewHttpServer(engine, port, reportEnv(opts, variant), webappDir);
-        server.start();
+            // Detected here as well as inside the factory so the report can name it; it is a
+            // single jar-entry read, and by construction it agrees with the engine the factory
+            // then builds.
+            ZkVariant variant = VariantDetector.detect(zkJars);
+            engine = RenderEngineFactory.create(zkJars, webappDir, null, controllerPolicy);
+            server = new PreviewHttpServer(engine, port, reportEnv(opts, variant), webappDir);
+            server.start();
+        } catch (Throwable failure) {
+            if (engine != null) {
+                closeAfterFailure(engine, failure);
+            }
+            exitWithStartupFailure(failure);
+            return;
+        }
 
         System.out.println("PREVIEW_PORT=" + server.getPort());
         System.out.flush();
@@ -130,6 +141,26 @@ public final class Main {
         System.err.println();
         System.err.println("error: " + e.getMessage());
         System.exit(CommandLine.USAGE_ERROR_EXIT_CODE);
+    }
+
+    private static void closeAfterFailure(RenderEngine engine, Throwable failure) {
+        try {
+            engine.close();
+        } catch (Throwable closeFailure) {
+            failure.addSuppressed(closeFailure);
+        }
+    }
+
+    /**
+     * Exits rather than letting the failure escape {@code main}: booting ZK from the EE evaluation
+     * jars starts non-daemon threads (zkex's quota server and a scheduled pool) that would keep the
+     * JVM alive with neither a port nor an exit code (#139). The reason goes last for the same
+     * reason as in {@link #exitWithUsageError}.
+     */
+    private static void exitWithStartupFailure(Throwable failure) {
+        failure.printStackTrace();
+        System.err.println("error: " + failure);
+        System.exit(CommandLine.STARTUP_FAILURE_EXIT_CODE);
     }
 
     /**

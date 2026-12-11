@@ -154,7 +154,9 @@ explanatory message with a "Report on GitHub" link (see FR-19).
   The command line is parsed strictly by `CommandLine`, one table of flags that also generates the
   `--help` text: an unknown flag, a missing value, a malformed value or a missing required flag
   exits `2` with the usage and a last stderr line `error: <reason>`, before `PREVIEW_PORT=` is
-  printed. The full contract is in `zk-preview-launcher/README.md` ("CLI contract").
+  printed. Any other startup failure, a `--port` already in use included, exits `1` with a stack
+  trace and the same last `error: <reason>` line; `Main` calls `System.exit` because the non-daemon
+  threads the ZK EE evaluation jars start while booting would otherwise keep the JVM alive (#139). The full contract is in `zk-preview-launcher/README.md` ("CLI contract").
   The rendered page's canvas is white: `PreviewHttpServer.withCanvasBackground` inserts
   `<style>html{background:#fff}</style>` as the first child of `<head>`. Why: ZK's layout output sets no
   background on the root elements (top-level rules are only `html{line-height:normal;…}` and
@@ -627,7 +629,7 @@ Open items left behind by shipped bug fixes — the defect itself is fixed, thes
 | **`README.md` documents no way to install a locally built plugin** — it covers `runIde`, `publishPlugin` and Marketplace installs only. That gap is what produced the single-jar report above. Fix: a short "install a local build" step naming the `.zip` and warning that `build/libs/*.jar` is a build intermediate. | `README.md` | Documentation. |
 | **`@Tag("addons")` is not acted on by Gradle.** The tag is on `AddonRenderMatrixTest`, but no `addonTest` task exists and the default `test` task excludes nothing, so the matrix runs on every build. The render is cheap (bootstrap 240–390 ms, under 1 s per row); the cost is 11 `mvn dependency:build-classpath` invocations — ~15 s warm, minutes cold, with little sharing across five distinct ZK cores. | `zk-preview-launcher/build.gradle` | Default build is minutes slower than it needs to be, and offline/credential-less machines pay resolution timeouts to reach a skip. |
 | **`setAttribute(name, null)` stores a null instead of removing the entry**, deviating from the servlet spec. This is the same latent shape as the fixed zkcharts NPE (`MockServletContextCore` rejected a null value and killed the launcher before it bound a port). No add-on in §8 trips it. | `MockHttpSessionCore`, `MockHttpServletRequestCore` | Latent; cheap two-line fix behind a mock-boundary unit test. |
-| **A non-daemon `Timer-0` thread survives `RenderEngine.close()` on every ZK 10.x classpath.** Not an add-on effect — plain ZK 10.1.0-jakarta with no add-on leaves the same thread, ZK 9.6.x leaves none. Harmless in production: `Main` blocks on a latch and is killed by process destroy, never asked to exit on its own. Matters only for the "independently callable / embedded" use the factory advertises (cf. R2-MIN9). | ZK core, observed via `RenderEngineFactory` | None in the shipped path. |
+| **A non-daemon `Timer-0` thread survives `RenderEngine.close()` on every ZK 10.x classpath.** Not an add-on effect — plain ZK 10.1.0-jakarta with no add-on leaves the same thread, ZK 9.6.x leaves none. Harmless in production: `Main` blocks on a latch and is killed by process destroy, and a startup failure leaves through `System.exit` (#139). Matters only for the "independently callable / embedded" use the factory advertises (cf. R2-MIN9). | ZK core, observed via `RenderEngineFactory` | None in the shipped path. |
 
 ### Deferred by decision
 - **Helper stderr never reaches `idea.log`.** The launcher now logs `/zkau/web/*` failures to

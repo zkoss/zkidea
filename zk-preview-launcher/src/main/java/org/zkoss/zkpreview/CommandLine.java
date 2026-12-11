@@ -19,8 +19,10 @@ import java.util.Set;
  */
 final class CommandLine {
 
-    /** Distinct from the JVM's {@code 1} for an uncaught exception, i.e. any other startup failure. */
+    /** Distinct from {@link #STARTUP_FAILURE_EXIT_CODE}, so a caller can tell a bad call from a failed start. */
     static final int USAGE_ERROR_EXIT_CODE = 2;
+    /** Any other startup failure; the same code the JVM gives an uncaught exception in {@code main}. */
+    static final int STARTUP_FAILURE_EXIT_CODE = 1;
 
     private static final Set<String> HELP_FLAGS = Set.of("--help", "-h");
     private static final String FLAG_PREFIX = "--";
@@ -161,8 +163,8 @@ final class CommandLine {
             + "  GET /<any other path>            A regular file under --webapp; otherwise 404.\n"
             + "\n"
             + "Exit codes: 0 after --help. 2 for a usage error: this text, then \"error: <reason>\" on\n"
-            + "stderr. Any other startup failure prints a stack trace on stderr and usually exits 1.\n"
-            + "No error prints the PREVIEW_PORT line.\n";
+            + "stderr. 1 for any other startup failure, such as a port already in use: a stack trace,\n"
+            + "then \"error: <reason>\", on stderr. No error prints the PREVIEW_PORT line.\n";
 
     private static final String USAGE = USAGE_HEAD + optionsSection() + USAGE_TAIL;
 
