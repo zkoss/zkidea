@@ -166,8 +166,7 @@ JDK's own classes are loaded, to learn which ZK base class a composer extends.
  "warnings":[{"kind":"listenSelectorMatchesNothing","detail":"#sav","subject":"com.acme.OrderComposer#submit"}]}
 ```
 
-Top level: `schemaVersion` (`1`; a field may be added without a bump, a field changing meaning
-bumps it), `controllers` (the same token as the `X-ZK-Preview-Controllers` header: `skipped` =
+Top level: `schemaVersion` (`1`), `controllers` (the same token as the `X-ZK-Preview-Controllers` header: `skipped` =
 isolated render, `executed` = the project's controllers ran, `failed` = they failed and this
 listing comes from the isolated retry), `page`, then `components`, `undetermined`, `warnings`.
 
@@ -189,7 +188,7 @@ omitted rather than `null`.
 | `listen` | a `SelectorComposer`'s `@Listen` (S4), matched with ZK's own selector engine on the real tree | `detail` selector, `handler` |
 | `forwardComposer` | a `GenericForwardComposer`'s `onClick$id` (S5) | `handler` |
 | `composerMethod` | a `GenericComposer`'s plain `onX` method, on the `apply` component (S6b) | `handler` |
-| `code` | a listener object added in code (S7) — visible only when the code ran (`--isolation off`, or a `<zscript>`) | `detail` the class that declared it (a lambda's enclosing class) |
+| `code` | a listener object added in code (S7), including a composer adding itself to another component — visible only when the code ran (`--isolation off`) | `detail` the class that declared it (a lambda's enclosing class) |
 | `client` | `w:onClick` (S8) | `detail` script text |
 
 `handler` is `<declaring class>#<method>` (a superclass's method names the superclass) and
@@ -298,4 +297,6 @@ shasum -a 256 -c zk-preview-launcher-<version>.jar.sha256
 ## License
 
 Apache-2.0, per the repository [LICENSE](../LICENSE). The runnable jar embeds the
-`jakarta.servlet-api` and `javax.servlet-api` classes (both Apache-2.0 / EPL-2.0+GPL-2.0-CPE).
+`jakarta.servlet-api` and `javax.servlet-api` classes (both Apache-2.0 / EPL-2.0+GPL-2.0-CPE), and
+its nested `zkpreview-hooks.jar` embeds [ASM](https://asm.ow2.io/) 9.9.1 (BSD-3-Clause), relocated
+to `org.zkoss.zkpreview.hooks.asm`.
