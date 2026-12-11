@@ -88,6 +88,9 @@ def listenerFixtureClassesDir = layout.buildDirectory.dir('listener-fixture-clas
 
 test {
     useJUnitPlatform()
+    // Every engine's ScopedZkClassLoader stays reachable after the engine is closed, so the suite's
+    // heap grows with the number of engines it builds: ~220 of them fill Gradle's default 512m.
+    maxHeapSize = '1g'
     // Integration-style tests spawn mvn subprocesses / start real HTTP servers;
     // give them room on slower CI machines.
     systemProperty 'zkpreview.repoRoot', rootProject.projectDir.absolutePath
