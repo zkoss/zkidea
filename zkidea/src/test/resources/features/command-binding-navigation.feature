@@ -69,6 +69,40 @@ Feature: @command binding navigation in ZUL files
     When the user navigates on either command name "reload"
     Then the IDE navigates to the method "reload"
 
+  # ── Unquoted command names ─────────────────────────────────────────────────
+  # An unquoted name is an EL variable whose value names the command only at run time,
+  # so it reaches no method and is never an unresolved symbol. Completion still offers
+  # the command names and inserts the picked one in quotes.
+
+  Scenario: No navigation from an unquoted @command name
+    Given the binding expression "@command(saveItem)"
+    When the user navigates on the name "saveItem"
+    Then no navigation occurs
+
+  Scenario: No navigation from an unquoted @global-command name
+    Given the binding expression "@global-command(broadcast)"
+    When the user navigates on the name "broadcast"
+    Then no navigation occurs
+
+  Scenario: An unknown unquoted name is not an error
+    Given the binding expression "@command(nope)"
+    Then "nope" is not highlighted as an error
+
+  Scenario: Unquoted command arguments are not errors
+    Given the binding expression "@command(saveItem, index=each.index)"
+    Then neither "index" nor "each" is highlighted as an error
+
+  Scenario: No navigation from an unquoted before-guard name
+    Given the binding expression "@save(vm.value, before=validate)"
+    When the user navigates on the name "validate"
+    Then no navigation occurs
+    And  "validate" is not highlighted as an error
+
+  Scenario: A ViewModel property that holds the command name still navigates
+    Given the binding expression "@command(vm.value)"
+    When the user navigates on the property "value"
+    Then the IDE navigates to the getter "getValue"
+
   # ── Both @command and @global-command in one attribute ─────────────────────
   # ZK allows: onClick="@command('saveItem') @global-command('broadcast')"
 

@@ -35,6 +35,9 @@
   [T16] Ctrl+Click on 'broadcast'  in @command('broadcast')           → no navigation, red "Cannot resolve symbol" (#132)
   [T17] Ctrl+Click on 'saveItem'   in @global-command('saveItem')     → no navigation, not red (#132)
   [T18] Ctrl+Click on 'broadcast'  in before='broadcast' guard        → no navigation, red "Cannot resolve symbol" (#132)
+  [T19] Ctrl+Click on 'saveItem'   in @command(saveItem), unquoted    → no navigation, not red (#132)
+  [T20] Ctrl+Click on 'broadcast'  in @global-command(broadcast)      → no navigation, not red (#132)
+  [T21] 'nope' in @command(nope), unquoted                            → not red (#132)
 -->
 <zk>
   <window title="Command Binding Navigation" border="normal"
@@ -93,6 +96,11 @@
 
     <!-- T18: before/after run in the @command phases, so they name @Command methods -->
     <textbox value="@save(vm.value, before='broadcast')"/>
+
+    <!-- T19-T21: an unquoted name is an EL variable whose value is known only at run time -->
+    <button label="Unquoted command" onClick="@command(saveItem)"/>
+    <button label="Unquoted global command" onClick="@global-command(broadcast)"/>
+    <button label="Unquoted unknown command" onClick="@command(nope)"/>
 
   </window>
 </zk>
