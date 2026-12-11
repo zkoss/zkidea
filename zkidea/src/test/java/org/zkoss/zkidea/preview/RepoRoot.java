@@ -7,12 +7,12 @@ import java.io.File;
  * plugin's own project directory. Gradle passes it as {@code zkidea.repoRoot}; outside Gradle
  * (an IDE run) it is found by walking up to the directory that holds settings.gradle.
  */
-final class RepoRoot {
+public final class RepoRoot {
 
     private RepoRoot() {
     }
 
-    static File resolve(String relativePath) {
+    public static File resolve(String relativePath) {
         return new File(dir(), relativePath);
     }
 

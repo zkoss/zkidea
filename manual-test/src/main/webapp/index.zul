@@ -54,6 +54,13 @@
         <label style="color:gray; font-size:11px"
                value=" — missing class → silent no-op"/>
       </groupbox>
+
+      <groupbox mold="3d">
+        <caption label="issue #97 (no feature file)"/>
+        <a href="event-listeners.zul">event-listeners.zul</a>
+        <label style="color:gray; font-size:11px"
+               value=" — event listener gutter icons, popup, @Listen and forward warnings"/>
+      </groupbox>
     </vlayout>
   </window>
 </zk>

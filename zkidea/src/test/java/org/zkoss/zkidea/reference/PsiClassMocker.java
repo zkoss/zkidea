@@ -1,8 +1,11 @@
 package org.zkoss.zkidea.reference;
 
+import com.intellij.openapi.project.Project;
+import com.intellij.psi.JavaPsiFacade;
 import com.intellij.psi.PsiAnnotation;
 import com.intellij.psi.PsiAnnotationMemberValue;
 import com.intellij.psi.PsiClass;
+import com.intellij.psi.PsiConstantEvaluationHelper;
 import com.intellij.psi.PsiMethod;
 import com.intellij.psi.PsiModifier;
 import com.intellij.psi.PsiParameterList;
@@ -108,10 +111,7 @@ class PsiClassMocker {
             // @Command has String[] value(); use the first element if present.
             String[] values = cmd.value();
             if (values.length > 0 && !values[0].isEmpty()) {
-                PsiAnnotationMemberValue val = mock(PsiAnnotationMemberValue.class);
-                // getText() must return the value wrapped in double-quotes,
-                // matching the format that ZkCommandReference.getCommandName() strips.
-                lenient().when(val.getText()).thenReturn("\"" + values[0] + "\"");
+                PsiAnnotationMemberValue val = constantString(values[0]);
                 lenient().when(ann.findDeclaredAttributeValue("value")).thenReturn(val);
             } else {
                 lenient().when(ann.findDeclaredAttributeValue("value")).thenReturn(null);
@@ -127,5 +127,22 @@ class PsiClassMocker {
         }
 
         return annotations.toArray(new PsiAnnotation[0]);
+    }
+
+    /**
+     * Mocks an annotation value that IntelliJ's constant evaluator computes to {@code value},
+     * the way {@code AnnotationUtil.getStringAttributeValue} reads it: through the value's
+     * project, its {@link JavaPsiFacade} service and the constant evaluation helper.
+     */
+    static PsiAnnotationMemberValue constantString(String value) {
+        PsiAnnotationMemberValue memberValue = mock(PsiAnnotationMemberValue.class);
+        Project project = mock(Project.class);
+        JavaPsiFacade facade = mock(JavaPsiFacade.class);
+        PsiConstantEvaluationHelper helper = mock(PsiConstantEvaluationHelper.class);
+        lenient().when(memberValue.getProject()).thenReturn(project);
+        lenient().when(project.getService(JavaPsiFacade.class)).thenReturn(facade);
+        lenient().when(facade.getConstantEvaluationHelper()).thenReturn(helper);
+        lenient().when(helper.computeConstantExpression(memberValue)).thenReturn(value);
+        return memberValue;
     }
 }

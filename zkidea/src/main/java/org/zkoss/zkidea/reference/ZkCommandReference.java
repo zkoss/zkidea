@@ -1,8 +1,10 @@
 package org.zkoss.zkidea.reference;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 
+import com.intellij.codeInsight.AnnotationUtil;
 import com.intellij.codeInsight.lookup.LookupElement;
 import com.intellij.codeInsight.lookup.LookupElementBuilder;
 import com.intellij.icons.AllIcons;
@@ -50,7 +52,7 @@ public class ZkCommandReference extends PsiReferenceBase<XmlAttributeValue> {
             return null;
         }
         for (PsiMethod method : vmClass.getAllMethods()) {
-            if (commandName.equals(getCommandName(method, kind))) {
+            if (getCommandNames(method, kind).contains(commandName)) {
                 LOG.debug("ZkCommandReference.resolve: '" + commandName + "' → " + method.getName());
                 return method;
             }
@@ -80,10 +82,9 @@ public class ZkCommandReference extends PsiReferenceBase<XmlAttributeValue> {
                                                                         CommandKind kind) {
         List<LookupElementBuilder> variants = new ArrayList<>();
         for (PsiMethod method : psiClass.getAllMethods()) {
-            String cmdName = getCommandName(method, kind);
-            if (cmdName != null) {
-                String containingClassName = method.getContainingClass() != null
-                        ? method.getContainingClass().getName() : "";
+            String containingClassName = method.getContainingClass() != null
+                    ? method.getContainingClass().getName() : "";
+            for (String cmdName : getCommandNames(method, kind)) {
                 variants.add(LookupElementBuilder.create(cmdName)
                         .withIcon(AllIcons.Nodes.Method)
                         .withTypeText(kind.annotationLabel())
@@ -110,31 +111,36 @@ public class ZkCommandReference extends PsiReferenceBase<XmlAttributeValue> {
     }
 
     /**
-     * Returns the effective command name for a method if it is annotated for the given
-     * kind of command; otherwise returns {@code null}. A method annotated with both
-     * {@code @Command} and {@code @GlobalCommand} has a name under each.
+     * Returns the command names of the given kind that a method handles, or an empty list
+     * when it lacks that kind's annotation. A method annotated with both {@code @Command}
+     * and {@code @GlobalCommand} has names under each, read from each annotation's own value.
      * <p>
-     * Uses the annotation's explicit {@code value} attribute if present, otherwise
-     * falls back to the method name.
+     * ZK declares the annotation {@code value} as {@code String[]}: each listed name is a
+     * command name for the method, trimmed as ZK's {@code BinderImpl} does, and an annotation
+     * that lists no names uses the method name. Blank names are skipped, so
+     * {@code @Command("")} falls back to the method name; ZK itself registers such a method
+     * under the empty name.
      */
+    static List<String> getCommandNames(PsiMethod method, CommandKind kind) {
+        PsiAnnotation annotation = findCommandAnnotation(method, kind);
+        if (annotation == null) return Collections.emptyList();
+
+        List<String> names = new ArrayList<>();
+        PsiAnnotationMemberValue valueAttr = annotation.findDeclaredAttributeValue("value");
+        for (PsiAnnotationMemberValue element : AnnotationUtil.arrayAttributeValues(valueAttr)) {
+            String name = AnnotationUtil.getStringAttributeValue(element);
+            if (name != null && !name.isBlank()) {
+                names.add(name.trim());
+            }
+        }
+        return names.isEmpty() ? List.of(method.getName()) : names;
+    }
+
     @Nullable
-    static String getCommandName(PsiMethod method, CommandKind kind) {
+    private static PsiAnnotation findCommandAnnotation(PsiMethod method, CommandKind kind) {
         for (PsiAnnotation annotation : method.getAnnotations()) {
             if (kind.annotationName().equals(annotation.getQualifiedName())) {
-                PsiAnnotationMemberValue valueAttr = annotation.findDeclaredAttributeValue("value");
-                if (valueAttr != null) {
-                    String rawValue = valueAttr.getText();
-                    // Strip surrounding quotes from string literal
-                    if (rawValue.length() >= 2
-                            && (rawValue.startsWith("\"") || rawValue.startsWith("'"))) {
-                        rawValue = rawValue.substring(1, rawValue.length() - 1);
-                    }
-                    if (!rawValue.isEmpty() && !"null".equals(rawValue)) {
-                        return rawValue;
-                    }
-                }
-                // No explicit value — use method name
-                return method.getName();
+                return annotation;
             }
         }
         return null;

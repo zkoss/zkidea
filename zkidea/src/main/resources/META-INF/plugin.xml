@@ -375,6 +375,17 @@
           <completion.contributor language="XML" order="first"
                implementationClass="org.zkoss.zkidea.completion.CustomAttributesCompletionContributor" />
           <lookup.charFilter implementation="org.zkoss.zkidea.completion.CustomAttributesCharFilter" />
+          <!-- #97 -->
+          <codeInsight.lineMarkerProvider language="XML"
+               implementationClass="org.zkoss.zkidea.listener.ZulEventListenerLineMarkerProvider" />
+          <localInspection language="XML" shortName="ZkListenSelectorMatchesNothing"
+               displayName="@Listen selector matches no component" groupName="ZK"
+               enabledByDefault="true" level="WARNING"
+               implementationClass="org.zkoss.zkidea.listener.ListenSelectorMatchesNothingInspection" />
+          <localInspection language="XML" shortName="ZkForwardTargetNotFound"
+               displayName="forward target not found" groupName="ZK"
+               enabledByDefault="true" level="WARNING"
+               implementationClass="org.zkoss.zkidea.listener.ForwardTargetNotFoundInspection" />
      </extensions>
 
      <extensions defaultExtensionNs="com.intellij">

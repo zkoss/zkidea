@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Issue #97: event listener gutter icons, their popup, and the two warnings.
+  Manual check steps: tasks/97-manual-check.md (local to the developer).
+  Keep this page free of zscript, include, template, fulfill and EL ids: any of them
+  would let the page supply components at run time and silence both warnings.
+-->
+<zk xmlns:w="client">
+    <window id="orderWin" title="Order (SelectorComposer)" border="normal"
+            apply="com.example.plugin.test.listener.OrderComposer">
+        <hlayout>
+            <textbox id="keyword" placeholder="press Enter"/>
+            <button id="save" label="Save"/>
+            <button id="export" label="Export"
+                    onClick='Clients.showNotification("export")'/>
+            <button id="print" label="Print" w:onClick="window.print()"/>
+            <button id="help" label="Help">
+                <attribute name="onClick">Clients.showNotification("help");</attribute>
+            </button>
+            <button id="submitBtn" label="Submit" forward="onClick=orderWin.onSubmit"/>
+            <button id="delete" label="Delete" forward="onClick=lst.onDelete"/>
+        </hlayout>
+    </window>
+    <window id="legacyWin" title="Legacy (GenericForwardComposer)" border="normal"
+            apply="com.example.plugin.test.listener.LegacyComposer">
+        <hlayout>
+            <button id="cancel" label="Cancel"/>
+            <button id="ok" label="OK" forward="onClick=onSubmit"/>
+        </hlayout>
+    </window>
+    <window id="vmWin" title="MVVM" border="normal"
+            viewModel="@id('vm') @init('com.example.plugin.test.listener.OrderViewModel')">
+        <hlayout>
+            <button id="vmSave" label="Save" onClick="@command('save')"/>
+            <button id="vmRefresh" label="Refresh" onClick="@global-command('refresh')"/>
+        </hlayout>
+    </window>
+    <div id="dynamicArea" apply="${dynamicComposer}"/>
+</zk>

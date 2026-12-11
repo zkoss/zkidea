@@ -1,0 +1,19 @@
+<html>
+<body>
+Reports a <code>forward</code> attribute whose target names a component that the ZUL page cannot have, so the
+forwarded event goes nowhere.
+<p>A name is looked up among the ids of the component's own ID space and of every enclosing ID space;
+<code>a/b</code> looks <code>b</code> up in the ID space that <code>a</code> owns.</p>
+<p>Nothing is reported when the name may be defined at run time:</p>
+<ul>
+  <li>EL targets, absolute paths, <code>..</code>, and implicit objects such as <code>self</code> or
+      <code>spaceOwner</code>;</li>
+  <li>a page with <code>&lt;zscript&gt;</code> or a <code>&lt;?variable-resolver?&gt;</code>, or a name declared in an
+      enclosing <code>&lt;custom-attributes&gt;</code> or <code>&lt;variables&gt;</code>;</li>
+  <li>an <code>&lt;include&gt;</code>, <code>&lt;template&gt;</code>, macro component, <code>fulfill</code> or an id
+      written as EL or a binding in a searched ID space.</li>
+</ul>
+<p>Example: <code>&lt;button forward="onClick=lst.onDelete"/&gt;</code> is reported on <code>lst</code> when no
+component of that id exists.</p>
+</body>
+</html>

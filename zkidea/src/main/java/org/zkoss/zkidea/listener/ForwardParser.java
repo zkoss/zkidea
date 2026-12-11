@@ -1,0 +1,135 @@
+package org.zkoss.zkidea.listener;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Optional;
+
+import com.intellij.openapi.util.TextRange;
+import org.jetbrains.annotations.Nullable;
+
+/**
+ * Reads a {@code forward} attribute value the way ZK's {@code ComponentsCtrl.applyForward}
+ * does (design rule R8), without evaluating anything:
+ * <ol>
+ *   <li>items are separated by {@code ,} outside {@code '...'} and brackets;</li>
+ *   <li>an item without {@code =} forwards {@code onClick}; an empty right side forwards the
+ *       original event;</li>
+ *   <li>event data, {@code (...)} outside {@code {...}}, is dropped;</li>
+ *   <li>the last {@code .} splits the target path from the target event; without a path the
+ *       event goes to the default target.</li>
+ * </ol>
+ * Ranges are offsets in the value text, not in the attribute.
+ */
+final class ForwardParser {
+
+    private static final String DEFAULT_EVENT = "onClick";
+    private static final char EVENT_SEPARATOR = '=';
+    private static final char PATH_SEPARATOR = '.';
+    private static final char QUOTE = '\'';
+    private static final char ESCAPE = '\\';
+    private static final char DATA_START = '(';
+    private static final char DATA_END = ')';
+    private static final char EL_START = '{';
+    private static final char EL_END = '}';
+
+    private ForwardParser() {
+    }
+
+    static List<ForwardSpec> parse(String value) {
+        List<ForwardSpec> specs = new ArrayList<>();
+        for (TextRange item : ValueText.splitItems(value)) {
+            parseItem(value, item).ifPresent(specs::add);
+        }
+        return specs;
+    }
+
+    private static Optional<ForwardSpec> parseItem(String value, TextRange item) {
+        if (item.isEmpty()) {
+            return Optional.empty();
+        }
+        int separator = value.indexOf(EVENT_SEPARATOR, item.getStartOffset());
+        if (separator < 0 || separator >= item.getEndOffset()) {
+            return Optional.of(targetOf(DEFAULT_EVENT, value, item));
+        }
+        String orgEvent = ValueText.trim(value, new TextRange(item.getStartOffset(), separator))
+                .substring(value);
+        TextRange condition = unquote(value,
+                ValueText.trim(value, new TextRange(separator + 1, item.getEndOffset())));
+        if (condition.isEmpty()) {
+            return Optional.of(new ForwardSpec(orgEvent, null, orgEvent));
+        }
+        return Optional.of(targetOf(orgEvent, value, condition));
+    }
+
+    private static ForwardSpec targetOf(String orgEvent, String value, TextRange condition) {
+        TextRange target = withoutEventData(value, condition);
+        int dot = value.lastIndexOf(PATH_SEPARATOR, target.getEndOffset() - 1);
+        if (dot < target.getStartOffset()) {
+            return new ForwardSpec(orgEvent, null, target.substring(value));
+        }
+        String targetEvent = ValueText.trim(value, new TextRange(dot + 1, target.getEndOffset()))
+                .substring(value);
+        TextRange pathRange = ValueText.trim(value, new TextRange(target.getStartOffset(), dot));
+        TargetPath path = pathRange.isEmpty()
+                ? null : new TargetPath(pathRange.substring(value), pathRange);
+        return new ForwardSpec(orgEvent, path, targetEvent);
+    }
+
+    /** Drops {@code (data)}: the first {@code (} outside {@code {...}} that a {@code )} follows. */
+    private static TextRange withoutEventData(String value, TextRange condition) {
+        int end = condition.getEndOffset();
+        int lastDataEnd = value.lastIndexOf(DATA_END, end - 1);
+        int offset = condition.getStartOffset();
+        while (offset < end) {
+            char character = value.charAt(offset);
+            if (character == DATA_START && lastDataEnd > offset) {
+                return ValueText.trim(value, new TextRange(condition.getStartOffset(), offset));
+            }
+            if (character == ESCAPE) {
+                offset++;
+            } else if (character == EL_START) {
+                offset = elEnd(value, offset, end);
+            }
+            offset++;
+        }
+        return condition;
+    }
+
+    /** Returns the offset of the {@code }} that closes the {@code {} at {@code start}. */
+    private static int elEnd(String value, int start, int end) {
+        int depth = 0;
+        for (int offset = start + 1; offset < end; offset++) {
+            char character = value.charAt(offset);
+            if (character == EL_START) {
+                depth++;
+            } else if (character == EL_END && --depth < 0) {
+                return offset;
+            }
+        }
+        return end;
+    }
+
+    private static TextRange unquote(String value, TextRange range) {
+        boolean quoted = range.getLength() > 1
+                && value.charAt(range.getStartOffset()) == QUOTE
+                && value.charAt(range.getEndOffset() - 1) == QUOTE;
+        return quoted
+                ? new TextRange(range.getStartOffset() + 1, range.getEndOffset() - 1) : range;
+    }
+
+    /**
+     * One forward: {@code orgEvent} of the component is sent as {@code targetEvent} to the
+     * component that {@code path} names, or to the default target when {@code path} is null.
+     */
+    record ForwardSpec(String orgEvent, @Nullable TargetPath path, String targetEvent) {
+    }
+
+    /** The target path as written, and where it is in the value. */
+    record TargetPath(String text, TextRange range) {
+        private static final String EL_PREFIX = "${";
+
+        boolean isEl() {
+            return text.contains(EL_PREFIX);
+        }
+    }
+}
