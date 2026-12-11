@@ -193,7 +193,7 @@ Methods other than `GET` and `HEAD` return `405` with an `Allow: GET, HEAD` head
 
 **R5 — A genuinely missing file returns `404`** with a fixed plain-text body that lists the
 endpoints the server answers, for a caller that guessed a wrong path. The body is the same for every
-path this route does not serve (missing, a directory, refused by S1–S5), never repeats the request
+path this route does not serve (missing, a directory, refused by S1, S2, S4 or S5), never repeats the request
 and never names the docroot, so it reveals nothing about what exists. (It was empty until the
 launcher was made self-describing for agents.)
 

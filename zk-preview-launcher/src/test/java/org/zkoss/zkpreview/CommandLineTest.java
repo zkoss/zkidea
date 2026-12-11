@@ -132,8 +132,7 @@ class CommandLineTest {
     void refusesAnIsolationThatIsNeitherOnNorOff() {
         UsageException e = refused("--classpath", "a.jar", "--webapp", "/w", "--isolation", "maybe");
 
-        assertEquals("Invalid --isolation value 'maybe'. Expected one of: on, off (true/false accepted).",
-                e.getMessage());
+        assertEquals("--isolation expects on or off (true/false accepted), got 'maybe'", e.getMessage());
     }
 
     @Test

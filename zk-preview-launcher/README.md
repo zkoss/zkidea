@@ -79,8 +79,8 @@ value may be empty or start with a dash.
 | `1` | any other startup failure, such as no ZK core jar or an unreadable `--classpath-file` | a stack trace on stderr |
 
 No error case prints `PREVIEW_PORT=`. One startup failure does not exit: when `--port` is already
-taken, the stack trace is printed but threads ZK started keep the process alive, so time out
-waiting for the port line rather than waiting for an exit. The reason is the **last** stderr line so that a caller
+taken, the `BindException` is printed but a non-daemon thread started before the bind keeps the
+process alive, so time out waiting for the port line rather than waiting for an exit. The reason is the **last** stderr line so that a caller
 keeping only the tail of stderr, as the IntelliJ plugin does, still sees it.
 
 **Endpoints:**

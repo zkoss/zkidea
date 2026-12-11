@@ -28,27 +28,27 @@ final class CommandLine {
 
     /** What a flag's value must look like. */
     private enum ValueForm {
-        TEXT, PORT, POSITIVE_SECONDS, PROCESS_ID, ON_OFF;
+        TEXT("any text"),
+        PORT("a TCP port number from 0 to " + MAX_PORT),
+        POSITIVE_SECONDS("a positive number of seconds"),
+        PROCESS_ID("a process id (a positive number)"),
+        ON_OFF("on or off (true/false accepted)");
 
-        void check(Option option, String value) {
-            switch (this) {
-                case TEXT -> { }
-                case PORT -> requireThat(isIntegerWithin(value, 0, MAX_PORT), option,
-                        "a TCP port number from 0 to " + MAX_PORT, value);
-                // Trimmed, as Main.controllerPolicy has always parsed it.
-                case POSITIVE_SECONDS -> requireThat(isIntegerWithin(value.trim(), 1, Integer.MAX_VALUE), option,
-                        "a positive number of seconds", value);
-                case PROCESS_ID -> requireThat(isPositiveLong(value), option,
-                        "a process id (a positive number)", value);
-                case ON_OFF -> checkIsolation(value);
-                default -> throw new AssertionError("unhandled value form " + this);
-            }
+        private final String expected;
+
+        ValueForm(String expected) {
+            this.expected = expected;
         }
 
-        private static void requireThat(boolean valid, Option option, String expected, String value) {
-            if (!valid) {
-                throw new UsageException(option.flag() + " expects " + expected + ", got '" + value + "'");
-            }
+        boolean accepts(String value) {
+            return switch (this) {
+                case TEXT -> true;
+                case PORT -> isIntegerWithin(value, 0, MAX_PORT);
+                // Trimmed, as Main.controllerPolicy has always parsed it.
+                case POSITIVE_SECONDS -> isIntegerWithin(value.trim(), 1, Integer.MAX_VALUE);
+                case PROCESS_ID -> isPositiveLong(value);
+                case ON_OFF -> isIsolationSwitch(value);
+            };
         }
 
         private static boolean isIntegerWithin(String value, int min, int max) {
@@ -69,11 +69,12 @@ final class CommandLine {
         }
 
         /** {@link IsolationMode#parse} stays the one definition of the accepted spellings. */
-        private static void checkIsolation(String value) {
+        private static boolean isIsolationSwitch(String value) {
             try {
                 IsolationMode.parse(value);
+                return true;
             } catch (IllegalArgumentException e) {
-                throw new UsageException(e.getMessage());
+                return false;
             }
         }
     }
@@ -185,7 +186,7 @@ final class CommandLine {
         for (int i = 0; i < args.length; i += 2) {
             Option option = optionAt(args, i);
             String value = valueOf(option, args, i + 1);
-            option.form.check(option, value);
+            requireForm(option, value);
             values.put(option.name, value);
         }
         requirePresent(values);
@@ -206,6 +207,12 @@ final class CommandLine {
             throw new UsageException(option.flag() + " needs a value: " + option.valuePlaceholder);
         }
         return args[index];
+    }
+
+    private static void requireForm(Option option, String value) {
+        if (!option.form.accepts(value)) {
+            throw new UsageException(option.flag() + " expects " + option.form.expected + ", got '" + value + "'");
+        }
     }
 
     private static void requirePresent(Map<String, String> values) {
