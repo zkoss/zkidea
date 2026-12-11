@@ -110,10 +110,13 @@ class ZulPreviewLauncherSeamTest {
 
         Path webapp = RepoRoot.resolve("manual-test/src/main/webapp").toPath();
 
-        // The production command builder, so the real launcher proves the --classpath-file handoff (#75).
+        // The production command builder, so the real launcher proves the --classpath-file handoff (#75)
+        // and accepts every flag the plugin passes: it refuses an unknown one instead of starting.
         List<String> command = new ArrayList<>(List.of(javaExecutable()));
         command.addAll(ZulPreviewServerService.launcherParameters(
-                launcherJar.toPath(), classpathFile, webapp, List.of()));
+                launcherJar.toPath(), classpathFile, webapp, ZulPreviewServerService.reportArguments(
+                        "ZKIdea 2.0.0", "IntelliJ IDEA 2023.3 (IC-233.11799)", "Maven", "WAR webapp",
+                        "zk-10.0.0.jar [24 classpath entries]")));
         ProcessBuilder pb = new ProcessBuilder(command);
         pb.redirectErrorStream(true);
         serverProcess = pb.start();

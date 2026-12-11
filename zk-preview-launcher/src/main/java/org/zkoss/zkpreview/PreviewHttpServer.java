@@ -30,12 +30,14 @@ import java.util.regex.Pattern;
  *       navigation a "not found in this docroot" card; a page that navigated away during its
  *       first paint -> a {@code 302} to another {@code .zul} of this origin, else a notice card
  *       naming the target (#68)</li>
+ *   <li>{@code GET *.zul?listeners=json} -> the same render, answered with the page's event
+ *       listeners as JSON instead of its HTML</li>
  *   <li>{@code GET /zkau/web/*} -> resource (extendlet-processed JS/CSS)</li>
  *   <li>{@code POST /zkau} -> benign AU stub (first paint never issues an AU round-trip)</li>
  *   <li>{@code GET|HEAD <anything else>} -> a regular file from the {@code --webapp} docroot,
  *       confined to it; other methods on such a file get {@code 405}</li>
  *   <li>anything left -> {@code 404}: a card saying nothing is served there for a document
- *       navigation (#68), else an empty body</li>
+ *       navigation (#68), else {@link #NOT_FOUND_BODY}</li>
  * </ul>
  *
  * <p>Order is precedence, and the docroot route is deliberately last: a {@code .zul} is always
@@ -61,6 +63,23 @@ public final class PreviewHttpServer {
 
     /** Names the target of a redirect the preview explained instead of following (#68). */
     private static final String REDIRECT_HEADER = "X-ZK-Preview-Redirect";
+
+    /** The query parameter that asks a {@code .zul} for its listener listing, and its one format. */
+    private static final String LISTENERS_PARAMETER = "listeners";
+    private static final String LISTENERS_FORMAT = "json";
+    private static final String JSON_CONTENT_TYPE = "application/json;charset=UTF-8";
+
+    /**
+     * The docroot route's one 404 body, for a missing file and a refused path alike: it names what
+     * this server answers, for a caller that guessed a wrong path, and is constant so that it says
+     * nothing about the request (see {@link #staticFile}).
+     */
+    private static final byte[] NOT_FOUND_BODY = ("Not found. This server answers:\n"
+            + "  GET /<path>.zul                  a rendered ZUL page\n"
+            + "  GET /<path>.zul?listeners=json   that page's event listeners as JSON\n"
+            + "  GET /zkau/web/*                  ZK's own JavaScript and CSS\n"
+            + "  GET /<any other path>            a regular file under the --webapp docroot\n"
+            + "Run the launcher with --help for details.\n").getBytes(StandardCharsets.UTF_8);
 
     private final HttpServer httpServer;
     private final ExecutorService executor;
@@ -144,6 +163,11 @@ public final class PreviewHttpServer {
     }
 
     private void handleZulPage(HttpExchange exchange, String path) throws IOException {
+        Optional<String> listingFormat = queryParameter(exchange, LISTENERS_PARAMETER);
+        if (listingFormat.isPresent()) {
+            handleListenerListing(exchange, path, listingFormat.get());
+            return;
+        }
         RenderResult r = engine.renderZul(path, requestHeaders(exchange));
         noStore(exchange);
         reportControllers(exchange, r);
@@ -168,6 +192,48 @@ public final class PreviewHttpServer {
                     withConfigNotice(ErrorPageRenderer.render(r.getError(), reportEnv, readZulSource(path)),
                             engine.configWarning()).getBytes(StandardCharsets.UTF_8));
         }
+    }
+
+    /**
+     * {@code ?listeners=json}: the page's event listeners for an agent to read (README.md has the
+     * schema). Same no-store and controller headers as the page, and the same plain-text 404 for a
+     * missing page; a render failure is answered with {@link RenderResult#toJson()}, the structured
+     * error the HTML error page is built from. Any other format is refused rather than answered
+     * with the page, which a caller expecting JSON would misread.
+     */
+    private void handleListenerListing(HttpExchange exchange, String path, String format) throws IOException {
+        if (!LISTENERS_FORMAT.equals(format)) {
+            String refusal = "unsupported listener format '" + format + "'; use ?listeners=json\n";
+            send(exchange, 400, "text/plain;charset=UTF-8", refusal.getBytes(StandardCharsets.UTF_8));
+            return;
+        }
+        RenderResult r = engine.renderListeners(path, requestHeaders(exchange));
+        noStore(exchange);
+        reportControllers(exchange, r);
+        if (r.isNotServed()) {
+            send(exchange, r.getNotServedStatus(), "text/plain;charset=UTF-8", notServedBody(r));
+        } else if (r.isSuccess()) {
+            send(exchange, HTTP_OK, JSON_CONTENT_TYPE, r.getListing().getBytes(StandardCharsets.UTF_8));
+        } else {
+            send(exchange, 500, JSON_CONTENT_TYPE, r.toJson().getBytes(StandardCharsets.UTF_8));
+        }
+    }
+
+    /** The first value of a query parameter, percent-decoded; empty when the request has none. */
+    private static Optional<String> queryParameter(HttpExchange exchange, String name) {
+        String query = exchange.getRequestURI().getRawQuery();
+        if (query == null) {
+            return Optional.empty();
+        }
+        for (String pair : query.split("&")) {
+            int eq = pair.indexOf('=');
+            String key = eq < 0 ? pair : pair.substring(0, eq);
+            if (name.equals(key)) {
+                String encodedValue = eq < 0 ? "" : pair.substring(eq + 1);
+                return Optional.of(java.net.URLDecoder.decode(encodedValue, StandardCharsets.UTF_8));
+            }
+        }
+        return Optional.empty();
     }
 
     /** A page served by this handler, with the project zk.xml notice when there is one (#81). */
@@ -236,13 +302,14 @@ public final class PreviewHttpServer {
     /**
      * The answer for a path nothing serves. A document navigation -- the previewed page sent the pane
      * here, by a link, a form or a redirect -- gets a card saying so instead of Chromium's own "page
-     * can't be found" (#68); any other request keeps the empty 404, so a missing image stays a
-     * broken image. The card names only the request path, so a refused path and a missing one read
+     * can't be found" (#68); any other request gets the plain-text {@link #NOT_FOUND_BODY}, so a
+     * missing image stays a broken image and a caller that guessed a wrong path learns the
+     * endpoints. The card names only the request path, so a refused path and a missing one read
      * the same.
      */
     private static void sendNothingServed(HttpExchange exchange) throws IOException {
         if (!isDocumentNavigation(exchange)) {
-            send(exchange, HTTP_NOT_FOUND, "text/plain;charset=UTF-8", new byte[0]);
+            send(exchange, HTTP_NOT_FOUND, "text/plain;charset=UTF-8", NOT_FOUND_BODY);
             return;
         }
         String path = Objects.requireNonNullElse(exchange.getRequestURI().getPath(), "");
@@ -259,8 +326,9 @@ public final class PreviewHttpServer {
 
     /**
      * Resolves a request path to a regular file inside the docroot, or {@code null} for anything
-     * that must not be served -- which this server answers as a plain 404, disclosing nothing about
-     * whether the path exists, is a directory, or was refused on principle.
+     * that must not be served -- which this server answers with the same 404 for all of them
+     * ({@link #sendNothingServed}), disclosing nothing about whether the path exists, is a
+     * directory, or was refused on principle.
      *
      * <p>Until this method existed, no request path was ever resolved against the filesystem, so
      * traversal was impossible by construction. That accidental safety is gone, and everything

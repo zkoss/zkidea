@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- ListenerListingTest: each composer kind, @Listen clause forms, and classes that cannot be read. -->
+<zk>
+    <window id="plainWin" apply="com.example.zkpreview.listeners.PlainComposer"/>
+    <window id="directWin" apply="com.example.zkpreview.listeners.DirectComposer"/>
+    <window id="clauseWin" apply="com.example.zkpreview.listeners.ClauseComposer">
+        <button id="first" label="First"/>
+        <button id="second" label="Second"/>
+    </window>
+    <window id="nestWin" apply="com.example.zkpreview.listeners.NestedForwardComposer">
+        <window id="innerWin">
+            <button id="inner" label="Inner"/>
+        </window>
+    </window>
+    <div id="orphanArea" apply="com.example.zkpreview.listeners.OrphanComposer"/>
+    <div id="corruptArea" apply="com.example.zkpreview.listeners.Corrupt"/>
+</zk>

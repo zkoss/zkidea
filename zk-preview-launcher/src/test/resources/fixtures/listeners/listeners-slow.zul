@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- ListenerListingTest: with controllers on, this ViewModel overruns the budget. -->
+<zk>
+    <window id="slowWin"
+            viewModel="@id('vm') @init('com.example.zkpreview.listeners.SlowViewModel')">
+        <button id="go" label="Go" onClick="@command('go')"/>
+    </window>
+</zk>

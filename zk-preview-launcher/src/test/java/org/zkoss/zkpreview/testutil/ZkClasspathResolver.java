@@ -34,6 +34,7 @@ public final class ZkClasspathResolver {
 
     private static volatile Resolution cachedJakarta;
     private static volatile Resolution cachedJavax;
+    private static final java.util.Map<String, Resolution> cachedManualTestVersions = new java.util.HashMap<>();
 
     /** Jakarta variant (ZK 10.1.0-jakarta): resolved against the in-repo manual-test/pom.xml. Memoized per JVM. */
     public static synchronized Resolution resolveJakarta() {
@@ -43,6 +44,22 @@ public final class ZkClasspathResolver {
             return cachedJakarta = skip("manual-test/pom.xml not found at " + pom.getAbsolutePath());
         }
         return cachedJakarta = runMvnBuildClasspath(pom, false);
+    }
+
+    /**
+     * The in-repo manual-test/pom.xml with its {@code zk.version} property overridden, for tests
+     * that must run on one exact ZK release ({@link #resolveJavax()} picks whatever 9.x the machine
+     * has). Memoized per version and JVM.
+     */
+    public static synchronized Resolution resolveManualTest(String zkVersion) {
+        Resolution cached = cachedManualTestVersions.get(zkVersion);
+        if (cached != null) return cached;
+        File pom = new File(repoRoot(), "manual-test/pom.xml");
+        Resolution r = pom.isFile()
+                ? runMvnBuildClasspath(pom, List.of("-Dzk.version=" + zkVersion))
+                : skip("manual-test/pom.xml not found at " + pom.getAbsolutePath());
+        cachedManualTestVersions.put(zkVersion, r);
+        return r;
     }
 
     /**
@@ -92,6 +109,10 @@ public final class ZkClasspathResolver {
     }
 
     private static Resolution runMvnBuildClasspath(File pom, boolean online) {
+        return runMvnBuildClasspath(pom, List.of());
+    }
+
+    private static Resolution runMvnBuildClasspath(File pom, List<String> extraArgs) {
         File mvn = findMvn();
         if (mvn == null) {
             return skip("mvn executable not found on PATH");
@@ -102,6 +123,7 @@ public final class ZkClasspathResolver {
                     mvn.getAbsolutePath(), "-f", pom.getAbsolutePath(),
                     "dependency:build-classpath",
                     "-Dmdep.outputFile=" + cpFile.toAbsolutePath(), "-q"));
+            cmd.addAll(extraArgs);
             ProcessBuilder pb = new ProcessBuilder(cmd);
             pb.redirectErrorStream(true);
             Process p = pb.start();

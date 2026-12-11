@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- ListenerListingTest: what the listing says about classes and values it cannot read. -->
+<zk>
+    <window id="missingTypeWin" apply="com.example.zkpreview.listeners.MissingTypeComposer">
+        <button id="btn" label="Button"/>
+    </window>
+    <div id="neverCompiledArea" apply="com.example.zkpreview.listeners.NeverCompiled"/>
+    <window id="exprVmWin" viewModel="@id('vm') @init(vmFactory)">
+        <button id="exprVmBtn" label="Go" onClick="@command('go')"/>
+        <button id="exprCmdBtn" label="Go" onClick="@command(vm.next)"/>
+    </window>
+</zk>

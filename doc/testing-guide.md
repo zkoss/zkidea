@@ -63,6 +63,22 @@ learn a new test or verification lesson, add it to the matching section.
   `new ForbiddenLoadTracker(List.of("org.zkoss.zkpreview.testcanary."))`, as `StructuredFailureTest`
   does. With a null tracker, the canary class loads from the parent classloader and
   `zscript-missing-class.zul` renders a green 200 page instead of the error page. See `RenderErrorPageHttpTest`.
+- **To prove a class is never loaded, keep it off the test JVM's classpath.** The `testcanary`
+  classes sit on the test classpath, so in-process tests reach them through the scoped loader's
+  parent and need a `ForbiddenLoadTracker` to tell. The `?listeners=json` fixtures instead live in
+  their own `listenerFixtures` sourceSet and reach a render only through its classpath (as a
+  project's `target/classes` would), so the tracker's empty list and the static-initializer probe
+  measure the code under test. Pair the empty list with a control in which the same tracker does
+  record loads (controllers on), and let a probe signal through a system property, since its
+  class lives in another classloader.
+- **Pin the ZK release when the claim names one.** `Variants.both()` takes whatever 9.x
+  `zk9support` resolves (9.6.6 EE here), not 9.6.0.2. A test that must cover exact releases uses
+  `ZkClasspathResolver.resolveManualTest(version)` (`Variants.listenerMatrix()`), which overrides
+  `zk.version` in `manual-test/pom.xml`.
+- **"Rendered HTML unchanged" needs a measured noise floor.** Two renders of the same page with the
+  same jar differ in the desktop id (`dt:'…'`) and the four-character component-uuid prefix. Diff
+  baseline against baseline first, normalize exactly what differs there, then diff baseline against
+  the change; anything left is real.
 - **Use a real-world corpus as the gate, not only hand-written fixtures.** Rendering every ZUL under
   `manual-test`, and cross-checking with `validate-zul.py`, caught a case (an annotation-shaped
   `templateURI` treated as a literal path) that no hand-written fixture anticipated. When you define an

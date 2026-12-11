@@ -37,13 +37,19 @@ java -jar zk-preview-launcher-<version>.jar \
      [--isolation on|off] [--controller-timeout <seconds>]
 ```
 
+`java -jar zk-preview-launcher-<version>.jar --help` (or `-h`) prints the short form of this
+section, generated from the same flag table the launcher parses with, and exits `0` without
+starting a server. The table below adds the detail.
+
 | Flag | Required | Meaning |
 |---|---|---|
-| `--classpath` | yes | Jars (and resource-root directories) forming the ZK runtime. Separated by the platform path separator: `:` on Unix, `;` on Windows. |
+| `--classpath` | yes, or `--classpath-file` | Jars (and resource-root directories) forming the ZK runtime. Separated by the platform path separator: `:` on Unix, `;` on Windows. |
+| `--classpath-file` | yes, or `--classpath` | A UTF-8 file with one classpath entry per line, so paths with spaces or backslashes need no quoting. Wins when both are given. Exists because a large classpath overflows the Windows 32767-character command-line limit. |
 | `--webapp` | yes | The document root. Requested `.zul` paths are resolved against it. |
 | `--port` | no | TCP port, `0` (default) for an ephemeral one. Always bound to `127.0.0.1`. |
 | `--isolation` | no | `on` (default) keeps the isolation hooks in place: no Composer, no ViewModel, dimmed placeholders. `off` runs the previewed project's real controllers — it **executes arbitrary project code** from `--classpath`, so it is opt-in and never used by the IntelliJ plugin. Also settable process-wide as `-Dzkpreview.isolation=false`, but the two are not equivalent: the property is the raw hooks-level switch the isolation canary tests rely on, so it runs the controllers with **no** `--controller-timeout` budget and **no** fail-soft isolated retry, and reports them as `executed` even when the render died inside one. `--isolation off` is the supported route that adds both. |
 | `--controller-timeout` | no | Wall-clock budget for a render with `--isolation off`, in seconds (default `10`). On expiry the render is retried isolated. It bounds the **whole** render, not controller time alone — the two are inseparable inside one `service` call. Ignored when isolation is on, so an isolated render can never newly time out. |
+| `--parent-pid` | no | Exit when the process with this id exits. The IntelliJ plugin passes its own pid, so the helper JVM does not outlive an IDE that was stopped without closing the project. |
 | `--report-plugin`, `--report-ide`, `--report-build`, `--report-layout`, `--report-zkjars` | no | Cosmetic. They populate an environment block on the generated error page. Omit them all and the block is simply left out — the supported standalone case. |
 
 **stdout handshake.** Once the server is bound, and only then, the process prints exactly:
@@ -54,19 +60,40 @@ PREVIEW_PORT=<n>
 
 then blocks until killed. Wait for that line before issuing a request; parse the port from it
 rather than assuming the one you asked for (`--port 0` picks its own). It responds to `SIGTERM`
-via a shutdown hook.
+via a shutdown hook. Apart from the `--help` text the launcher writes nothing else to stdout, but a
+logger on `--classpath` may (ZK EE's evaluation notice does), so match the line instead of reading
+the first one.
+
+**Arguments are checked strictly.** An unknown flag (`--isolaton`), an argument that is not a flag,
+a flag with no value after it, a value of the wrong form (`--port abc`, `--port 70000`,
+`--controller-timeout 0`, `--parent-pid self`, `--isolation maybe`) and a missing `--webapp` or
+classpath are all refused before anything starts. A repeated flag keeps its last value, and a
+value may be empty or start with a dash.
+
+**Exit codes:**
+
+| Code | When | Output |
+|---|---|---|
+| `0` | `--help` / `-h` | the usage text on stdout |
+| `2` | a usage error, as above | the usage text, then a last line `error: <reason>`, on stderr; nothing on stdout |
+| `1` | any other startup failure, such as no ZK core jar or an unreadable `--classpath-file` | a stack trace on stderr |
+
+No error case prints `PREVIEW_PORT=`. One startup failure does not exit: when `--port` is already
+taken, the `BindException` is printed but a non-daemon thread started before the bind keeps the
+process alive, so time out waiting for the port line rather than waiting for an exit. The reason is the **last** stderr line so that a caller
+keeping only the tail of stderr, as the IntelliJ plugin does, still sees it.
 
 **Endpoints:**
 
 | Request | Response |
 |---|---|
 | `GET /<path>.zul` | `200 text/html` — the rendered first paint. On failure, `500 text/html` carrying a formatted error page (phase, message, `file:line`, collapsible stack trace). |
+| `GET /<path>.zul?listeners=json` | `200 application/json` — the page's event listeners, from the same render (same mode, budget and retry); see [Listener listing](#listener-listing-listenersjson). On failure, `500 application/json` with the structured error `{"status":"FAILURE","error":{…}}`; a missing page is the same `404 text/plain` as above. Any other `listeners=` value is `400`. |
 | `GET /zkau/web/*` | ZK's own JS/CSS, extendlet-processed. |
 | `POST /zkau` | A benign stub. The first paint never issues an AU round-trip. |
-| anything else | `404 text/plain` — including a non-`.zul` path. |
+| `GET /<any other path>` | The regular file at that path under `--webapp`. Otherwise `404 text/plain` with a fixed body listing the endpoints above. The body is the same for a missing file, a directory and a path refused for leaving the docroot, and it never repeats the request or names the docroot. A browser's document navigation (`Sec-Fetch-Dest: document`) gets an HTML card naming the path instead. |
 
-**Deliberately not supported**, so please don't build on them: stdin, `--help`, and any exit-code
-contract beyond "non-zero if startup fails".
+**Deliberately not supported**, so please don't build on it: stdin.
 
 ## Choosing `--webapp`
 
@@ -117,7 +144,8 @@ process fails loudly on startup and never prints a port — check the stderr tai
 
 ## What renders, and what does not
 
-The launcher produces the **first paint, with no ViewModel and no Composer**. That means bound
+The launcher produces the **first paint, with no ViewModel and no Composer** — their classes are
+never even loaded (`?listeners=json` reads them as class files). That means bound
 values appear as dimmed placeholder text, model-bound `<grid>`/`<listbox>`/`<tree>` show placeholder
 rows, and nothing needing a server round-trip (clicks, paging, sorting) happens.
 
@@ -142,6 +170,90 @@ roots on `--classpath`. Client-side `w:` handlers also run.
 The full list is L-1…L-15 in [../doc/zul_preview_spec.md](../doc/zul_preview_spec.md) §4 — read it
 before reporting a rendering difference as a bug. L-15 is the one that bites a long-lived caller:
 classes are read once per helper JVM, so a rebuild is invisible until the process restarts.
+
+## Listener listing (`?listeners=json`)
+
+Answers "what runs when this component fires an event?" for an agent that has no IDE. The
+launcher renders the page as usual and reads the listeners off the rendered component tree, so
+templates, includes and `if`/`forEach` are already expanded — but only the branch this render
+took is visible. Composer and ViewModel classes are **read as class files (with a relocated ASM),
+never loaded**, so the isolation promise above holds while listing: no static initializer runs,
+and a method signature naming a class missing from `--classpath` costs nothing. Only ZK's and the
+JDK's own classes are loaded, to learn which ZK base class a composer extends.
+
+```json
+{"schemaVersion":1,"controllers":"skipped","page":"/order.zul",
+ "components":[
+  {"tag":"button","id":"save","idPath":"/orderWin/save","treePath":"/window[0]/hlayout[0]/button[1]",
+   "listeners":[
+    {"event":"onClick","source":"listen","detail":"#save",
+     "handler":"com.acme.OrderComposer#doSave","handlerLine":17}]}],
+ "undetermined":[{"on":"/legacyWin","reason":"addEventListenerCall","detail":"com.acme.LegacyComposer#doAfterCompose"}],
+ "warnings":[{"kind":"listenSelectorMatchesNothing","detail":"#sav","subject":"com.acme.OrderComposer#submit"}]}
+```
+
+Top level: `schemaVersion` (`1`), `controllers` (the same token as the `X-ZK-Preview-Controllers` header: `skipped` =
+isolated render, `executed` = the project's controllers ran, `failed` = they failed and this
+listing comes from the isolated retry), `page`, then `components`, `undetermined`, `warnings`.
+
+Only components with at least one listener are listed, in document order. Optional fields are
+omitted rather than `null`.
+
+| Component field | Meaning |
+|---|---|
+| `tag` | ZUL tag name |
+| `id`, `idPath` | only when the component has an id; `idPath` is ZK's `Path.getPath` (`/orderWin/save`) |
+| `treePath` | always: tag and **0-based index among all component children** per level, from the page root (`button[1]` is the second child, not the second button). `<zk>`, `<attribute>`, `<template>` and other non-components are not counted. |
+| `line` | the ZUL line the start tag **ends** on; present only when ZK recorded one, i.e. on a component that also carries a binding annotation |
+
+| `source` | Declared by | Other row fields |
+|---|---|---|
+| `zscript` | `onClick="…"` or `<attribute name="onClick">` (S1) | `detail` script text, `line` where it starts (the start tag's last line, or the `<attribute>` element's) |
+| `command`, `global-command` | `@command('x')`, `@global-command('x')` (S2) | `detail` command name; `handler` from the nearest `viewModel`'s `@Command`/`@GlobalCommand` |
+| `forward` | `forward="onClick=win.onOK"` (S3) | `target` as `<idPath or treePath>.<event>`; or `detail` with the unresolved target text |
+| `listen` | a `SelectorComposer`'s `@Listen` (S4), matched with ZK's own selector engine on the real tree | `detail` selector, `handler` |
+| `forwardComposer` | a `GenericForwardComposer`'s `onClick$id` (S5) | `handler` |
+| `composerMethod` | a `GenericComposer`'s plain `onX` method, on the `apply` component (S6b) | `handler` |
+| `code` | a listener object added in code (S7), including a composer adding itself to another component — visible only when the code ran (`--isolation off`) | `detail` the class that declared it (a lambda's enclosing class) |
+| `client` | `w:onClick` (S8) | `detail` script text |
+
+`handler` is `<declaring class>#<method>` (a superclass's method names the superclass) and
+`handlerLine` the first line of that method's code from the class file, when compiled with line
+numbers. A row without `handler` means none was found (e.g. the ViewModel has no method for that
+command); `undetermined` says why when the launcher could not look:
+
+| `reason` | Meaning |
+|---|---|
+| `addEventListenerCall` | isolated render: this composer method calls `addEventListener`; what it adds is unknown |
+| `classNotFound`, `classUnreadable` | no class file for a composer, ViewModel or superclass on `--classpath`; or one this ASM cannot parse (e.g. a newer class-file version) |
+| `nonLiteralViewModel`, `nonLiteralCommand` | `@init(expr)` / `@command(expr)`: only a run evaluates it |
+| `selectorUnparsable` | a `@Listen` value ZK's parser rejects |
+| `zkInternalsUnreadable` | page-wide (no `on`): a ZK field or method a source needs is missing in this ZK version, so that source is left out. Forwards are read through ZK's public `getForwards()` getters where they exist (ZK 10 and later) and through private fields only where they do not |
+| `collectorFailed` | page-wide: the listing is incomplete |
+
+`warnings` are the two of the IntelliJ plugin's issue #97: `listenSelectorMatchesNothing` (`detail`
+the selector, `subject` the handler) and `forwardTargetNotFound` (`detail` the target, `subject`
+the component declaring the forward).
+
+Known limitations:
+
+- **One render, one branch.** `if`/`unless`, `forEach`, templates and includes show what this render
+  produced. Under isolation a model-bound `<grid>`/`<listbox>` renders three placeholder rows, so a
+  listener inside its template is listed three times, on the placeholder components.
+- **A page that navigates away during its first paint is still listed.** The listing describes the
+  tree the render built, so it does not say that the page redirects (`GET /<path>.zul` does), and a
+  redirect from an `<?init?>` leaves nothing to list.
+- **An `apply="${…}"` that evaluates to null leaves no trace**: ZK never asks for a composer, so the
+  listing cannot tell there was one.
+- `onClick="…"` and `<attribute name="onClick">` become the same ZK object; only `line` differs.
+- A forward's original text is not kept; `target` is rebuilt from the resolved component.
+- No line for most start tags (ZK records one only next to a binding annotation), and never the
+  line the tag starts on.
+- `onX$id` methods: ZK's `page.getXelVariable` fallback is not tried, and a custom separator
+  (`GenericForwardComposer(char)`) is not detected.
+- `@global-command` handlers are looked up in the nearest ViewModel only.
+- `code` rows name a class, not a method; under isolation a composer's `addEventListener` calls
+  are only `undetermined`.
 
 ## Building
 
@@ -211,4 +323,6 @@ shasum -a 256 -c zk-preview-launcher-<version>.jar.sha256
 ## License
 
 Apache-2.0, per the repository [LICENSE](../LICENSE). The runnable jar embeds the
-`jakarta.servlet-api` and `javax.servlet-api` classes (both Apache-2.0 / EPL-2.0+GPL-2.0-CPE).
+`jakarta.servlet-api` and `javax.servlet-api` classes (both Apache-2.0 / EPL-2.0+GPL-2.0-CPE), and
+its nested `zkpreview-hooks.jar` embeds [ASM](https://asm.ow2.io/) 9.9.1 (BSD-3-Clause), relocated
+to `org.zkoss.zkpreview.hooks.asm`.

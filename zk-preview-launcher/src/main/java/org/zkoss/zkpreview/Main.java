@@ -7,29 +7,37 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.ArrayList;
-import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.CountDownLatch;
 
 /**
- * CLI: {@code java -jar zk-preview-launcher.jar --classpath <os-separated ZK jars>
- * (or {@code --classpath-file <file, one entry per line>}) --webapp <docroot dir> --port <port> [--isolation on|off] [--controller-timeout <seconds>] [--parent-pid <pid>]}
- * (port 0 = ephemeral). Prints the actual bound port to stdout as {@code PREVIEW_PORT=<n>}
+ * CLI entry point; the flags, the handshake and the exit codes are defined in {@link CommandLine}
+ * and printed by {@code --help}. Prints the actual bound port to stdout as {@code PREVIEW_PORT=<n>}
  * (machine-parsable) then blocks until the process is killed.
  *
  * <p>{@code --isolation off} runs the previewed project's real Composers/ViewModels, i.e. it
  * <b>executes arbitrary project code</b> (P0-2). It is opt-in: absent the option the process
  * default from {@link IsolationMode} applies, which is isolation on -- what the IntelliJ plugin
- * relies on. {@code PREVIEW_PORT=} stays the only thing this class writes to stdout, in either
- * mode; the per-render mode is reported on each response's
+ * relies on. Apart from the {@code --help} text, {@code PREVIEW_PORT=} stays the only thing this
+ * class writes to stdout, in either mode; the per-render mode is reported on each response's
  * {@code X-ZK-Preview-Controllers} header (see {@link PreviewHttpServer}).
  */
 public final class Main {
 
     public static void main(String[] args) throws Exception {
-        Map<String, String> opts = parseArgs(args);
+        if (CommandLine.asksForHelp(args)) {
+            System.out.print(CommandLine.usage());
+            return;
+        }
+        Map<String, String> opts;
+        try {
+            opts = CommandLine.parse(args);
+        } catch (UsageException e) {
+            exitWithUsageError(e);
+            return;
+        }
         String webappArg = require(opts, "webapp");
         int port = Integer.parseInt(opts.getOrDefault("port", "0"));
         ControllerPolicy controllerPolicy = controllerPolicy(opts);
@@ -113,15 +121,15 @@ public final class Main {
         return ControllerPolicy.of(!IsolationMode.parse(isolation), timeoutSeconds);
     }
 
-    private static Map<String, String> parseArgs(String[] args) {
-        Map<String, String> opts = new HashMap<>();
-        for (int i = 0; i < args.length; i++) {
-            String a = args[i];
-            if (a.startsWith("--") && i + 1 < args.length) {
-                opts.put(a.substring(2), args[++i]);
-            }
-        }
-        return opts;
+    /**
+     * The reason goes last because the IntelliJ plugin keeps only the tail of a failed launcher's
+     * stderr for its error card ({@code ManagedPreviewServer}), and the usage alone is longer.
+     */
+    private static void exitWithUsageError(UsageException e) {
+        System.err.print(CommandLine.usage());
+        System.err.println();
+        System.err.println("error: " + e.getMessage());
+        System.exit(CommandLine.USAGE_ERROR_EXIT_CODE);
     }
 
     /**
@@ -176,9 +184,7 @@ public final class Main {
     private static String require(Map<String, String> opts, String key) {
         String v = opts.get(key);
         if (v == null) {
-            throw new IllegalArgumentException("Missing required --" + key
-                    + " argument. Usage: (--classpath <cp> | --classpath-file <file>) --webapp <dir> --port <n>"
-                    + " [--isolation on|off] [--controller-timeout <seconds>] [--parent-pid <pid>]");
+            throw new IllegalArgumentException("Missing required --" + key + " argument. See --help.");
         }
         return v;
     }
