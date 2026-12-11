@@ -18,9 +18,10 @@ import org.zkoss.zkidea.reference.ZkCommandReference;
  * S2: the {@code @command} and {@code @global-command} bindings of one event attribute.
  * <p>
  * The entries come from the attribute text, so a binding is listed even when its handler does
- * not resolve; the existing {@link ZkCommandReference}s supply only the handler method. They
- * cannot tell a command from a global command, and the {@code before}/{@code after} parameters
- * create them too, so each reference is matched to a binding by the range of its name.
+ * not resolve; the existing {@link ZkCommandReference}s supply only the handler method, and each
+ * resolves only to a method of its own binding's kind ({@code @Command} or {@code @GlobalCommand}).
+ * The {@code before}/{@code after} parameters create them too, so each reference is matched to a
+ * binding by the range of its name.
  */
 final class CommandListeners {
 

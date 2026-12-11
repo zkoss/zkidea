@@ -74,6 +74,29 @@ public class EventListenerCommandTest extends LightJavaCodeInsightFixtureTestCas
         assertEquals("@global-command('refresh')", entry.detail());
     }
 
+    public void testGlobalCommandNamingACommandMethodIsListedWithoutTarget() {
+        configure("<window viewModel=\"" + VIEW_MODEL + "\">\n" +
+                  "    <button id=\"btn\" onClick=\"@global-command('save')\"/>\n" +
+                  "</window>\n");
+
+        ListenerEntry entry = single(tag("btn"));
+
+        assertEquals(ListenerSource.GLOBAL_COMMAND, entry.source());
+        assertNull("ZK never runs a @Command method for a global command", entry.target());
+        assertTrue(entry.determined());
+    }
+
+    public void testCommandNamingAGlobalCommandMethodIsListedWithoutTarget() {
+        configure("<window viewModel=\"" + VIEW_MODEL + "\">\n" +
+                  "    <button id=\"btn\" onClick=\"@command('refresh')\"/>\n" +
+                  "</window>\n");
+
+        ListenerEntry entry = single(tag("btn"));
+
+        assertEquals(ListenerSource.COMMAND, entry.source());
+        assertNull("ZK never runs a @GlobalCommand method for a command", entry.target());
+    }
+
     public void testSecondNameOfMultiNameCommandResolves() {
         configure("<window viewModel=\"" + VIEW_MODEL + "\">\n" +
                   "    <button id=\"btn\" onClick=\"@command('accept')\"/>\n" +

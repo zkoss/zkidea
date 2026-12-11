@@ -726,7 +726,7 @@ Listener sources:
 | # | Source | Example | Where it is listed |
 |---|--------|---------|--------------------|
 | S1 | Event attribute (zscript or EL) | `onClick="doSave()"` | The tag |
-| S2 | MVVM command | `onClick="@command('save')"`, `@global-command` | The tag; resolved through the existing command references, so aliases, multi-name `@Command` and the ViewModel hint comment work |
+| S2 | MVVM command | `onClick="@command('save')"`, `@global-command` | The tag; resolved through the existing command references, so aliases, multi-name `@Command` and the ViewModel hint comment work, and each binding reaches only its own kind (`@Command` or `@GlobalCommand`) |
 | S3 | `<attribute name="onClick">` | zscript body | The parent tag |
 | S4 | `forward` | `forward="onOK=win.onSubmit"` | The tag, followed to the target's listeners in the popup |
 | S5 | `@Listen` of a `SelectorComposer` | `@Listen("onClick = #save")` | Each selected component |
