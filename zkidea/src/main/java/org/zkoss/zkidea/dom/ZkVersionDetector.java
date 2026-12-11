@@ -21,11 +21,12 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * Tells whether a module uses ZK 11 or later by the version of its {@code zul} jar: the major
- * version in {@code <version-uid>} of the jar's {@code metainfo/zk/lang.xml} is 11 or more. This
- * counts every 11.x build, FL builds without the utility-class manifest included. The jar is found
- * by {@code org/zkoss/zul/Version.class}, since other ZK jars such as {@code zhtml} ship their own
- * {@code lang.xml}. A missing jar, file or version, or one that cannot be read, is not ZK 11.
+ * Tells the ZK version of a module by its {@code zul} jar: the {@code <version-uid>} of the jar's
+ * {@code metainfo/zk/lang.xml}, read as a {@link ZkVersion}. The module uses ZK 11 or later when its
+ * major version is 11 or more, which counts every 11.x build, FL builds without the utility-class
+ * manifest included. The jar is found by {@code org/zkoss/zul/Version.class}, since other ZK jars
+ * such as {@code zhtml} ship their own {@code lang.xml}. A missing jar, file or version, or one that
+ * cannot be read, has no version and is not ZK 11.
  *
  * <p>Walks library roots only, no index, so it also works in dumb mode. The result is cached per
  * module until the project's roots or that {@code lang.xml} change. A jar that is declared but not
@@ -41,10 +42,10 @@ public final class ZkVersionDetector {
 
 	private static final String ZUL_VERSION_CLASS_PATH = "org/zkoss/zul/Version.class";
 	private static final String LANG_DEFINITION_PATH = "metainfo/zk/lang.xml";
-	private static final Pattern VERSION_UID_MAJOR = Pattern.compile("<version-uid>\\s*(\\d{1,9})");
+	private static final Pattern VERSION_UID = Pattern.compile("<version-uid>([^<]*)");
 	private static final int ZK11_MAJOR_VERSION = 11;
 
-	private static final Key<CachedValue<Boolean>> ZK11_CACHE_KEY = Key.create("zkidea.isZk11");
+	private static final Key<CachedValue<Optional<ZkVersion>>> VERSION_CACHE_KEY = Key.create("zkidea.zkVersion");
 
 	private ZkVersionDetector() {
 	}
@@ -59,9 +60,15 @@ public final class ZkVersionDetector {
 				ZkLibraryFileLocator.find(module, UTILITY_CLASS_MANIFEST_PATH));
 	}
 
-	public static boolean isZk11(@NotNull Module module) {
+	/** The version of the module's {@code zul} jar; empty when there is none or it says no version. */
+	@NotNull
+	public static Optional<ZkVersion> zkVersion(@NotNull Module module) {
 		CachedValuesManager cachedValues = CachedValuesManager.getManager(module.getProject());
-		return cachedValues.getCachedValue(module, ZK11_CACHE_KEY, () -> detectZk11(module), false);
+		return cachedValues.getCachedValue(module, VERSION_CACHE_KEY, () -> detectVersion(module), false);
+	}
+
+	public static boolean isZk11(@NotNull Module module) {
+		return zkVersion(module).map(version -> version.major() >= ZK11_MAJOR_VERSION).orElse(false);
 	}
 
 	/** Whether the element's module uses ZK 11+; {@code false} when it belongs to no module. */
@@ -71,11 +78,11 @@ public final class ZkVersionDetector {
 	}
 
 	@NotNull
-	private static CachedValueProvider.Result<Boolean> detectZk11(@NotNull Module module) {
+	private static CachedValueProvider.Result<Optional<ZkVersion>> detectVersion(@NotNull Module module) {
 		ProjectRootManager rootManager = ProjectRootManager.getInstance(module.getProject());
 		VirtualFile langDefinition = findZulLangDefinition(module, rootManager);
 		if (langDefinition == null) {
-			return CachedValueProvider.Result.create(false, rootManager);
+			return CachedValueProvider.Result.create(Optional.empty(), rootManager);
 		}
 		String text;
 		try {
@@ -83,9 +90,9 @@ public final class ZkVersionDetector {
 		} catch (IOException e) {
 			LOG.warn("Cannot read the ZK version from " + langDefinition.getPath(), e);
 			// Not cached: the jar may still be downloading.
-			return CachedValueProvider.Result.create(false, ModificationTracker.EVER_CHANGED);
+			return CachedValueProvider.Result.create(Optional.empty(), ModificationTracker.EVER_CHANGED);
 		}
-		return CachedValueProvider.Result.create(declaresZk11OrLater(text), rootManager, langDefinition);
+		return CachedValueProvider.Result.create(declaredVersion(text), rootManager, langDefinition);
 	}
 
 	@Nullable
@@ -100,9 +107,9 @@ public final class ZkVersionDetector {
 		return zulRoot == null ? null : zulRoot.findFileByRelativePath(LANG_DEFINITION_PATH);
 	}
 
-	/** Whether {@code <version-uid>} starts with 11 or more, as {@code 11.0.0.FL.20260812} does. */
-	private static boolean declaresZk11OrLater(@NotNull String langDefinition) {
-		Matcher matcher = VERSION_UID_MAJOR.matcher(langDefinition);
-		return matcher.find() && Integer.parseInt(matcher.group(1)) >= ZK11_MAJOR_VERSION;
+	@NotNull
+	private static Optional<ZkVersion> declaredVersion(@NotNull String langDefinition) {
+		Matcher matcher = VERSION_UID.matcher(langDefinition);
+		return matcher.find() ? ZkVersion.parse(matcher.group(1)) : Optional.empty();
 	}
 }

@@ -1,0 +1,25 @@
+<!-- #65: completion of names and values inside custom-attributes (ZK 10.1.0 project).
+     Put the caret after "custom-attributes " in an empty tag, or inside a value, and run
+     Code > Code Completion > Basic. -->
+<zk>
+    <!-- Page scope. Names: scope, composite, if, unless first, then the library properties.
+         Not offered in this ZK 10.1.0 project: org.zkoss.zul.model.selectiveComponentUpdate.enable
+         (since 10.2.0) and the four responsive properties (since 11.0.0). -->
+    <custom-attributes />
+    <!-- Values: scope offers six scopes, composite offers none, list and map. -->
+    <custom-attributes scope="page" composite="none" org.zkoss.zul.css.flex="true"/>
+    <listbox>
+        <!-- Inside a listbox the org.zkoss.zul.listbox properties come right after the four
+             element attributes. Typing rod also finds org.zkoss.zul.listbox.rod. -->
+        <custom-attributes />
+        <custom-attributes org.zkoss.zul.listbox.autoSort="ignore.change"/>
+        <listitem label="one"/>
+    </listbox>
+    <grid>
+        <!-- Any other name is allowed: no error, and no values are offered for it. -->
+        <custom-attributes myKey="user defined" org.zkoss.zul.grid.initRodSize="50"/>
+        <rows>
+            <row><label value="two"/></row>
+        </rows>
+    </grid>
+</zk>

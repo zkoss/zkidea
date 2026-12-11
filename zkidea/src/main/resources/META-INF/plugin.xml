@@ -371,6 +371,10 @@
           <!-- #4 -->
           <completion.contributor language="XML"
                implementationClass="org.zkoss.zkidea.completion.ZkImplicitVariableCompletionContributor" />
+          <!-- #65 -->
+          <completion.contributor language="XML" order="first"
+               implementationClass="org.zkoss.zkidea.completion.CustomAttributesCompletionContributor" />
+          <lookup.charFilter implementation="org.zkoss.zkidea.completion.CustomAttributesCharFilter" />
      </extensions>
 
      <extensions defaultExtensionNs="com.intellij">

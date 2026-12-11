@@ -47,6 +47,7 @@ every fixture in-app. Summary:
 | `generic-inheritance-nav.zul` | (PR #62 / #61 regression)                        | resolve/nav/complete `vm.model.name` past an inherited generic getter |
 | `test.zul`, `test-attribute.zul` | `zul-code-completion.feature`                 | component/attribute tag completion |
 | `zk10-css-variables.css`     | (issue #93, no feature file)                     | ZK 10 module: no "Renamed in ZK 11" warning on the ZK 10.3 names |
+| `custom-attributes.zul`      | (issue #65, no feature file)                     | `<custom-attributes>` name and value completion; the ZK 10.1.0 version hides `selectiveComponentUpdate` (10.2.0) and the `responsive` properties (11.0.0) |
 
 Supporting / exploratory fixtures with no single dedicated feature: `command.zul`,
 `model.zul`, and `preview/*.zul`. The remaining feature specs (`mvvm_property_navigation.feature`)

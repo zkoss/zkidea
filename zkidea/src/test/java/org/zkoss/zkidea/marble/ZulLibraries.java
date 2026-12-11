@@ -26,7 +26,7 @@ import java.util.jar.JarOutputStream;
  * {@link ZkVersionDetector} reads ({@code org/zkoss/zul/Version.class} and the version in
  * {@code metainfo/zk/lang.xml}) plus, optionally, the utility-class manifest.
  */
-final class ZulLibraries {
+public final class ZulLibraries {
 
     static final String ZK11 = "11.0.0";
     static final String ZK10 = "10.3.1";
@@ -69,7 +69,7 @@ final class ZulLibraries {
     }
 
     /** Attaches a {@code zul} root of {@code versionUid} without a manifest. */
-    static Disposable attachWithoutManifest(Disposable parent, Module module, String versionUid)
+    public static Disposable attachWithoutManifest(Disposable parent, Module module, String versionUid)
             throws IOException {
         return attach(parent, module, zulRoot(versionUid));
     }
