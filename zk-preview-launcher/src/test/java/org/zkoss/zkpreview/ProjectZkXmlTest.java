@@ -437,6 +437,35 @@ class ProjectZkXmlTest {
                 "no project class may be loaded, but these were: " + tracker.getAttempts());
     }
 
+    /**
+     * #120: after a saved edit and before a build, the output root still holds the old copy of a
+     * {@code metainfo/zk} file and the resource root the new one, under the same name. ZK keeps one
+     * file per {@code <config-name>}, the one found last, and the plugin puts the resource roots after
+     * the output roots, so the saved copy applies without a build.
+     */
+    @ParameterizedTest(name = "T12 the resource root's copy wins over the output root's stale one [{0}]")
+    @MethodSource("variants")
+    void resourceRootCopyWinsOverStaleOutputCopy(Variants.Named variant, @TempDir Path temp) throws Exception {
+        ZkClasspathResolver.Resolution res = resolve(variant);
+        Path docroot = temp.resolve("docroot");
+        write(docroot.resolve("page.zul"), VIEWMODEL_PAGE);
+        Path classes = temp.resolve("classes");
+        Path resources = temp.resolve("resources");
+        write(classes.resolve(CLASSPATH_ZK_XML), probeZkXml(embed("<script>var STALEZKXMLMARK=1;</script>")));
+        write(resources.resolve(CLASSPATH_ZK_XML), probeZkXml(embed("<script>var SAVEDZKXMLMARK=1;</script>")));
+        write(classes.resolve(CLASSPATH_CONFIG_XML), probeConfigXml("STALECONFIGMARK"));
+        write(resources.resolve(CLASSPATH_CONFIG_XML), probeConfigXml("SAVEDCONFIGMARK"));
+        List<File> classpath = plus(res, classes);
+        classpath.add(resources.toFile());
+
+        RenderResult r = render(classpath, docroot, new ForbiddenLoadTracker(CANARY_PREFIX));
+
+        assertRendered(r, "SAVEDZKXMLMARK", "the resource root's zk.xml was not applied");
+        assertRendered(r, "SAVEDCONFIGMARK", "the resource root's config.xml was not applied");
+        assertFalse(r.getHtml().contains("STALEZKXMLMARK"), "the output root's stale zk.xml was applied");
+        assertFalse(r.getHtml().contains("STALECONFIGMARK"), "the output root's stale config.xml was applied");
+    }
+
     /** The shape issue #116 reported: a config name and a listener, with no {@code <depends>}. */
     @ParameterizedTest(name = "T12 a classpath zk.xml without depends does not run its listener [{0}]")
     @MethodSource("variants")

@@ -20,11 +20,14 @@ import com.intellij.openapi.vfs.newvfs.events.VFileDeleteEvent;
 import com.intellij.openapi.vfs.newvfs.events.VFileEvent;
 import com.intellij.openapi.vfs.newvfs.events.VFileMoveEvent;
 import com.intellij.openapi.vfs.newvfs.events.VFilePropertyChangeEvent;
+import com.intellij.task.ProjectTaskListener;
+import com.intellij.task.ProjectTaskManager;
 import com.intellij.testFramework.LightVirtualFile;
 import com.intellij.ui.EditorNotificationPanel;
 import com.intellij.ui.components.ActionLink;
 import com.intellij.ui.components.JBScrollPane;
 import com.intellij.util.Alarm;
+import com.intellij.util.messages.MessageBusConnection;
 import com.intellij.util.ui.JBUI;
 import com.intellij.util.ui.update.MergingUpdateQueue;
 import com.intellij.util.ui.update.Update;
@@ -94,9 +97,10 @@ final class ZulPreviewFileEditor extends UserDataHolderBase implements FileEdito
     /** The external-browser card on show, replaced (not stacked) when the preview moves. */
     private JComponent externalCard;
     private volatile String previewUrl;
-    /** The docroot's {@code WEB-INF/zk.xml} (VFS path) whose saves re-prepare this pane; null until
-     * a target resolves. Kept across a failed re-prepare, so the next save tries again. */
-    private volatile String zkXml;
+    /** The configuration files (VFS paths, see {@link PreviewResult#getConfigFiles}) whose changes
+     * re-prepare this pane; empty until a target resolves. Kept across a re-prepare whose target did
+     * not resolve, so the next change tries again. */
+    private volatile List<String> configFiles = List.of();
     /** Counts prepare requests (EDT only); an outcome from an older request than the newest is dropped. */
     private int prepareGeneration;
     private volatile boolean disposed;
@@ -170,9 +174,10 @@ final class ZulPreviewFileEditor extends UserDataHolderBase implements FileEdito
     }
 
     /**
-     * Asks for the preview, the first time the pane shows and again after each saved {@code zk.xml}
-     * (#81). Only the newest request's outcome is shown: a newer request can stop the launcher
-     * an older one waits on, and the older one's error may arrive last.
+     * Asks for the preview, the first time the pane shows and again after each change to a
+     * configuration file the launcher reads at startup (#81, #120) or a finished build. Only the
+     * newest request's outcome is shown: a newer request can stop the launcher an older one waits
+     * on, and the older one's error may arrive last.
      */
     private void startPreview() {
         int generation = ++prepareGeneration;
@@ -185,7 +190,9 @@ final class ZulPreviewFileEditor extends UserDataHolderBase implements FileEdito
 
     private void showResult(PreviewResult result) {
         reportEnvironment = result.getEnvironment();
-        result.getZkXml().ifPresent(path -> zkXml = path);
+        if (!result.getConfigFiles().isEmpty()) {
+            configFiles = result.getConfigFiles();
+        }
         if (result.getStatus() != PreviewResult.Status.READY) {
             showMessage(result.getMessage());
             return;
@@ -324,9 +331,13 @@ final class ZulPreviewFileEditor extends UserDataHolderBase implements FileEdito
      * without-save does not refresh in v1, only VFS content changes (i.e. after the
      * file is written to disk).
      *
-     * <p>A saved, created, deleted or renamed {@code WEB-INF/zk.xml} of this pane's docroot goes
-     * through the same queue but prepares the preview again (#81): the launcher read the old
-     * file at startup, so only a new launcher shows the change.
+     * <p>A saved, created, deleted or renamed configuration file the launcher reads at startup -- the
+     * docroot's {@code WEB-INF/zk.xml} (#81) or a classpath directory's {@code metainfo/zk} file
+     * (#120) -- goes through the same queue but prepares the preview again: only a new launcher shows
+     * the change, and the service starts one only when the files' content changed. A finished build
+     * does the same, because it may have rewritten such a file in an output directory without any VFS
+     * event: a build does not have to refresh the VFS under its output roots, which are often
+     * excluded from the project.
      *
      * <p>Refreshes via {@code reload()} rather than {@code loadURL(previewUrl)}. The URL changes only
      * when the preview moves to a new launcher, so re-loading it is an ordinary same-URL navigation
@@ -339,18 +350,14 @@ final class ZulPreviewFileEditor extends UserDataHolderBase implements FileEdito
      * browser-cache heuristics.
      */
     private void installRefreshListener(MergingUpdateQueue refreshQueue) {
-        project.getMessageBus().connect(this).subscribe(VirtualFileManager.VFS_CHANGES, new BulkFileListener() {
+        MessageBusConnection connection = project.getMessageBus().connect(this);
+        connection.subscribe(VirtualFileManager.VFS_CHANGES, new BulkFileListener() {
             @Override
             public void after(@NotNull List<? extends VFileEvent> events) {
-                String watchedZkXml = zkXml;
+                List<String> watched = configFiles;
                 for (VFileEvent event : events) {
-                    if (watchedZkXml != null && touchesFile(watchedZkXml, event)) {
-                        refreshQueue.queue(Update.create("zk-xml-reprepare", () ->
-                                ApplicationManager.getApplication().invokeLater(() -> {
-                                    if (!disposed) {
-                                        startPreview();
-                                    }
-                                })));
+                    if (touchesAnyFile(watched, event)) {
+                        queueReprepare(refreshQueue);
                     } else if (event instanceof VFileContentChangeEvent && file.equals(event.getFile())) {
                         refreshQueue.queue(Update.create("zul-preview-reload", () ->
                                 ApplicationManager.getApplication().invokeLater(() -> {
@@ -362,6 +369,28 @@ final class ZulPreviewFileEditor extends UserDataHolderBase implements FileEdito
                 }
             }
         });
+        connection.subscribe(ProjectTaskListener.TOPIC, new ProjectTaskListener() {
+            @Override
+            public void finished(@NotNull ProjectTaskManager.Result result) {
+                // Starting a launcher for a pane that was never shown is what #73 removed.
+                if (hasResolvedTarget()) {
+                    queueReprepare(refreshQueue);
+                }
+            }
+        });
+    }
+
+    private boolean hasResolvedTarget() {
+        return !configFiles.isEmpty();
+    }
+
+    private void queueReprepare(MergingUpdateQueue refreshQueue) {
+        refreshQueue.queue(Update.create("config-reprepare", () ->
+                ApplicationManager.getApplication().invokeLater(() -> {
+                    if (!disposed) {
+                        startPreview();
+                    }
+                })));
     }
 
     /**
@@ -371,7 +400,13 @@ final class ZulPreviewFileEditor extends UserDataHolderBase implements FileEdito
      * brings it back. A copy counts only at its destination; its source is left as it was.
      */
     static boolean touchesFile(String path, VFileEvent event) {
-        return changedPaths(event).stream().anyMatch(changed -> isSameOrAbove(changed, path));
+        return touchesAnyFile(List.of(path), event);
+    }
+
+    /** As {@link #touchesFile}, for several files; the event's paths are worked out once. */
+    private static boolean touchesAnyFile(List<String> paths, VFileEvent event) {
+        return changedPaths(event).stream()
+                .anyMatch(changed -> paths.stream().anyMatch(path -> isSameOrAbove(changed, path)));
     }
 
     private static List<String> changedPaths(VFileEvent event) {

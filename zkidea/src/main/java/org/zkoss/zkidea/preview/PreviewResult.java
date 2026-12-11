@@ -1,6 +1,6 @@
 package org.zkoss.zkidea.preview;
 
-import java.util.Optional;
+import java.util.List;
 
 /**
  * Outcome of {@link ZulPreviewServerService#preparePreview}: either a ready server
@@ -18,16 +18,16 @@ final class PreviewResult {
     private final String requestPath;
     private final String message;
     private final String environment;
-    private final String zkXml;
+    private final List<String> configFiles;
 
     private PreviewResult(Status status, int port, String requestPath, String message, String environment,
-                          String zkXml) {
+                          List<String> configFiles) {
         this.status = status;
         this.port = port;
         this.requestPath = requestPath;
         this.message = message;
         this.environment = environment;
-        this.zkXml = zkXml;
+        this.configFiles = configFiles;
     }
 
     /**
@@ -37,26 +37,27 @@ final class PreviewResult {
      * plain plugin/IDE/OS/JDK block.
      */
     PreviewResult withEnvironment(String environment) {
-        return new PreviewResult(status, port, requestPath, message, environment, zkXml);
+        return new PreviewResult(status, port, requestPath, message, environment, configFiles);
     }
 
     /**
-     * A copy carrying the path of the docroot's {@code WEB-INF/zk.xml} (which may not exist), in VFS
-     * form, so the pane can follow that file (#81). Set, like the environment, once the preview
-     * target resolved.
+     * A copy carrying the paths, in VFS form, of the configuration files the launcher reads once at
+     * startup: the docroot's {@code WEB-INF/zk.xml} (#81) and each classpath directory's
+     * {@code metainfo/zk} files (#120), existing or not, so the pane can follow them. Set, like the
+     * environment, once the preview target resolved.
      */
-    PreviewResult withZkXml(String zkXml) {
-        return new PreviewResult(status, port, requestPath, message, environment, zkXml);
+    PreviewResult withConfigFiles(List<String> configFiles) {
+        return new PreviewResult(status, port, requestPath, message, environment, List.copyOf(configFiles));
     }
 
     static PreviewResult ready(int port, String requestPath) {
-        return new PreviewResult(Status.READY, port, requestPath, null, null, null);
+        return new PreviewResult(Status.READY, port, requestPath, null, null, List.of());
     }
 
     static PreviewResult noZkJars() {
         return new PreviewResult(Status.NO_ZK_JARS, -1, null,
                 "No ZK framework jars (zk, zul, ...) were found on this file's module classpath. "
-                        + "Add a ZK dependency to the module to enable the Layout Preview.", null, null);
+                        + "Add a ZK dependency to the module to enable the Layout Preview.", null, List.of());
     }
 
     /**
@@ -68,12 +69,12 @@ final class PreviewResult {
                 "ZK jars are declared on this module but were not found on disk — the local "
                         + "dependency cache looks unresolved or stale. Re-import / re-sync the project "
                         + "(reload the Maven/Gradle project) so the ZK jars resolve, then reopen the "
-                        + "Layout Preview.", null, null);
+                        + "Layout Preview.", null, List.of());
     }
 
     static PreviewResult error(String message) {
         return new PreviewResult(Status.ERROR, -1, null,
-                "The ZK preview server failed to start.\n\n" + message, null, null);
+                "The ZK preview server failed to start.\n\n" + message, null, List.of());
     }
 
     Status getStatus() {
@@ -97,8 +98,8 @@ final class PreviewResult {
         return environment;
     }
 
-    /** The docroot's {@code zk.xml} path, absent if the target never resolved. */
-    Optional<String> getZkXml() {
-        return Optional.ofNullable(zkXml);
+    /** The configuration files to follow, empty if the target never resolved. */
+    List<String> getConfigFiles() {
+        return configFiles;
     }
 }

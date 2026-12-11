@@ -4,6 +4,7 @@ import com.intellij.openapi.project.Project;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
+import java.io.File;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -38,7 +39,7 @@ import static org.mockito.Mockito.when;
  */
 class SupersededServerTest {
 
-    private static final String CLASSPATH = "classpath-signature";
+    private static final List<File> CLASSPATH = List.of();
     /** How long a test thread waits for another before the test fails; no test sleeps. */
     private static final long WAIT_SECONDS = 5;
 
@@ -115,12 +116,48 @@ class SupersededServerTest {
     @Test
     void aServerForTheSameDocrootWithAnotherClasspathIsLeftRunning() throws IOException {
         writeZkXml(docroot, "<zk/>");
-        ManagedPreviewServer otherClasspath = service.serverFor(docroot, "other-classpath", aliveServer());
+        List<File> otherClasspath = List.of(new File("/other.jar"));
+        ManagedPreviewServer otherClasspathServer = service.serverFor(docroot, otherClasspath, aliveServer());
 
         writeZkXml(docroot, "<zk><desktop-config/></zk>");
         service.serverFor(docroot, CLASSPATH, aliveServer());
 
-        verify(otherClasspath, never()).destroy();
+        verify(otherClasspathServer, never()).destroy();
+    }
+
+    /** #120: a classpath {@code metainfo/zk/zk.xml}, like {@code WEB-INF/zk.xml}, is read once at launcher start. */
+    @Test
+    void aChangedClasspathConfigFileStartsANewServerAndStopsTheOldOne(@TempDir Path classes) throws IOException {
+        List<File> classpath = List.of(classes.toFile());
+        writeClasspathZkXml(classes, "<zk><config-name>a</config-name></zk>");
+        ManagedPreviewServer old = service.serverFor(docroot, classpath, aliveServer());
+
+        writeClasspathZkXml(classes, "<zk><config-name>changed</config-name></zk>");
+        ManagedPreviewServer replacement = aliveServer().get();
+        ManagedPreviewServer first = service.serverFor(docroot, classpath, () -> replacement);
+
+        assertSame(replacement, first, "the edited classpath zk.xml must get a new launcher");
+        verify(old, times(1)).destroy();
+        verify(replacement, never()).destroy();
+    }
+
+    /** A re-prepare after a build that changed no configuration file must keep the running launcher. */
+    @Test
+    void anUnchangedClasspathConfigFileKeepsTheRunningServer(@TempDir Path classes) throws IOException {
+        List<File> classpath = List.of(classes.toFile());
+        writeClasspathZkXml(classes, "<zk><config-name>a</config-name></zk>");
+        ManagedPreviewServer running = service.serverFor(docroot, classpath, aliveServer());
+
+        writeClasspathZkXml(classes, "<zk><config-name>a</config-name></zk>");
+        AtomicInteger starts = new AtomicInteger();
+        ManagedPreviewServer again = service.serverFor(docroot, classpath, () -> {
+            starts.incrementAndGet();
+            return aliveServer().get();
+        });
+
+        assertSame(running, again);
+        assertEquals(0, starts.get(), "a running server for the key must be reused without starting another");
+        verify(running, never()).destroy();
     }
 
     /** A pane whose prepare finishes after the project closed must not leave a JVM nobody will stop. */
@@ -250,6 +287,14 @@ class SupersededServerTest {
             when(server.isAlive()).thenReturn(true);
             return server;
         };
+    }
+
+    /** Rewrites the file in place: {@code metainfo/zk} already exists after the first call, so the classes
+     * root itself, which the classpath signature hashes, is left as it was. */
+    private static void writeClasspathZkXml(Path classes, String content) throws IOException {
+        Path zkXml = classes.resolve("metainfo/zk/zk.xml");
+        Files.createDirectories(zkXml.getParent());
+        Files.writeString(zkXml, content, StandardCharsets.UTF_8);
     }
 
     private static void writeZkXml(Path docroot, String content) throws IOException {

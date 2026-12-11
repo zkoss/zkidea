@@ -127,6 +127,12 @@ learn a new test or verification lesson, add it to the matching section.
   loaded in this JVM. Fixture code that reads directories under `src/test/testData` must refresh them after
   loading every child (`ZkSchemaLibraries.allowAccess` does this). When a test fails only on fixture files
   you just added to an existing directory, suspect the VFS before the code.
+- **Adding a child to a classpath directory changes that directory's own size and mtime.**
+  `ZkClasspathFilter.signature` hashes each launcher-classpath entry's path, size and mtime, so a
+  server-key test that creates `classes/metainfo/zk/zk.xml` in an empty `classes` directory changes the
+  key through the signature, and passes for the wrong reason before any fingerprint code exists (#120).
+  Create the folders first, then take the "before" key, then write the file
+  (`PreviewServerKeyTest.createConfigDirectory`).
 - **A same-length rewrite within one second is invisible to the VFS.** A fixture test that rewrote `lang.xml`
   with a same-length version string saw no change event, so the cached value was never dropped. Change the
   file length or force a refresh in the test. Also, do not cache a result that failed because of I/O (for

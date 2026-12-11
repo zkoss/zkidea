@@ -107,7 +107,7 @@ explanatory message with a "Report on GitHub" link (see FR-19).
   docroot — i.e. the page's real production URL.
 
 ### 2.4 Helper-JVM lifecycle
-- **FR-10 (spawn)** For each distinct `(docroot, classpath-signature)` pair a single
+- **FR-10 (spawn)** For each distinct server key (FR-11) a single
   `zk-preview-launcher.jar` process is spawned via `GeneralCommandLine` +
   `KillableProcessHandler`:
   `java -jar zk-preview-launcher.jar --classpath-file <file> --webapp <docroot> --port 0 --parent-pid <pid> --report-*`.
@@ -129,10 +129,19 @@ explanatory message with a "Report on GitHub" link (see FR-19).
   launcher's target instead of gating was considered and rejected: it only moves the cliff, since a
   project on a JDK 8 SDK (still common for ZK 9.x) would break identically.
   — `resolveJavaExecutable` / `canRunLauncherJar`
-- **FR-11 (sharing)** One helper JVM per `(docroot, classpath-signature)` pair, shared by every
-  open preview tab that resolves to the same pair; kept alive for the whole project session.
-  Classpath `signature()` = SHA-256 over each jar's path+size+mtime, so a dependency change forces
-  a new server.
+- **FR-11 (sharing)** One helper JVM per server key, shared by every open preview tab that resolves
+  to the same key; kept alive for the whole project session (L-8). The key
+  (`ZulPreviewServerService.ServerKey`) has three parts:
+  - the docroot;
+  - the classpath `signature()`, SHA-256 over each launcher-classpath entry's path+size+mtime, so a
+    dependency change forces a new server;
+  - a fingerprint of the configuration files ZK reads once, at launcher start: the docroot's
+    `WEB-INF/zk.xml` (#81) and `metainfo/zk/zk.xml`, `config.xml` and `lang-addon.xml` under each
+    directory of the launcher classpath (#120). It hashes each file's path and content, or that the
+    file is absent. A jar's copies are not in it; a changed jar moves the signature instead.
+
+  Both are read inside the service lock (`serverFor`). A new key that differs from a running
+  launcher's only in the fingerprint stops that launcher (FR-25).
 - **FR-12 (teardown)** Closing a tab disposes only that editor's resources (browser, listeners,
   refresh queue) via `Disposer` parenting; the shared server keeps running. Closing the project
   (`ZulPreviewServerService.dispose()`) kills **every** spawned process — no orphan JVMs.
@@ -249,9 +258,9 @@ explanatory message with a "Report on GitHub" link (see FR-19).
 ### 2.6 Refresh
 - **FR-19** A `MergingUpdateQueue`-debounced (300 ms) `BulkFileListener` reloads the browser on VFS
   **content-change** events, i.e. after the file is **saved to disk**. Unsaved in-editor edits do
-  not refresh. The reload is `CefBrowser.reload()`, **not** `loadURL(previewUrl)` — the URL is fixed
-  for the editor's lifetime, so the latter was a same-URL navigation, which Chromium may answer from
-  its own cache (see FR-19a).
+  not refresh. The reload is `CefBrowser.reload()`, **not** `loadURL(previewUrl)` — the URL changes
+  only when the preview moves to a new launcher (FR-25), so between such moves the latter was a
+  same-URL navigation, which Chromium may answer from its own cache (see FR-19a).
 - **FR-19a (a refresh must show the current file — three caches, all defeated)** "Refresh on save
   only" makes any stale layer *permanent*: nothing later arrives to correct the pane, so every cache
   between the file on disk and the painted pixels has to be disarmed. Each of the three below
@@ -399,6 +408,25 @@ a survey of ZK's `ConfigParser`, `Devices` and every library-property reader (ZK
     jar is still applied unfiltered, and a library property set there outranks the system
     property, so it can move the config path; the check turns that into a failed launch instead of
     a render without isolation.
+  - **Read once, followed by the open pane (#81, #120).** ZK reads `WEB-INF/zk.xml` and the
+    project directories' classpath files once, when the launcher starts, so an edit shows only in a
+    new launcher. The pane follows every file in the server key's fingerprint (FR-11), existing or
+    not: a write, create, delete, rename, move or copy of the file or of a directory above it
+    prepares the preview again. So does every build of the IDE's Build menu (Build Project, Build
+    Module, Rebuild; `ProjectTaskListener.finished`, whatever its outcome), because a build need not
+    refresh the VFS under its output roots. A goal run from the Maven tool window probably sends no
+    such event (not checked). A pane that has not prepared yet (never shown, #73) ignores
+    builds. A re-prepare with unchanged files reuses the running launcher and reloads the page;
+    changed files give a new key, a new launcher, and stop the launcher that read the old files.
+  - **Which copy applies.** A project usually holds two copies of such a file: the source in a
+    resource root and the built copy in the output root. ZK keeps one file per `<config-name>`
+    (per `<addon-name>` for `lang-addon.xml`): the one its class loader lists last
+    (`ClassLocator.getDependentXMLResources`). The resource roots come after the output roots on
+    the launcher classpath (FR-7), so a saved source copy applies at once, before any build.
+    Measured for `zk.xml` and `config.xml` on ZK 9.6.0.2 and 10.1.0-jakarta (`ProjectZkXmlTest`
+    T12) and with the packaged launcher on a copy of `manual-test-springboot` given a
+    `metainfo/zk/zk.xml`; for `lang-addon.xml` inferred,
+    since `DefinitionLoaders` reads it through the same method.
 - **FR-26 (allow-list)** Kept, everything else dropped, in `WEB-INF/zk.xml` and in a project
   directory's classpath `metainfo/zk/zk.xml` and `metainfo/zk/config.xml` alike (a
   `lang-addon.xml` has its own list, FR-25):
@@ -531,8 +559,13 @@ resolved and is kept here only so the ID does not get reused.
 
 ### 4.3 Behavior / lifecycle
 - **L-8 Idle JVMs.** One helper JVM per distinct `(docroot, classpath)` pair stays alive until the
-  project closes (no idle timeout). The exception is a saved `WEB-INF/zk.xml`: the launcher that
-  read the old file is stopped when a preview asks for one that reads the new file.
+  project closes (no idle timeout). The exception is a changed configuration file (FR-25): the
+  launcher that read the old file is stopped when a preview asks for one that reads the new file.
+  That works only while the classpath signature stays the same. A build that adds or removes a
+  direct child of an output root (the first `metainfo/` folder, a clean build that recreates the
+  root) changes the root's own size and mtime, so the old launcher stays idle. A Maven
+  `process-resources` that rewrote an existing `metainfo/zk/zk.xml` left `target/classes`
+  unchanged (measured); a JPS build was not measured.
 - **L-15 Compiled classes are loaded once per helper JVM.** The `ScopedZkClassLoader` lives as long
   as the process, and the classpath `signature()` hashes each *entry's* own size/mtime — editing a
   `.class` in place does not change its parent directory's mtime, so a rebuild usually neither
@@ -540,7 +573,9 @@ resolved and is kept here only so the ID does not get reused.
   with the classes as of its first render; restarting the IDE (or changing a dependency, which does
   move the signature) picks them up. Deliberately not fixed by hashing the output tree: L-8 keeps
   every distinct-signature JVM alive until the project closes, so a signature that moved on every
-  rebuild would accumulate idle JVMs.
+  rebuild would accumulate idle JVMs. The `metainfo/zk` configuration files are the exception:
+  their content is in the server key (FR-11), and a change stops the old launcher (FR-25), so a
+  rebuild that changes one also reloads the project's classes.
 - **L-9 Refresh on save only.** Unsaved edits don't update the preview (300 ms debounce after the
   VFS write).
 - **L-10 Raw error body — *shipped*.** v1 showed the raw HTTP-500 JSON; 1.0.0 renders the
@@ -548,21 +583,25 @@ resolved and is kept here only so the ID does not get reused.
 - **L-11 First-run cost.** The first preview for a pair pays JVM spawn + ZK bootstrap latency
   before the port is reported.
 
-- **L-16 `WEB-INF/zk.xml` edits (#81).**
-  - A save during a pane's first start is missed: the pane learns which `zk.xml` to watch from its
+- **L-16 Configuration file edits (#81, #120).**
+  - A save during a pane's first start is missed: the pane learns which files to watch from its
     first result, so it follows only the next save.
   - After a save, the old launcher is stopped before the new one has reported a port. If the new
     one fails to start, the pane shows the failure and no launcher serves that docroot until the
-    next save or reopen.
+    next save, build or reopen.
   - The project's own classpath `metainfo/zk/zk.xml` (a Spring Boot project's resources, for one)
     is filtered like `WEB-INF/zk.xml` since #116 (FR-25, FR-26), and its `metainfo/zk/config.xml`
     and `metainfo/zk/lang-addon.xml` since #118 (FR-25). The same files inside a dependency jar,
     and a project directory's `metainfo/zk/lang.xml`, are still applied unfiltered. One that sets
     `org.zkoss.zk.config.path` stops the launcher (FR-25).
-  - Only a saved `WEB-INF/zk.xml` restarts the launcher. ZK reads a classpath `metainfo/zk/zk.xml`,
-    `config.xml` or `lang-addon.xml` once, when the launcher starts, and an edit to it (after a build) does not start a new one;
-    closing the preview tab does not either, since the launcher outlives its tabs. The edit shows
-    after the project is closed and reopened.
+  - A build outside the IDE's Build menu (`mvn package` in a terminal) sends no build event, and
+    an open pane sees its output only through a VFS event, which an excluded or unloaded output
+    root may never produce. The change then shows at the pane's next re-prepare: a save of a followed file, a
+    build from the IDE, or closing and reopening the `.zul` file. The key reads the files from
+    disk, not from the VFS, so that re-prepare sees the new content. A saved source copy in a
+    resource root needs no build (FR-25).
+  - Deleting the source copy from a resource root leaves the built copy in the output root, which
+    then applies until a build removes it.
   - On ZK older than 8.0.2, `<library-property>` accepts only `<value>`: a kept `<list>` form makes
     ZK skip that property and the project's later settings. The isolation hooks should be unaffected,
     since those versions also read the config path in a separate step; that comes from their
