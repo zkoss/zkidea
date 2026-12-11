@@ -136,9 +136,12 @@ public class ViewModelPropertyReference extends PsiReferenceBase<XmlAttributeVal
     private static void insertCallParentheses(InsertionContext context, int parameterCount) {
         Document document = context.getDocument();
         int nameEnd = context.getTailOffset();
+        boolean typedOpenParenthesis = context.getCompletionChar() == '(';
         if (isCharAt(document, nameEnd, '(')) {
-            context.setAddCompletionChar(false);
-        } else if (context.getCompletionChar() == '(') {
+            if (typedOpenParenthesis) {
+                context.setAddCompletionChar(false);
+            }
+        } else if (typedOpenParenthesis) {
             // A ZUL attribute value neither pairs a typed '(' nor types over ')', so the user
             // closes the call; inserting ')' as well would leave a stray one (#129).
             return;
@@ -146,8 +149,13 @@ public class ViewModelPropertyReference extends PsiReferenceBase<XmlAttributeVal
             document.insertString(nameEnd, "()");
         }
         int insideParentheses = nameEnd + 1;
-        boolean emptyCall = parameterCount == 0 && isCharAt(document, insideParentheses, ')');
-        int caretOffset = emptyCall ? insideParentheses + 1 : insideParentheses;
+        boolean emptyParentheses = isCharAt(document, insideParentheses, ')');
+        if (emptyParentheses) {
+            // A typed ',' then follows a reused call too, as it follows an inserted one.
+            context.setTailOffset(insideParentheses + 1);
+        }
+        boolean caretAfterCall = parameterCount == 0 && emptyParentheses;
+        int caretOffset = caretAfterCall ? insideParentheses + 1 : insideParentheses;
         context.getEditor().getCaretModel().moveToOffset(caretOffset);
     }
 
