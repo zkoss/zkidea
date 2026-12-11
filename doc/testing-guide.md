@@ -127,7 +127,9 @@ learn a new test or verification lesson, add it to the matching section.
 - **Test picking an item by typing a character, not only with Enter.** An insert handler that adds `=""` or
   `()` must call `context.setAddCompletionChar(false)` when the completion char is the one it inserts, as
   `XmlAttributeInsertHandler` does; otherwise typing `=` gives `=""=` (#65). Add a `type("=")` case next to the
-  Enter case.
+  Enter case. Parentheses differ: a ZUL attribute value does not type over `)`, so inserting `()` for a typed `(`
+  still leaves a stray `)` once the user types `)`. Let the typed `(` through instead, and test `type("()")` as
+  well as `type("(")` (#129).
 
 ## 4. Running Gradle
 
