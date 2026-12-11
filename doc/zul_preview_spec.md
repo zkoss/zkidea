@@ -166,7 +166,8 @@ explanatory message with a "Report on GitHub" link (see FR-19).
   `--help` text: an unknown flag, a missing value, a malformed value or a missing required flag
   exits `2` with the usage and a last stderr line `error: <reason>`, before `PREVIEW_PORT=` is
   printed. Any other startup failure, a `--port` already in use included, exits `1` with a stack
-  trace and the same last `error: <reason>` line; `Main` calls `System.exit` because the non-daemon
+  trace and the same last `error: <reason>` line, the reason being the failure's class and the first
+  line of its message (a ZK `UiException` with a locator spans several lines); `Main` calls `System.exit` because the non-daemon
   threads the ZK EE evaluation jars start while booting would otherwise keep the JVM alive (#139). The full contract is in `zk-preview-launcher/README.md` ("CLI contract").
   The rendered page's canvas is white: `PreviewHttpServer.withCanvasBackground` inserts
   `<style>html{background:#fff}</style>` as the first child of `<head>`. Why: ZK's layout output sets no

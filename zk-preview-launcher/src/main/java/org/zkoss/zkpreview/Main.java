@@ -154,13 +154,26 @@ public final class Main {
     /**
      * Exits rather than letting the failure escape {@code main}: booting ZK from the EE evaluation
      * jars starts non-daemon threads (zkex's quota server and a scheduled pool) that would keep the
-     * JVM alive with neither a port nor an exit code (#139). The reason goes last for the same
-     * reason as in {@link #exitWithUsageError}.
+     * JVM alive with neither a port nor an exit code (#139). The reason goes last, on one line
+     * ({@link #startupFailureLine}), for the same reason as in {@link #exitWithUsageError}.
      */
     private static void exitWithStartupFailure(Throwable failure) {
         failure.printStackTrace();
-        System.err.println("error: " + failure);
+        System.err.println(startupFailureLine(failure));
         System.exit(CommandLine.STARTUP_FAILURE_EXIT_CODE);
+    }
+
+    /**
+     * {@code error: <class>: <first line of the message>}: a ZK {@code UiException} with a locator
+     * spans several lines, and the reason must stay on the last one.
+     */
+    static String startupFailureLine(Throwable failure) {
+        String message = failure.getLocalizedMessage();
+        String reason = failure.getClass().getName();
+        if (message != null) {
+            reason += ": " + message.lines().findFirst().orElse("");
+        }
+        return "error: " + reason;
     }
 
     /**
