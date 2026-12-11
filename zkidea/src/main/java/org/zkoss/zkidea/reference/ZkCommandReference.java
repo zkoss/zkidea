@@ -3,6 +3,7 @@ package org.zkoss.zkidea.reference;
 import java.util.ArrayList;
 import java.util.List;
 
+import com.intellij.codeInsight.lookup.LookupElement;
 import com.intellij.codeInsight.lookup.LookupElementBuilder;
 import com.intellij.icons.AllIcons;
 import com.intellij.openapi.diagnostic.Logger;
