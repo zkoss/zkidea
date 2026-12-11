@@ -14,6 +14,14 @@ public final class Variants {
                 new Named("javax (ZK CE 9.6.0.2)", ZkClasspathResolver::resolveJavax));
     }
 
+    /** The three releases ?listeners=json is pinned to: the oldest supported javax, a jakarta, and ZK 11 (javax). */
+    public static Stream<Named> listenerMatrix() {
+        return Stream.of(
+                new Named("ZK 9.6.0.2 javax", () -> ZkClasspathResolver.resolveManualTest("9.6.0.2")),
+                new Named("ZK 10.1.0-jakarta-Eval", () -> ZkClasspathResolver.resolveManualTest("10.1.0-jakarta-Eval")),
+                new Named("ZK 11.0.0-Beta javax", () -> ZkClasspathResolver.resolveManualTest("11.0.0-Beta")));
+    }
+
     public static final class Named {
         private final String label;
         private final java.util.function.Supplier<ZkClasspathResolver.Resolution> resolver;
