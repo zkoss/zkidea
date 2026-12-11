@@ -5,10 +5,12 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 
+import com.intellij.codeInsight.completion.InsertionContext;
 import com.intellij.codeInsight.lookup.LookupElement;
 import com.intellij.codeInsight.lookup.LookupElementBuilder;
 import com.intellij.icons.AllIcons;
 import com.intellij.openapi.diagnostic.Logger;
+import com.intellij.openapi.editor.Document;
 import com.intellij.openapi.util.TextRange;
 import com.intellij.psi.ElementManipulators;
 import com.intellij.psi.PsiClass;
@@ -117,20 +119,41 @@ public class ViewModelPropertyReference extends PsiReferenceBase<XmlAttributeVal
                     .withIcon(AllIcons.Nodes.Method)
                     .withTypeText(typeText)
                     .withTailText(paramHint + "  (" + containingClassName + ")", true)
-                    .withInsertHandler((ctx, item) -> {
-                        ctx.getDocument().insertString(ctx.getTailOffset(), "()");
-                        if (paramCount > 0) {
-                            ctx.getEditor().getCaretModel().moveToOffset(ctx.getTailOffset() - 1);
-                        } else {
-                            ctx.getEditor().getCaretModel().moveToOffset(ctx.getTailOffset());
-                        }
-                    });
+                    .withInsertHandler((ctx, item) -> insertCallParentheses(ctx, paramCount));
             variants.add(builder);
         }
 
         LOG.debug("ViewModelPropertyReference.getPropertyVariants: " + variants.size()
                 + " variants for " + ownerClass.getName());
         return variants.toArray();
+    }
+
+    /**
+     * Completes a method name into a call: reuses parentheses that already follow the name,
+     * otherwise inserts "()", and leaves the caret inside them unless the method takes no
+     * parameters and they are empty.
+     */
+    private static void insertCallParentheses(InsertionContext context, int parameterCount) {
+        Document document = context.getDocument();
+        int nameEnd = context.getTailOffset();
+        if (isCharAt(document, nameEnd, '(')) {
+            context.setAddCompletionChar(false);
+        } else if (context.getCompletionChar() == '(') {
+            // A ZUL attribute value neither pairs a typed '(' nor types over ')', so the user
+            // closes the call; inserting ')' as well would leave a stray one (#129).
+            return;
+        } else {
+            document.insertString(nameEnd, "()");
+        }
+        int insideParentheses = nameEnd + 1;
+        boolean emptyCall = parameterCount == 0 && isCharAt(document, insideParentheses, ')');
+        int caretOffset = emptyCall ? insideParentheses + 1 : insideParentheses;
+        context.getEditor().getCaretModel().moveToOffset(caretOffset);
+    }
+
+    private static boolean isCharAt(Document document, int offset, char expected) {
+        CharSequence text = document.getCharsSequence();
+        return offset < text.length() && text.charAt(offset) == expected;
     }
 
     private static boolean isObjectMethod(String name) {
