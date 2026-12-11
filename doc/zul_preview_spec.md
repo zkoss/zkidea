@@ -396,13 +396,18 @@ a survey of ZK's `ConfigParser`, `Devices` and every library-property reader (ZK
     `parseLibProperty`); it never reads `<desktop-config>` there, so that one is kept but inert.
   - A project directory's `metainfo/zk/lang-addon.xml` gets its own allow-list (#118,
     `ProjectLangAddonOverlay`), through the same loader: its `<addon-name>`, `<language-name>`,
-    `<depends>`, each `<component>` with its whole subtree, `<javascript>`, `<javascript-module>`
-    and `<stylesheet>`. Everything else is dropped: `<message-loader-class>` (instantiated while ZK
+    `<depends>`, each `<component>` with its whole subtree, `<component-extends-language>` (it only
+    names a language definition ZK looks up), `<javascript>`, `<javascript-module>` and
+    `<stylesheet>`. Everything else is dropped: `<message-loader-class>` (instantiated while ZK
     loads the add-on), `<version>` (its `version-class` is initialised), `<library-property>`,
     `<system-property>`, `<zscript>`, the template, `renderer-class`, `dynamic-tag` and `strict`
-    elements, `<component-extends-language>`, and the file's processing instructions (a
-    `<?taglib?>`). A file without a non-empty `<addon-name>` is left out with a `[zk-preview]`
-    stderr line, like a classpath `zk.xml` without `<config-name>`; FR-28's parse rules apply.
+    elements, and the file's processing instructions (a `<?taglib?>`). A file without a non-empty
+    `<addon-name>` is left out with a `[zk-preview]` stderr line, like a classpath `zk.xml` without
+    `<config-name>`; FR-28's parse rules apply. A `<component>` without a non-empty
+    `<component-name>` is dropped the same way and the rest of the file kept: in an add-on without
+    `<depends>`, ZK's `ClassLocator.checkCompDenpendency` reads every component's name while it
+    orders the add-ons, outside any try, and the null name aborted every classpath add-on, ZK's own
+    included (measured on 9.6.0.2 and 10.1.0-jakarta, `ProjectZkXmlTest` T13).
     A component's `<component-apply>` composer is resolved at render time through the isolation
     hooks' `UiFactory`, so while isolation is on it does not run either. `metainfo/zk/lang.xml` is not filtered.
   - After bootstrap the engine checks that ZK registered the hooks' `PreviewUiFactory` and refuses
@@ -496,6 +501,14 @@ a survey of ZK's `ConfigParser`, `Devices` and every library-property reader (ZK
     class's static initialiser runs at bootstrap (checked with `javap` on 9.6.0.2, 9.6.6 and 9.6.7;
     10.0.0 and 10.1.0-jakarta-Eval pass `false`). Rendering a page that uses the component runs
     its code anyway, as for `use=` (§6).
+  - A kept `<component>` can name an existing component, so project code runs at render on a page
+    that names no project class. It can set a class-name property on a stock component (an
+    `itemRenderer` on `listbox`, a `rowRenderer` on `grid`, which ZK instantiates with
+    `Classes.newInstanceByThread` when it applies the property), or redefine a stock component with
+    a project `<component-class>`. Like `use=`, this runs at render time, not at bootstrap, and is
+    accepted on the same terms (§6). `ProjectZkXmlTest` T13 redefines `div` with a canary class: on
+    9.6.0.2 and 10.1.0-jakarta, ZK asks for the class while it loads the add-on and again when it
+    renders a page that holds only `<div/>`.
 
 ---
 

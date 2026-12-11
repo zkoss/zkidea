@@ -72,6 +72,9 @@ class ProjectZkXmlTest {
     /** Uses {@code <probebox>}, which only the probe lang-addon defines; see {@link #probeboxDefinition}. */
     private static final String PROBEBOX_PAGE = "<zk><probebox/></zk>\n";
 
+    /** Plain, not a ZK component: the tracker refuses it before ZK could check. */
+    private static final String CANARY_COMPONENT_CLASS = "org.zkoss.zkpreview.testcanary.CanaryComposer";
+
     /** The sclass the probebox definition sets, so it renders only if the definition applied. */
     private static final String PROBEBOX_MARK = "PROBEBOXDEFINITIONMARK";
 
@@ -594,6 +597,63 @@ class ProjectZkXmlTest {
         assertTrue(controllersOn.getAttempts().contains("org.zkoss.zkpreview.testcanary.CanaryComposer"),
                 () -> "control: with controllers on, the definition's composer must be resolved, but these were: "
                         + controllersOn.getAttempts());
+    }
+
+    /**
+     * ZK's {@code ClassLocator} reads every component's name while it orders the add-ons, outside any
+     * try, when the add-on has no {@code <depends>}: one nameless component would abort every classpath
+     * add-on. The launcher drops that component and keeps the rest of the file.
+     */
+    @ParameterizedTest(name = "T13 a nameless lang-addon component is dropped, the rest still applies [{0}]")
+    @MethodSource("variants")
+    void projectLangAddonComponentWithoutANameIsDropped(Variants.Named variant, @TempDir Path temp)
+            throws Exception {
+        ZkClasspathResolver.Resolution res = resolve(variant);
+        Path docroot = temp.resolve("docroot");
+        write(docroot.resolve("page.zul"), PROBEBOX_PAGE);
+        Path classes = temp.resolve("classes");
+        write(classes.resolve(CLASSPATH_LANG_ADDON), probeLangAddon(
+                "<component><extends>div</extends></component>" + probeboxDefinition("")));
+
+        RenderResult r = render(plus(res, classes), docroot, new ForbiddenLoadTracker(CANARY_PREFIX));
+
+        assertRendered(r, PROBEBOX_MARK, "the probebox definition did not apply");
+    }
+
+    /**
+     * A documented residual (spec section 2.9): a kept component may redefine a stock one with a project
+     * {@code <component-class>}, so a page that names no project class can still ask for one. The case
+     * pins when ZK asks for the class; the tracker refuses it, so it does not show what would run.
+     */
+    @ParameterizedTest(name = "T13 residual: a lang-addon component-class on a stock component is asked for [{0}]")
+    @MethodSource("variants")
+    void projectLangAddonComponentClassOnAStockComponentIsAskedFor(Variants.Named variant, @TempDir Path temp)
+            throws Exception {
+        ZkClasspathResolver.Resolution res = resolve(variant);
+        Path docroot = temp.resolve("docroot");
+        write(docroot.resolve("page.zul"), "<zk><div/></zk>\n");
+        Path classes = temp.resolve("classes");
+        write(classes.resolve(CLASSPATH_LANG_ADDON), probeLangAddon(
+                "<component><component-name>div</component-name><extends>div</extends>"
+                        + "<component-class>" + CANARY_COMPONENT_CLASS + "</component-class>"
+                        + "</component>"));
+        ForbiddenLoadTracker tracker = new ForbiddenLoadTracker(CANARY_PREFIX);
+
+        List<String> askedAtBootstrap;
+        RenderResult r;
+        try (RenderEngine engine = RenderEngineFactory.create(plus(res, classes), docroot, tracker)) {
+            askedAtBootstrap = tracker.getAttempts();
+            r = engine.renderZul("/page.zul");
+        }
+
+        List<String> asked = tracker.getAttempts();
+        List<String> askedAtRender = asked.subList(askedAtBootstrap.size(), asked.size());
+        assertAll(
+                () -> assertTrue(askedAtBootstrap.contains(CANARY_COMPONENT_CLASS),
+                        () -> "ZK loads a kept component-class while it loads the add-on: " + askedAtBootstrap),
+                () -> assertTrue(askedAtRender.contains(CANARY_COMPONENT_CLASS),
+                        () -> "a page that names only <div> must ask for the redefined class: " + askedAtRender),
+                () -> assertFalse(r.isSuccess(), "the tracker refuses the class, so the render must fail"));
     }
 
     /** The shape the plugin hands over (FR-7): both roots hold both files, under the same names. */

@@ -25,13 +25,16 @@ import java.util.Set;
 final class ProjectLangAddonOverlay {
 
     private static final String ADDON_NAME = "addon-name";
+    private static final String COMPONENT = "component";
+    private static final String COMPONENT_NAME = "component-name";
 
     /**
      * Top-level elements the preview keeps, each with its whole subtree: ZK reads a component
      * definition's nested elements ({@code <property>}, {@code <mold>}, {@code <annotation>}).
+     * {@code <component-extends-language>} only names a language definition ZK looks up.
      */
-    static final Set<String> KEPT_ELEMENTS = Set.of(
-            ADDON_NAME, "language-name", "depends", "component", "javascript", "javascript-module", "stylesheet");
+    static final Set<String> KEPT_ELEMENTS = Set.of(ADDON_NAME, "language-name", "depends", COMPONENT,
+            "component-extends-language", "javascript", "javascript-module", "stylesheet");
 
     private static final String ROOT = "language-addon";
 
@@ -40,8 +43,9 @@ final class ProjectLangAddonOverlay {
 
     /**
      * The kept part of {@code projectXml}, named {@code source} in warnings. A file without a
-     * non-empty {@code <addon-name>} is dropped: ZK's {@code ClassLocator} throws on it, which aborts
-     * every classpath {@code lang-addon.xml}, ZK's own included.
+     * non-empty {@code <addon-name>} is dropped, and so is a {@code <component>} without a non-empty
+     * {@code <component-name>}: ZK's {@code ClassLocator} throws on either while it orders the
+     * add-ons, which aborts every classpath {@code lang-addon.xml}, ZK's own included.
      */
     static ProjectZkXmlOverlay.FilteredClasspathFile filter(String source, byte[] projectXml) {
         ProjectZkXmlOverlay.Problems problems = new ProjectZkXmlOverlay.Problems(source);
@@ -57,11 +61,18 @@ final class ProjectLangAddonOverlay {
         }
         Document out = ProjectZkXmlOverlay.newDocument(ROOT);
         for (Element el : ProjectZkXmlOverlay.children(projectRoot)) {
-            if (KEPT_ELEMENTS.contains(el.getLocalName())) {
+            if (isNamelessComponent(el)) {
+                problems.add(" has a <component> without a <component-name>, which ZK requires,"
+                        + " so the preview ignores that component");
+            } else if (KEPT_ELEMENTS.contains(el.getLocalName())) {
                 out.getDocumentElement().appendChild(ProjectZkXmlOverlay.copy(el, out, any -> true));
             }
         }
         return new ProjectZkXmlOverlay.FilteredClasspathFile(
                 Optional.of(ProjectZkXmlOverlay.serialize(out)), problems.summary());
+    }
+
+    private static boolean isNamelessComponent(Element el) {
+        return COMPONENT.equals(el.getLocalName()) && !ProjectZkXmlOverlay.hasText(el, COMPONENT_NAME);
     }
 }

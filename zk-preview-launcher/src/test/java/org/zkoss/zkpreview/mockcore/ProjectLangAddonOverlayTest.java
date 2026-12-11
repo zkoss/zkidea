@@ -85,6 +85,35 @@ class ProjectLangAddonOverlayTest {
         assertFalse(filtered.contains("com.example"), filtered);
     }
 
+    /** ZK only looks the named language definition up; it names no class. */
+    @Test
+    void componentExtendsLanguageIsKept() throws Exception {
+        String filtered = filteredXml("<language-addon>" + IDENTITY
+                + "<component-extends-language>xul/html</component-extends-language></language-addon>");
+
+        assertEquals("xul/html", text(filtered, "/language-addon/component-extends-language"));
+    }
+
+    /**
+     * ZK's {@code ClassLocator} reads every component's name while it orders the add-ons, outside any
+     * try, so one nameless component in an add-on without {@code <depends>} aborts every classpath
+     * add-on, ZK's own included. The rest of the file is kept.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "<component><extends>div</extends></component>",
+            "<component><component-name> </component-name><extends>div</extends></component>",
+            "<component xmlns:x=\"urn:example\"><x:component-name>hidden</x:component-name></component>"})
+    void componentWithoutANameIsDroppedWithAWarning(String nameless) throws Exception {
+        ProjectZkXmlOverlay.FilteredClasspathFile filtered = filter("<language-addon>" + IDENTITY + nameless
+                + "<component><component-name>probebox</component-name><extends>div</extends></component>"
+                + "</language-addon>");
+
+        String xml = filtered.xml().orElseThrow(() -> new AssertionError("the rest of the file must be kept"));
+        assertEquals("probebox", text(xml, "/language-addon/component/component-name"));
+        assertWarningNamesTheFile(filtered, "component-name");
+    }
+
     /** ZK reads a {@code <?taglib?>} from the add-on's document; a fresh document carries none. */
     @Test
     void processingInstructionsAreDropped() throws Exception {
