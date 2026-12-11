@@ -30,29 +30,31 @@ import org.zkoss.zkidea.dom.ZulDomUtil;
  * (e.g., "filteredCrewList" in "vm.filteredCrewList").
  * Resolves to the corresponding getter method and provides completion variants.
  * <p>
- * When {@code isCommandContext} is {@code true} (i.e., the reference sits inside
- * {@code @command(...)} or {@code @global-command(...)}), {@link #getVariants()}
- * returns {@code @Command}-annotated method names instead of getter properties.
+ * When the reference sits inside {@code @command(...)} or {@code @global-command(...)},
+ * it has a {@link CommandKind} and {@link #getVariants()} returns the command names of
+ * that kind instead of getter properties.
  */
 public class ViewModelPropertyReference extends PsiReferenceBase<XmlAttributeValue> {
     private static final Logger LOG = Logger.getInstance(ViewModelPropertyReference.class);
 
     private final PsiClass ownerClass;
     private final String propertyName;
-    private final boolean isCommandContext;
+    @Nullable
+    private final CommandKind commandKind;
 
     public ViewModelPropertyReference(XmlAttributeValue element, TextRange rangeInElement,
                                       PsiClass ownerClass, String propertyName) {
-        this(element, rangeInElement, ownerClass, propertyName, false);
+        this(element, rangeInElement, ownerClass, propertyName, null);
     }
 
+    /** @param commandKind the command the binding sends, or {@code null} outside one */
     public ViewModelPropertyReference(XmlAttributeValue element, TextRange rangeInElement,
                                       PsiClass ownerClass, String propertyName,
-                                      boolean isCommandContext) {
+                                      @Nullable CommandKind commandKind) {
         super(element, rangeInElement);
         this.ownerClass = ownerClass;
         this.propertyName = propertyName;
-        this.isCommandContext = isCommandContext;
+        this.commandKind = commandKind;
     }
 
     @Nullable
@@ -69,8 +71,8 @@ public class ViewModelPropertyReference extends PsiReferenceBase<XmlAttributeVal
     public Object @NotNull [] getVariants() {
         if (ownerClass == null) return EMPTY_ARRAY;
 
-        if (isCommandContext) {
-            return getCommandVariants();
+        if (commandKind != null) {
+            return getCommandVariants(commandKind);
         }
         return getPropertyVariants();
     }
@@ -181,19 +183,9 @@ public class ViewModelPropertyReference extends PsiReferenceBase<XmlAttributeVal
         }
     }
 
-    /**
-     * Command names typed without quotes, e.g. {@code @command(sa|)}; picking one wraps it
-     * in quotes.
-     */
-    private Object[] getCommandVariants() {
-        List<LookupElement> variants = new ArrayList<>();
-        for (LookupElementBuilder command
-                : ZkCommandReference.buildCommandLookupElements(ownerClass)) {
-            variants.add(command.withInsertHandler((ctx, item) ->
-                    ctx.getDocument().replaceString(
-                            ctx.getStartOffset(), ctx.getTailOffset(),
-                            "'" + item.getLookupString() + "'")));
-        }
+    private Object[] getCommandVariants(CommandKind kind) {
+        List<LookupElement> variants =
+                ZkCommandReference.buildQuotedCommandLookupElements(ownerClass, kind);
         LOG.debug("ViewModelPropertyReference.getCommandVariants: " + variants.size()
                 + " command variants for " + ownerClass.getName());
         return variants.toArray();

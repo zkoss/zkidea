@@ -9,6 +9,10 @@ Feature: Command name completion in ZUL @command and @global-command annotations
   #   hello       @Command
   #   broadcast   @GlobalCommand
   #
+  # ZK runs a @command only on @Command methods and a @global-command only on
+  # @GlobalCommand methods (issue #132), so each binding offers only its own kind.
+  # A method annotated with both is offered in both, under each annotation's name.
+  #
   # Non-annotated public methods (must NOT appear in command context):
   #   init()
   #
@@ -34,14 +38,14 @@ Feature: Command name completion in ZUL @command and @global-command annotations
     Then the completion list contains "save"
     And  the completion list does NOT contain "persistItem"
 
-  Scenario: @GlobalCommand method appears in @command() suggestions
-    # Both @Command and @GlobalCommand names are offered in @command() context
+  Scenario: @GlobalCommand method is NOT suggested inside @command()
+    # ZK never runs a @GlobalCommand method for a @command
     Given MyViewModel has "broadcast" annotated @GlobalCommand
     When the user invokes Ctrl+Space inside "@command(|)"
-    Then the completion list contains "broadcast"
+    Then the completion list does NOT contain "broadcast"
 
   Scenario: Non-annotated public method is NOT suggested inside @command()
-    # Only @Command / @GlobalCommand methods appear — plain public methods are excluded
+    # Only @Command methods appear — plain public methods are excluded
     Given MyViewModel has a public method "init()" with no @Command annotation
     When the user invokes Ctrl+Space inside "@command(|)"
     Then "init" does NOT appear in the completion list
@@ -70,10 +74,26 @@ Feature: Command name completion in ZUL @command and @global-command annotations
 
   # ── @global-command context ───────────────────────────────────────────────────
 
-  Scenario: @GlobalCommand method names are suggested inside @global-command()
+  Scenario: Only @GlobalCommand method names are suggested inside @global-command()
     Given the binding expression "@global-command(|)"
     When the user invokes Ctrl+Space
     Then the completion list contains "broadcast"
+    And  the completion list does NOT contain "saveItem"
+    And  the completion list does NOT contain "save"
+
+  Scenario: A method annotated with both @Command and @GlobalCommand is suggested in both
+    Given a ViewModel method "reload" annotated @Command and @GlobalCommand
+    When the user invokes Ctrl+Space inside "@command(|)"
+    Then the completion list contains "reload"
+    When the user invokes Ctrl+Space inside "@global-command(|)"
+    Then the completion list contains "reload"
+
+  Scenario: Only @Command method names are suggested for before= and after=
+    # ZK runs before/after commands in the phases of a @command, never of a @global-command
+    Given the binding expression "@save(vm.value, before='|')"
+    When the user invokes Ctrl+Space
+    Then the completion list contains "validate"
+    And  the completion list does NOT contain "broadcast"
 
   # ── Insert behaviour ──────────────────────────────────────────────────────────
 
@@ -83,11 +103,6 @@ Feature: Command name completion in ZUL @command and @global-command annotations
     Given the binding expression "@command(|)"
     When the user selects "saveItem" from the completion list
     Then the editor contains "@command('saveItem')"
-
-  Scenario: Selecting a @GlobalCommand from @command completion inserts it wrapped in single quotes
-    Given the binding expression "@command(|)"
-    When the user selects "broadcast" from the completion list
-    Then the editor contains "@command('broadcast')"
 
   Scenario: Selecting a command from @global-command completion inserts it wrapped in single quotes
     Given the binding expression "@global-command(|)"

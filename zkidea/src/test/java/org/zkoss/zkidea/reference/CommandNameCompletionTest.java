@@ -32,9 +32,10 @@ import static org.mockito.Mockito.verify;
  *
  * <p>Two completion layers are tested:
  * <ol>
- *   <li>{@link ViewModelPropertyReference} / {@link ZkCommandReference} —
- *       suggest command <em>names</em> (e.g., {@code "saveItem"}, {@code "broadcast"})
- *       when {@code isCommandContext=true}.</li>
+ *   <li>{@link UnquotedCommandNameReference} / {@link ZkCommandReference} —
+ *       suggest command <em>names</em> of the reference's {@link CommandKind}
+ *       (e.g., {@code "saveItem"} for {@code @command}, {@code "broadcast"} for
+ *       {@code @global-command}).</li>
  *   <li>{@link MVVMAnnotationCompletionProvider#isInsideAnnotationBody(String)} —
  *       suppresses annotation <em>templates</em> (e.g., {@code @global-command()})
  *       when the cursor is already inside an annotation's parentheses.</li>
@@ -57,8 +58,14 @@ class CommandNameCompletionTest {
     // ── factory helpers ───────────────────────────────────────────────────────
 
     /** Command-context reference backed by {@link MyViewModel}. */
-    private ViewModelPropertyReference cmdRef() {
-        return new ViewModelPropertyReference(dummyElement, DUMMY_RANGE, vmClass, "saveItem", true);
+    private UnquotedCommandNameReference cmdRef() {
+        return new UnquotedCommandNameReference(
+                dummyElement, DUMMY_RANGE, vmClass, CommandKind.COMMAND);
+    }
+
+    private UnquotedCommandNameReference globalCmdRef() {
+        return new UnquotedCommandNameReference(
+                dummyElement, DUMMY_RANGE, vmClass, CommandKind.GLOBAL_COMMAND);
     }
 
     private List<String> lookupStrings(Object[] variants) {
@@ -112,11 +119,11 @@ class CommandNameCompletionTest {
         assertFalse(keys.contains("persistItem"), "method name 'persistItem' must NOT appear");
     }
 
-    // Scenario: @GlobalCommand method appears in @command() suggestions
+    // Scenario: @GlobalCommand method is NOT suggested inside @command()
     @Test
-    void commandContext_globalCommandMethod_appearsAlongWithCommands() {
-        // broadcast() is @GlobalCommand — it must also be offered in @command() context
-        assertTrue(lookupStrings(cmdRef().getVariants()).contains("broadcast"));
+    void commandContext_globalCommandMethod_notSuggested() {
+        // broadcast() is @GlobalCommand — ZK never runs it for a @command
+        assertFalse(lookupStrings(cmdRef().getVariants()).contains("broadcast"));
     }
 
     // Scenario: Non-annotated public method is NOT suggested inside @command()
@@ -166,13 +173,12 @@ class CommandNameCompletionTest {
     // @global-command context
     // ═══════════════════════════════════════════════════════════════════════════
 
-    // Scenario: @GlobalCommand method names are suggested inside @global-command()
-    // Both @command and @global-command map to isCommandContext=true in processChain(),
-    // so the same getCommandVariants() path is exercised for both annotation types.
+    // Scenario: Only @GlobalCommand method names are suggested inside @global-command()
     @Test
-    void globalCommandContext_globalCommandMethod_presentInSuggestions() {
-        // cmdRef() uses isCommandContext=true, the same flag set for @global-command context
-        assertTrue(lookupStrings(cmdRef().getVariants()).contains("broadcast"));
+    void globalCommandContext_onlyGlobalCommandMethods_suggested() {
+        List<String> keys = lookupStrings(globalCmdRef().getVariants());
+        assertTrue(keys.contains("broadcast"), "broadcast (@GlobalCommand) must be suggested");
+        assertFalse(keys.contains("saveItem"), "saveItem (@Command) must NOT be suggested");
     }
 
     // ═══════════════════════════════════════════════════════════════════════════
@@ -190,28 +196,15 @@ class CommandNameCompletionTest {
         verify(doc).replaceString(9, 17, "'saveItem'");
     }
 
-    // Scenario: Selecting a @GlobalCommand from @command completion inserts wrapped in quotes
-    @Test
-    void commandInsert_broadcast_wrappedInSingleQuotes() {
-        LookupElement elem = findVariant(cmdRef().getVariants(), "broadcast");
-        Document doc = mock(Document.class);
-        com.intellij.codeInsight.completion.InsertionContext ctx =
-                mockInsertionContext(doc, 9, 18);
-        elem.handleInsert(ctx);
-        verify(doc).replaceString(9, 18, "'broadcast'");
-    }
-
     // Scenario: Selecting a command from @global-command completion inserts wrapped in quotes
-    // (same insert handler — test uses annotation-value "save" to exercise that path)
     @Test
-    void globalCommandInsert_annotationValue_wrappedInSingleQuotes() {
-        // "save" is the lookup string produced from @Command("save") on persistItem()
-        LookupElement elem = findVariant(cmdRef().getVariants(), "save");
+    void globalCommandInsert_broadcast_wrappedInSingleQuotes() {
+        LookupElement elem = findVariant(globalCmdRef().getVariants(), "broadcast");
         Document doc = mock(Document.class);
         com.intellij.codeInsight.completion.InsertionContext ctx =
-                mockInsertionContext(doc, 16, 20);
+                mockInsertionContext(doc, 16, 25); // offsets within @global-command(...)
         elem.handleInsert(ctx);
-        verify(doc).replaceString(16, 20, "'save'");
+        verify(doc).replaceString(16, 25, "'broadcast'");
     }
 
     // ═══════════════════════════════════════════════════════════════════════════
@@ -220,12 +213,12 @@ class CommandNameCompletionTest {
 
     // Scenario: Command names are still suggested when closing ) is absent
     // When the annotation has no closing ')', ZkBindingReferenceProvider.extractAnnotations()
-    // still creates a ViewModelPropertyReference with isCommandContext=true, so getVariants()
+    // still creates an UnquotedCommandNameReference with a CommandKind, so getVariants()
     // returns command names just as in the normal case.
     @Test
     void commandContext_noClosingParen_getVariantsStillReturnsCommandNames() {
-        // The no-closing-paren case produces the same ViewModelPropertyReference
-        // (isCommandContext=true), so getVariants() behaves identically.
+        // The no-closing-paren case produces the same UnquotedCommandNameReference
+        // (with a CommandKind), so getVariants() behaves identically.
         List<String> keys = lookupStrings(cmdRef().getVariants());
         assertTrue(keys.contains("saveItem"), "saveItem must be suggested even without closing paren");
         assertTrue(keys.contains("validate"), "validate must be suggested even without closing paren");

@@ -26,14 +26,14 @@
   TEST CASES:
   ─────────────────────────────────────────────────────────────────────────
   [C01] @Command method names — Ctrl+Space inside @command(|)
-        EXPECT: saveItem, save, broadcast, validate, commit, hello
+        EXPECT: saveItem, save, validate, commit, hello
 
   [C02] @Command with explicit annotation value — Ctrl+Space inside @command(|)
         EXPECT: "save"  (annotation value of persistItem's @Command)
         DO NOT EXPECT: "persistItem"  (method name must not appear)
 
   [C03] @GlobalCommand in @command context — Ctrl+Space inside @command(|)
-        EXPECT: "broadcast"  (annotated @GlobalCommand)
+        DO NOT EXPECT: "broadcast"  (annotated @GlobalCommand; ZK never runs it for @command)
 
   [C04] Non-annotated method excluded — Ctrl+Space inside @command(|)
         DO NOT EXPECT: "init"  (plain public method without @Command)
@@ -50,15 +50,13 @@
               because "@command()" does not start with "@global-command".
 
   [C07] @GlobalCommand context — Ctrl+Space inside @global-command(|)
-        EXPECT: "broadcast"  (annotated @GlobalCommand)
+        EXPECT: "broadcast" only  (no @Command name such as saveItem or save)
 
   [C08] Insert with single quotes — @command() — select "saveItem"
         Cursor inside @command(|), select "saveItem" from popup
         EXPECT result: @command('saveItem')
 
-  [C09] Insert with single quotes — @command() — select @GlobalCommand name
-        Cursor inside @command(|), select "broadcast" from popup
-        EXPECT result: @command('broadcast')
+  [C09] (removed by #132: @command no longer offers the @GlobalCommand "broadcast")
 
   [C10] Insert with single quotes — @global-command() — select "broadcast"
         Cursor inside @global-command(|), select "broadcast" from popup
@@ -79,23 +77,20 @@
           viewModel="@id('vm') @init('com.example.plugin.test.MyViewModel')">
 
     <!-- C01-C06: @command context — Ctrl+Space inside the parens                     -->
-    <!-- C01: EXPECT saveItem, save, broadcast, validate, commit, hello                -->
+    <!-- C01: EXPECT saveItem, save, validate, commit, hello                           -->
     <!-- C02: EXPECT "save"; DO NOT EXPECT "persistItem"                               -->
-    <!-- C03: EXPECT "broadcast"                                                       -->
+    <!-- C03: DO NOT EXPECT "broadcast"                                                -->
     <!-- C04: DO NOT EXPECT "init"                                                     -->
     <!-- C05: DO NOT EXPECT list, name, active                                         -->
     <!-- C06: DO NOT EXPECT "@global-command" or "@global-command()" in the popup      -->
     <button label="C01-C06" onClick="@command()"/>
 
     <!-- C07: @global-command context — Ctrl+Space inside the parens                  -->
-    <!-- EXPECT: "broadcast"                                                           -->
+    <!-- EXPECT: "broadcast" only                                                      -->
     <button label="C07" onClick="@global-command()"/>
 
     <!-- C08: Insert from @command — select "saveItem" → @command('saveItem')          -->
     <button label="C08" onClick="@command()"/>
-
-    <!-- C09: Insert from @command — select "broadcast" → @command('broadcast')       -->
-    <button label="C09" onClick="@command()"/>
 
     <!-- C10: Insert from @global-command — select "broadcast"                        -->
     <!--      → @global-command('broadcast')                                           -->

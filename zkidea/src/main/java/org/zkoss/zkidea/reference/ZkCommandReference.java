@@ -3,6 +3,7 @@ package org.zkoss.zkidea.reference;
 import java.util.ArrayList;
 import java.util.List;
 
+import com.intellij.codeInsight.lookup.LookupElement;
 import com.intellij.codeInsight.lookup.LookupElementBuilder;
 import com.intellij.icons.AllIcons;
 import com.intellij.openapi.diagnostic.Logger;
@@ -19,24 +20,26 @@ import org.jetbrains.annotations.Nullable;
 
 /**
  * Reference from a ZK command name string literal (e.g., {@code 'saveItem'} in
- * {@code @command('saveItem')}) to the {@code @Command}-annotated method in the ViewModel.
+ * {@code @command('saveItem')}) to the ViewModel method that handles it: a {@code @Command}
+ * method for a {@link CommandKind#COMMAND}, a {@code @GlobalCommand} method for a
+ * {@link CommandKind#GLOBAL_COMMAND}.
  * <p>
- * Also provides completion variants listing all {@code @Command}-annotated method names.
+ * Also provides completion variants listing the names of that kind. A global command name
+ * this ViewModel does not handle is not an error, since another ViewModel may handle it.
  */
 public class ZkCommandReference extends PsiReferenceBase<XmlAttributeValue> {
     private static final Logger LOG = Logger.getInstance(ZkCommandReference.class);
 
-    private static final String COMMAND_ANNOTATION = "org.zkoss.bind.annotation.Command";
-    private static final String GLOBAL_COMMAND_ANNOTATION = "org.zkoss.bind.annotation.GlobalCommand";
-
     private final PsiClass vmClass;
     private final String commandName;
+    private final CommandKind kind;
 
     public ZkCommandReference(XmlAttributeValue element, TextRange rangeInElement,
-                              PsiClass vmClass, String commandName) {
-        super(element, rangeInElement);
+                              PsiClass vmClass, String commandName, CommandKind kind) {
+        super(element, rangeInElement, kind.canBeHandledElsewhere());
         this.vmClass = vmClass;
         this.commandName = commandName;
+        this.kind = kind;
     }
 
     @Nullable
@@ -47,41 +50,43 @@ public class ZkCommandReference extends PsiReferenceBase<XmlAttributeValue> {
             return null;
         }
         for (PsiMethod method : vmClass.getAllMethods()) {
-            if (commandName.equals(getCommandName(method))) {
+            if (commandName.equals(getCommandName(method, kind))) {
                 LOG.debug("ZkCommandReference.resolve: '" + commandName + "' → " + method.getName());
                 return method;
             }
         }
-        LOG.debug("ZkCommandReference.resolve: no @Command method found for '" + commandName + "'");
+        LOG.debug("ZkCommandReference.resolve: no " + kind.annotationLabel()
+                + " method found for '" + commandName + "'");
         return null;
     }
 
     @Override
     public Object @NotNull [] getVariants() {
         if (vmClass == null) return EMPTY_ARRAY;
-        List<LookupElementBuilder> variants = buildCommandLookupElements(vmClass);
+        List<LookupElementBuilder> variants = buildCommandLookupElements(vmClass, kind);
         LOG.debug("ZkCommandReference.getVariants: " + variants.size()
                 + " command variants for " + vmClass.getName());
         return variants.toArray();
     }
 
     /**
-     * Builds lookup elements for all {@code @Command}/{@code @GlobalCommand}-annotated
-     * methods on the given class. Each inserts the bare name, as a name typed inside quotes
+     * Builds lookup elements for the commands of the given kind that the given class
+     * handles. Each inserts the bare name, as a name typed inside quotes
      * needs ({@link ZkCommandReference#getVariants()});
-     * {@link ViewModelPropertyReference#getCommandVariants()} adds the quotes for a name typed
-     * without them.
+     * {@link #buildQuotedCommandLookupElements(PsiClass, CommandKind)} adds the quotes
+     * for a name typed without them.
      */
-    public static List<LookupElementBuilder> buildCommandLookupElements(PsiClass psiClass) {
+    public static List<LookupElementBuilder> buildCommandLookupElements(PsiClass psiClass,
+                                                                        CommandKind kind) {
         List<LookupElementBuilder> variants = new ArrayList<>();
         for (PsiMethod method : psiClass.getAllMethods()) {
-            String cmdName = getCommandName(method);
+            String cmdName = getCommandName(method, kind);
             if (cmdName != null) {
                 String containingClassName = method.getContainingClass() != null
                         ? method.getContainingClass().getName() : "";
                 variants.add(LookupElementBuilder.create(cmdName)
                         .withIcon(AllIcons.Nodes.Method)
-                        .withTypeText("@Command")
+                        .withTypeText(kind.annotationLabel())
                         .withTailText("  (" + containingClassName + ")", true));
             }
         }
@@ -89,18 +94,33 @@ public class ZkCommandReference extends PsiReferenceBase<XmlAttributeValue> {
     }
 
     /**
-     * Returns the effective command name for a method if it is annotated with
-     * {@code @Command} or {@code @GlobalCommand}; otherwise returns {@code null}.
+     * Command names typed without quotes, e.g. {@code @command(sa|)}; picking one wraps it
+     * in quotes.
+     */
+    static List<LookupElement> buildQuotedCommandLookupElements(PsiClass psiClass,
+                                                               CommandKind kind) {
+        List<LookupElement> variants = new ArrayList<>();
+        for (LookupElementBuilder command : buildCommandLookupElements(psiClass, kind)) {
+            variants.add(command.withInsertHandler((ctx, item) ->
+                    ctx.getDocument().replaceString(
+                            ctx.getStartOffset(), ctx.getTailOffset(),
+                            "'" + item.getLookupString() + "'")));
+        }
+        return variants;
+    }
+
+    /**
+     * Returns the effective command name for a method if it is annotated for the given
+     * kind of command; otherwise returns {@code null}. A method annotated with both
+     * {@code @Command} and {@code @GlobalCommand} has a name under each.
      * <p>
      * Uses the annotation's explicit {@code value} attribute if present, otherwise
      * falls back to the method name.
      */
     @Nullable
-    static String getCommandName(PsiMethod method) {
+    static String getCommandName(PsiMethod method, CommandKind kind) {
         for (PsiAnnotation annotation : method.getAnnotations()) {
-            String qualifiedName = annotation.getQualifiedName();
-            if (COMMAND_ANNOTATION.equals(qualifiedName)
-                    || GLOBAL_COMMAND_ANNOTATION.equals(qualifiedName)) {
+            if (kind.annotationName().equals(annotation.getQualifiedName())) {
                 PsiAnnotationMemberValue valueAttr = annotation.findDeclaredAttributeValue("value");
                 if (valueAttr != null) {
                     String rawValue = valueAttr.getText();

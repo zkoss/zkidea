@@ -16,7 +16,7 @@ import static org.mockito.Mockito.*;
 
 /**
  * Unit tests for {@link ZkCommandReference#resolve()} and
- * {@link ZkCommandReference#getCommandName(PsiMethod)}.
+ * {@link ZkCommandReference#getCommandName(PsiMethod, CommandKind)}.
  *
  * <p>Mapped to the navigation scenarios in command-binding-navigation.feature.
  *
@@ -31,11 +31,15 @@ class ZkCommandReferenceTest {
 
     // ─── factory helpers ────────────────────────────────────────────────────
 
-    /** Creates a {@link ZkCommandReference} with a dummy element/range. */
+    /** Creates a {@code @command} {@link ZkCommandReference} with a dummy element/range. */
     private ZkCommandReference ref(PsiClass vmClass, String commandName) {
+        return ref(vmClass, commandName, CommandKind.COMMAND);
+    }
+
+    private ZkCommandReference ref(PsiClass vmClass, String commandName, CommandKind kind) {
         XmlAttributeValue attr = mock(XmlAttributeValue.class);
         return new ZkCommandReference(attr, new TextRange(0, commandName.length()),
-                vmClass, commandName);
+                vmClass, commandName, kind);
     }
 
     /**
@@ -94,7 +98,7 @@ class ZkCommandReferenceTest {
     void getCommandName_commandAnnotationWithNoValue_returnsMethodName() {
         // @Command  (no explicit value) → effective name == method name
         PsiMethod method = commandMethod("saveItem", null);
-        assertEquals("saveItem", ZkCommandReference.getCommandName(method));
+        assertEquals("saveItem", ZkCommandReference.getCommandName(method, CommandKind.COMMAND));
     }
 
     // Feature: Navigate resolves via the annotation value, not the method name
@@ -102,28 +106,29 @@ class ZkCommandReferenceTest {
     void getCommandName_commandAnnotationWithExplicitValue_returnsAnnotationValue() {
         // @Command(value="save") on method "persistItem" → effective name == "save"
         PsiMethod method = commandMethod("persistItem", "\"save\"");
-        assertEquals("save", ZkCommandReference.getCommandName(method));
+        assertEquals("save", ZkCommandReference.getCommandName(method, CommandKind.COMMAND));
     }
 
     @Test
     void getCommandName_commandAnnotationWithSingleQuotedValue_returnsAnnotationValue() {
         // annotation value stored with single quotes (edge case)
         PsiMethod method = commandMethod("persistItem", "'save'");
-        assertEquals("save", ZkCommandReference.getCommandName(method));
+        assertEquals("save", ZkCommandReference.getCommandName(method, CommandKind.COMMAND));
     }
 
     // Feature: Navigate to a global command method
     @Test
     void getCommandName_globalCommandAnnotation_returnsMethodName() {
         PsiMethod method = globalCommandMethod("broadcast");
-        assertEquals("broadcast", ZkCommandReference.getCommandName(method));
+        assertEquals("broadcast",
+                ZkCommandReference.getCommandName(method, CommandKind.GLOBAL_COMMAND));
     }
 
     @Test
     void getCommandName_noCommandAnnotation_returnsNull() {
         // Plain method (e.g. getter) with no @Command / @GlobalCommand
         PsiMethod method = plainMethod();
-        assertNull(ZkCommandReference.getCommandName(method));
+        assertNull(ZkCommandReference.getCommandName(method, CommandKind.COMMAND));
     }
 
     // ═══════════════════════════════════════════════════════════════════════
@@ -183,7 +188,7 @@ class ZkCommandReferenceTest {
         PsiClass vmClass = mock(PsiClass.class);
         when(vmClass.getAllMethods()).thenReturn(new PsiMethod[]{broadcastMethod});
 
-        PsiElement result = ref(vmClass, "broadcast").resolve();
+        PsiElement result = ref(vmClass, "broadcast", CommandKind.GLOBAL_COMMAND).resolve();
 
         assertSame(broadcastMethod, result);
     }

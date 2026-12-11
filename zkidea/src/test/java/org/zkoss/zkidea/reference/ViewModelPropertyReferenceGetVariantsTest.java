@@ -67,14 +67,21 @@ class ViewModelPropertyReferenceGetVariantsTest {
         return new ViewModelPropertyReference(dummyElement, DUMMY_RANGE, cls, "prop");
     }
 
-    /** Command-context reference backed by {@link MyViewModel}. */
+    /** {@code @command} reference backed by {@link MyViewModel}. */
     private ViewModelPropertyReference cmdRef() {
-        return new ViewModelPropertyReference(dummyElement, DUMMY_RANGE, vmClass, "prop", true);
+        return cmdRef(vmClass);
     }
 
-    /** Command-context reference backed by the given class. */
+    /** {@code @command} reference backed by the given class. */
     private ViewModelPropertyReference cmdRef(PsiClass cls) {
-        return new ViewModelPropertyReference(dummyElement, DUMMY_RANGE, cls, "prop", true);
+        return new ViewModelPropertyReference(
+                dummyElement, DUMMY_RANGE, cls, "prop", CommandKind.COMMAND);
+    }
+
+    /** {@code @global-command} reference backed by {@link MyViewModel}. */
+    private ViewModelPropertyReference globalCmdRef() {
+        return new ViewModelPropertyReference(
+                dummyElement, DUMMY_RANGE, vmClass, "prop", CommandKind.GLOBAL_COMMAND);
     }
 
     private List<String> lookupStrings(Object[] variants) {
@@ -268,11 +275,19 @@ class ViewModelPropertyReferenceGetVariantsTest {
         assertFalse(keys.contains("persistItem"), "method name 'persistItem' must not appear");
     }
 
-    // Feature: @GlobalCommand method appears in command context
+    // Feature: @GlobalCommand method is not offered in @command context
     @Test
-    void getVariants_commandContext_globalCommandMethod_appearsInVariants() {
-        // MyViewModel.@GlobalCommand broadcast() → "broadcast"
-        assertTrue(lookupStrings(cmdRef().getVariants()).contains("broadcast"));
+    void getVariants_commandContext_globalCommandMethod_notSuggested() {
+        // MyViewModel.@GlobalCommand broadcast() → ZK never runs it for a @command
+        assertFalse(lookupStrings(cmdRef().getVariants()).contains("broadcast"));
+    }
+
+    // Feature: only @GlobalCommand methods are offered in @global-command context
+    @Test
+    void getVariants_globalCommandContext_onlyGlobalCommandMethods() {
+        List<String> keys = lookupStrings(globalCmdRef().getVariants());
+        assertTrue(keys.contains("broadcast"), "broadcast (@GlobalCommand) must be suggested");
+        assertFalse(keys.contains("saveItem"), "saveItem (@Command) must NOT be suggested");
     }
 
     // Feature: Plain method without @Command is not suggested in command context
@@ -288,7 +303,7 @@ class ViewModelPropertyReferenceGetVariantsTest {
         List<String> keys = lookupStrings(cmdRef().getVariants());
         assertTrue(keys.contains("saveItem"));
         assertTrue(keys.contains("validate"));
-        assertTrue(keys.contains("broadcast"));
+        assertTrue(keys.contains("commit"));
     }
 
     // ═══════════════════════════════════════════════════════════════════════════
@@ -351,8 +366,8 @@ class ViewModelPropertyReferenceGetVariantsTest {
 
     // Feature: insert handler works for @GlobalCommand method
     @Test
-    void getVariants_commandContext_insertHandler_wrapsBroadcastInSingleQuotes() {
-        LookupElement elem = findVariant(cmdRef().getVariants(), "broadcast");
+    void getVariants_globalCommandContext_insertHandler_wrapsBroadcastInSingleQuotes() {
+        LookupElement elem = findVariant(globalCmdRef().getVariants(), "broadcast");
 
         Document doc = mock(Document.class);
         InsertionContext ctx = mockInsertionContext(doc, 2, 11);
