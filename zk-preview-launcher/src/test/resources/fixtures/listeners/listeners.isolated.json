@@ -1,0 +1,78 @@
+{
+  "schemaVersion": 1,
+  "controllers": "skipped",
+  "page": "/listeners/listeners.zul",
+  "components": [
+    { "tag": "window", "id": "orderWin", "idPath": "/orderWin", "treePath": "/window[0]",
+      "listeners": [
+        { "event": "onSubmit", "source": "listen", "detail": "#orderWin",
+          "handler": "com.example.zkpreview.listeners.OrderComposer#submitOrder", "handlerLine": 21 } ] },
+    { "tag": "textbox", "id": "keyword", "idPath": "/orderWin/keyword", "treePath": "/window[0]/hlayout[0]/textbox[0]",
+      "listeners": [
+        { "event": "onOK", "source": "listen", "detail": "textbox",
+          "handler": "com.example.zkpreview.listeners.OrderComposer#search", "handlerLine": 16 } ] },
+    { "tag": "button", "id": "save", "idPath": "/orderWin/save", "treePath": "/window[0]/hlayout[0]/button[1]",
+      "listeners": [
+        { "event": "onClick", "source": "listen", "detail": "#save",
+          "handler": "com.example.zkpreview.listeners.OrderComposer#doSave", "handlerLine": 11 },
+        { "event": "onClick", "source": "listen", "detail": "#orderWin > hlayout > button",
+          "handler": "com.example.zkpreview.listeners.AuditingComposer#audit", "handlerLine": 13 } ] },
+    { "tag": "button", "id": "export", "idPath": "/orderWin/export", "treePath": "/window[0]/hlayout[0]/button[2]",
+      "listeners": [
+        { "event": "onClick", "source": "zscript", "detail": "Clients.showNotification(\"export\")", "line": 10 },
+        { "event": "onClick", "source": "listen", "detail": "#orderWin > hlayout > button",
+          "handler": "com.example.zkpreview.listeners.AuditingComposer#audit", "handlerLine": 13 } ] },
+    { "tag": "button", "id": "print", "idPath": "/orderWin/print", "treePath": "/window[0]/hlayout[0]/button[3]",
+      "listeners": [
+        { "event": "onClick", "source": "client", "detail": "window.print()" },
+        { "event": "onClick", "source": "listen", "detail": "#orderWin > hlayout > button",
+          "handler": "com.example.zkpreview.listeners.AuditingComposer#audit", "handlerLine": 13 } ] },
+    { "tag": "button", "id": "help", "idPath": "/orderWin/help", "treePath": "/window[0]/hlayout[0]/button[4]",
+      "listeners": [
+        { "event": "onClick", "source": "zscript", "detail": "Clients.showNotification(\"help\");", "line": 13 },
+        { "event": "onClick", "source": "listen", "detail": "#orderWin > hlayout > button",
+          "handler": "com.example.zkpreview.listeners.AuditingComposer#audit", "handlerLine": 13 } ] },
+    { "tag": "button", "id": "submitBtn", "idPath": "/orderWin/submitBtn", "treePath": "/window[0]/hlayout[0]/button[5]",
+      "listeners": [
+        { "event": "onClick", "source": "forward", "target": "/orderWin.onSubmit" },
+        { "event": "onClick", "source": "listen", "detail": "#orderWin > hlayout > button",
+          "handler": "com.example.zkpreview.listeners.AuditingComposer#audit", "handlerLine": 13 } ] },
+    { "tag": "button", "id": "delete", "idPath": "/orderWin/delete", "treePath": "/window[0]/hlayout[0]/button[6]",
+      "listeners": [
+        { "event": "onClick", "source": "forward", "detail": "lst.onDelete" },
+        { "event": "onClick", "source": "listen", "detail": "#orderWin > hlayout > button",
+          "handler": "com.example.zkpreview.listeners.AuditingComposer#audit", "handlerLine": 13 } ] },
+    { "tag": "window", "id": "legacyWin", "idPath": "/legacyWin", "treePath": "/window[1]",
+      "listeners": [
+        { "event": "onSubmit", "source": "composerMethod",
+          "handler": "com.example.zkpreview.listeners.LegacyComposer#onSubmit", "handlerLine": 15 } ] },
+    { "tag": "button", "id": "cancel", "idPath": "/legacyWin/cancel", "treePath": "/window[1]/hlayout[0]/button[0]",
+      "listeners": [
+        { "event": "onClick", "source": "forwardComposer",
+          "handler": "com.example.zkpreview.listeners.LegacyComposer#onClick$cancel", "handlerLine": 11 } ] },
+    { "tag": "button", "id": "ok", "idPath": "/legacyWin/ok", "treePath": "/window[1]/hlayout[0]/button[1]",
+      "listeners": [
+        { "event": "onClick", "source": "forward", "target": "/legacyWin.onSubmit" } ] },
+    { "tag": "button", "id": "vmSave", "idPath": "/vmWin/vmSave", "treePath": "/window[2]/hlayout[0]/button[0]", "line": 29,
+      "listeners": [
+        { "event": "onClick", "source": "command", "detail": "save",
+          "handler": "com.example.zkpreview.listeners.OrderViewModel#save", "handlerLine": 11 } ] },
+    { "tag": "button", "id": "vmRefresh", "idPath": "/vmWin/vmRefresh", "treePath": "/window[2]/hlayout[0]/button[1]", "line": 30,
+      "listeners": [
+        { "event": "onClick", "source": "global-command", "detail": "refresh",
+          "handler": "com.example.zkpreview.listeners.OrderViewModel#refresh", "handlerLine": 16 } ] },
+    { "tag": "button", "treePath": "/window[2]/hlayout[0]/button[2]", "line": 31,
+      "listeners": [
+        { "event": "onClick", "source": "command", "detail": "reject",
+          "handler": "com.example.zkpreview.listeners.OrderViewModel#decide", "handlerLine": 21 } ] }
+  ],
+  "undetermined": [
+    { "on": "/legacyWin", "reason": "addEventListenerCall",
+      "detail": "com.example.zkpreview.listeners.LegacyComposer#doAfterCompose" }
+  ],
+  "warnings": [
+    { "kind": "forwardTargetNotFound", "detail": "lst", "subject": "/orderWin/delete" },
+    { "kind": "listenSelectorMatchesNothing", "detail": "#sav",
+      "subject": "com.example.zkpreview.listeners.OrderComposer#submit" }
+  ]
+}

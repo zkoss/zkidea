@@ -27,9 +27,19 @@ import org.zkoss.zk.ui.util.GenericComposer;
 public class PreviewComposer extends GenericComposer {
     private static final long serialVersionUID = 1L;
 
+    /** The class {@code apply} (or {@code viewModel}'s composer) named, which this composer stands in for. */
+    private final String substitutedClassName;
+
+    public PreviewComposer(String substitutedClassName) {
+        this.substitutedClassName = substitutedClassName;
+    }
+
     @Override
     public void doAfterCompose(Component comp) throws Exception {
         super.doAfterCompose(comp);
+        // The name is lost otherwise (ZK keeps no ComponentInfo on a component), and
+        // ?listeners=json reads the substituted class's listeners from its class file.
+        AppliedComposers.record(comp, substitutedClassName);
         PlaceholderInjector.injectModels(comp);
         PlaceholderInjector.dimPlaceholders(comp);
     }

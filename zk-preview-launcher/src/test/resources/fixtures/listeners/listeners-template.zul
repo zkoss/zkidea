@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- ListenerListingTest: a command inside a model template, rendered once per row. -->
+<zk>
+    <window id="tplWin"
+            viewModel="@id('vm') @init('com.example.zkpreview.listeners.TemplateViewModel')">
+        <grid id="items" model="@load(vm.items)">
+            <template name="model">
+                <row>
+                    <button label="@load(each)" onClick="@command('pick')"/>
+                </row>
+            </template>
+        </grid>
+    </window>
+</zk>

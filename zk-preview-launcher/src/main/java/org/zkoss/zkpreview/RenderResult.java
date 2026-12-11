@@ -25,13 +25,21 @@ import java.util.Optional;
  * paint ({@code Executions.sendRedirect} from an Initiator, a zscript or a controller, or a
  * servlet-level {@code sendRedirect}). There is nothing to show at this URL, nothing went wrong,
  * and the page exists, so it is none of the other three; {@link #getError()} is null here too.
+ *
+ * <p>A success carries either the page ({@link #getHtml()}) or, for {@code ?listeners=json}, the
+ * page's listener listing ({@link #getListing()}); the caller knows which one it asked for.
  */
 public final class RenderResult {
+
+    /** Version of the {@code ?listeners=json} schema; README.md documents it. */
+    static final int LISTING_SCHEMA_VERSION = 1;
 
     private enum Kind { RENDERED, FAILED, NOT_SERVED, REDIRECTED }
 
     private final Kind kind;
     private final String html;
+    /** The hooks' listener JSON object, without the fields only this side knows; or null. */
+    private final String listingBody;
     private final RenderError error;
     /** The status ZK answered with when no page was served; {@code 0} in the other states. */
     private final int notServedStatus;
@@ -43,10 +51,11 @@ public final class RenderResult {
     /** One line naming the controller failure (exception class + first cause message), or null. */
     private final String controllerFailure;
 
-    private RenderResult(Kind kind, String html, RenderError error, int notServedStatus,
+    private RenderResult(Kind kind, String html, String listingBody, RenderError error, int notServedStatus,
             String notServedReason, String redirectTarget) {
         this.kind = kind;
         this.html = html;
+        this.listingBody = listingBody;
         this.error = error;
         this.notServedStatus = notServedStatus;
         this.notServedReason = notServedReason;
@@ -58,6 +67,7 @@ public final class RenderResult {
     private RenderResult(RenderResult outcome, ControllerOutcome controllers, String controllerFailure) {
         this.kind = outcome.kind;
         this.html = outcome.html;
+        this.listingBody = outcome.listingBody;
         this.error = outcome.error;
         this.notServedStatus = outcome.notServedStatus;
         this.notServedReason = outcome.notServedReason;
@@ -67,11 +77,23 @@ public final class RenderResult {
     }
 
     public static RenderResult success(String html) {
-        return new RenderResult(Kind.RENDERED, html, null, 0, null, null);
+        return new RenderResult(Kind.RENDERED, html, null, null, 0, null, null);
+    }
+
+    /**
+     * A successful render whose answer is the page's listener listing instead of its HTML.
+     *
+     * @param listingBody the JSON object {@code ListenerCollector.collect} returned
+     */
+    public static RenderResult listing(String listingBody) {
+        if (listingBody == null || !listingBody.startsWith("{")) {
+            throw new IllegalArgumentException("a listing must be a JSON object: " + listingBody);
+        }
+        return new RenderResult(Kind.RENDERED, null, listingBody, null, 0, null, null);
     }
 
     public static RenderResult failure(RenderError error) {
-        return new RenderResult(Kind.FAILED, null, error, 0, null, null);
+        return new RenderResult(Kind.FAILED, null, null, error, 0, null, null);
     }
 
     /**
@@ -87,7 +109,7 @@ public final class RenderResult {
         if (reason == null || reason.isEmpty()) {
             throw new IllegalArgumentException("reason must not be empty");
         }
-        return new RenderResult(Kind.NOT_SERVED, null, null, status, reason, null);
+        return new RenderResult(Kind.NOT_SERVED, null, null, null, status, reason, null);
     }
 
     /**
@@ -99,7 +121,7 @@ public final class RenderResult {
         if (target == null || target.isEmpty()) {
             throw new IllegalArgumentException("redirect target must not be empty");
         }
-        return new RenderResult(Kind.REDIRECTED, null, null, 0, null, target);
+        return new RenderResult(Kind.REDIRECTED, null, null, null, 0, null, target);
     }
 
     /** Copy of this result carrying the controller outcome of the render that produced it. */
@@ -128,6 +150,20 @@ public final class RenderResult {
 
     public String getHtml() {
         return html;
+    }
+
+    /**
+     * The {@code ?listeners=json} answer, or null when this result is not a listing. The schema
+     * version and the controller outcome are added here because the hooks cannot know them: the
+     * outcome is decided after the render, by {@code AbstractRenderEngine}'s fail-soft retry, and
+     * an agent keeps the body rather than the response headers.
+     */
+    public String getListing() {
+        if (listingBody == null) {
+            return null;
+        }
+        return "{\"schemaVersion\":" + LISTING_SCHEMA_VERSION + ",\"controllers\":\"" + controllers.token() + "\","
+                + listingBody.substring(1);
     }
 
     public RenderError getError() {

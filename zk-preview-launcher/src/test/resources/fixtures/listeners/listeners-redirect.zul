@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- ListenerListingTest: a zscript redirect (#68); ZK still composes the rest of the page. -->
+<zk>
+    <zscript>Executions.sendRedirect("/elsewhere.zul");</zscript>
+    <window id="redirectWin"
+            viewModel="@id('vm') @init('com.example.zkpreview.listeners.OrderViewModel')">
+        <button id="save" label="Save" onClick="@command('save')"/>
+    </window>
+</zk>

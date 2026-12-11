@@ -64,7 +64,7 @@ public class PreviewUiFactory extends SimpleUiFactory {
     @Override
     public Composer newComposer(Page page, String clsnm) throws ClassNotFoundException {
         if (IsolationScope.isEnabled()) {
-            return new PreviewComposer();
+            return new PreviewComposer(clsnm);
         }
         return super.newComposer(page, clsnm);
     }
@@ -72,7 +72,7 @@ public class PreviewUiFactory extends SimpleUiFactory {
     @Override
     public Composer newComposer(Page page, Class cls) {
         if (IsolationScope.isEnabled()) {
-            return new PreviewComposer();
+            return new PreviewComposer(cls.getName());
         }
         return super.newComposer(page, cls);
     }

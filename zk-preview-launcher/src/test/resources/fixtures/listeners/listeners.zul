@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- ListenerListingTest: every listener source S1 to S8 once, mirroring manual-test event-listeners.zul. -->
+<zk xmlns:w="client">
+    <window id="orderWin" title="Order" border="normal"
+            apply="com.example.zkpreview.listeners.OrderComposer">
+        <hlayout>
+            <textbox id="keyword"/>
+            <button id="save" label="Save"/>
+            <button id="export" label="Export"
+                    onClick='Clients.showNotification("export")'/>
+            <button id="print" label="Print" w:onClick="window.print()"/>
+            <button id="help" label="Help">
+                <attribute name="onClick">Clients.showNotification("help");</attribute>
+            </button>
+            <button id="submitBtn" label="Submit" forward="onClick=orderWin.onSubmit"/>
+            <button id="delete" label="Delete" forward="onClick=lst.onDelete"/>
+        </hlayout>
+    </window>
+    <window id="legacyWin" title="Legacy" border="normal"
+            apply="com.example.zkpreview.listeners.LegacyComposer">
+        <hlayout>
+            <button id="cancel" label="Cancel"/>
+            <button id="ok" label="OK" forward="onClick=onSubmit"/>
+        </hlayout>
+    </window>
+    <window id="vmWin" title="MVVM" border="normal"
+            viewModel="@id('vm') @init('com.example.zkpreview.listeners.OrderViewModel')">
+        <hlayout>
+            <button id="vmSave" label="Save" onClick="@command('save')"/>
+            <button id="vmRefresh" label="Refresh" onClick="@global-command('refresh')"/>
+            <button label="Reject" onClick="@command('reject')"/>
+        </hlayout>
+    </window>
+</zk>

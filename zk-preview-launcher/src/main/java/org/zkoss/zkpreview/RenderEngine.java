@@ -36,6 +36,23 @@ public interface RenderEngine extends Closeable {
         return renderZul(zulPath);
     }
 
+    /**
+     * Renders the page exactly as {@link #renderZul(String, Map)} does -- same mode, controller
+     * budget and fail-soft retry -- and answers with the event listeners of the rendered component
+     * tree ({@link RenderResult#getListing()}) instead of its HTML. Serves
+     * {@code GET /<path>.zul?listeners=json}; the schema is in README.md.
+     *
+     * <p>An optional operation: only {@link AbstractRenderEngine} can collect a listing, and the
+     * stub engines of the HTTP tests never serve one.
+     *
+     * @param zulPath servlet path of the ZUL, e.g. {@code "/plain.zul"}
+     * @param headers one value per header name; never {@code null}, may be empty
+     * @throws UnsupportedOperationException if this engine cannot list listeners
+     */
+    default RenderResult renderListeners(String zulPath, Map<String, String> headers) {
+        throw new UnsupportedOperationException(getClass().getName() + " does not list listeners");
+    }
+
     /** @param pathInfo the part of the URL after the {@code /zkau} prefix, e.g. {@code "/web/foo/js/zk/zk.wpd"} */
     ResourceResult resource(String pathInfo);
 

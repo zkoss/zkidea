@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- ListenerListingTest: classes with static initializers that report being initialized. -->
+<zk>
+    <window id="probeWin" apply="com.example.zkpreview.listeners.ProbeComposer">
+        <button id="probe" label="Probe"/>
+    </window>
+    <window id="probeVmWin"
+            viewModel="@id('vm') @init('com.example.zkpreview.listeners.ProbeViewModel')">
+        <button id="probeCmd" label="Probe" onClick="@command('probeCommand')"/>
+    </window>
+</zk>
