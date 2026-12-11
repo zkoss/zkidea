@@ -407,8 +407,10 @@ a survey of ZK's `ConfigParser`, `Devices` and every library-property reader (ZK
     `<config-name>`; FR-28's parse rules apply. A `<component>` without a non-empty
     `<component-name>` is dropped the same way and the rest of the file kept: in an add-on without
     `<depends>`, ZK's `ClassLocator.checkCompDenpendency` reads every component's name while it
-    orders the add-ons, outside any try, and the null name aborted every classpath add-on, ZK's own
-    included (measured on 9.6.0.2 and 10.1.0-jakarta, `ProjectZkXmlTest` T13).
+    orders the add-ons, outside any try in `DefinitionLoaders.load0`, so the null name aborts every
+    classpath add-on, ZK's own included. Measured with `ProjectZkXmlTest` T13: on 10.1.0-jakarta the
+    `NullPointerException` failed the bootstrap; on 9.6.0.2, which has the same method (`javap`),
+    the page then failed on the project's undefined component.
     A component's `<component-apply>` composer is resolved at render time through the isolation
     hooks' `UiFactory`, so while isolation is on it does not run either. `metainfo/zk/lang.xml` is not filtered.
   - After bootstrap the engine checks that ZK registered the hooks' `PreviewUiFactory` and refuses
