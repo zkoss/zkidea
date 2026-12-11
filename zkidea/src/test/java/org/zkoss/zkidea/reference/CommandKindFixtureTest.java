@@ -3,6 +3,7 @@ package org.zkoss.zkidea.reference;
 import com.intellij.codeInsight.daemon.impl.HighlightInfo;
 import com.intellij.codeInsight.lookup.LookupElement;
 import com.intellij.codeInsight.lookup.LookupElementPresentation;
+import com.intellij.codeInsight.navigation.actions.GotoDeclarationAction;
 import com.intellij.lang.annotation.HighlightSeverity;
 import com.intellij.psi.PsiElement;
 import com.intellij.psi.PsiMethod;
@@ -143,6 +144,41 @@ public class CommandKindFixtureTest extends LightJavaCodeInsightFixtureTestCase 
                 resolveAtCaret(zul("value=\"@load(vm.name, after='sub<caret>mit')\"")));
     }
 
+    // ── unquoted names ──────────────────────────────────────────────────────
+    // An unquoted name such as @command(save) is an EL variable: the command it names is
+    // known only at run time, so it reaches no method and is never an unresolved symbol.
+
+    public void testUnquotedCommandName_hasNoTarget() {
+        assertNoTarget(zul("onClick=\"@command(sa<caret>ve)\""));
+        assertCtrlClickTargets(List.of(), zul("onClick=\"@command(sa<caret>ve)\""));
+        assertCtrlClickTargets("twin: the quoted name reaches the method", List.of("save"),
+                zul("onClick=\"@command('sa<caret>ve')\""));
+    }
+
+    public void testUnquotedGlobalCommandName_hasNoTarget() {
+        assertNoTarget(zul("onClick=\"@global-command(broad<caret>cast)\""));
+        assertCtrlClickTargets(List.of(), zul("onClick=\"@global-command(broad<caret>cast)\""));
+        assertCtrlClickTargets("twin: the quoted name reaches the method", List.of("broadcast"),
+                zul("onClick=\"@global-command('broad<caret>cast')\""));
+    }
+
+    public void testUnquotedBeforeAndAfterNames_haveNoTarget() {
+        assertCtrlClickTargets(List.of(), zul("value=\"@save(vm.name, before=sa<caret>ve)\""));
+        assertCtrlClickTargets(List.of(), zul("value=\"@load(vm.name, after=sub<caret>mit)\""));
+    }
+
+    public void testUnquotedUnknownCommandName_isNotAnError() {
+        assertEquals(List.of(), errorsIn(zul("onClick=\"@command(nope)\"")));
+    }
+
+    public void testUnquotedUnknownGlobalCommandName_isNotAnError() {
+        assertEquals(List.of(), errorsIn(zul("onClick=\"@global-command(nope)\"")));
+    }
+
+    public void testUnquotedUnknownBeforeName_isNotAnError() {
+        assertEquals(List.of(), errorsIn(zul("value=\"@save(vm.name, before=nope)\"")));
+    }
+
     // ── highlighting ────────────────────────────────────────────────────────
 
     public void testCommandNamingAGlobalCommandOnly_isAnError() {
@@ -191,6 +227,22 @@ public class CommandKindFixtureTest extends LightJavaCodeInsightFixtureTestCase 
 
     private void assertNoTarget(String zul) {
         assertNull("expected no target in " + zul, resolveAtCaret(zul));
+    }
+
+    private void assertCtrlClickTargets(List<String> expectedMethods, String zul) {
+        assertCtrlClickTargets("Ctrl+Click targets in " + zul, expectedMethods, zul);
+    }
+
+    /** The methods that Ctrl+Click (Go to Declaration) at the caret opens. */
+    private void assertCtrlClickTargets(String message, List<String> expectedMethods, String zul) {
+        myFixture.configureByText("test.zul", zul);
+        PsiElement[] targets = GotoDeclarationAction.findAllTargetElements(
+                getProject(), myFixture.getEditor(), myFixture.getCaretOffset());
+        List<String> methods = Arrays.stream(targets)
+                .map(target -> target instanceof PsiMethod
+                        ? ((PsiMethod) target).getName() : String.valueOf(target))
+                .collect(Collectors.toList());
+        assertEquals(message, expectedMethods, methods);
     }
 
     private List<String> errorsIn(String zul) {
