@@ -85,7 +85,7 @@ class ZkBindingReferenceProviderMvvmPropertyTest {
         util.when(() -> ZulDomUtil.resolveViewModelClass(any())).thenReturn(vmClass);
     }
 
-    /** Reads a private field from a reference object (used for propertyName / isCommandContext). */
+    /** Reads a private field from a reference object (used for propertyName / commandKind). */
     @SuppressWarnings("unchecked")
     private static <T> T privateField(Object obj, String fieldName) {
         try {
@@ -230,10 +230,10 @@ class ZkBindingReferenceProviderMvvmPropertyTest {
     //   bodyStartOffset=9, valueOffset=1, bodyOffsetInElement=10
     //   "vm"          : segStart=10+15=25, TextRange(25, 27)
     //   "selectedItem": segStart=10+18=28, nameLength=12, TextRange(28, 40)
-    //   isCommandContext=true (annotation name is "command")
+    //   commandKind=COMMAND (annotation name is "command")
 
     @Test
-    void group8_commandBodyWithVmChain_isCommandContextTrue() {
+    void group8_commandBodyWithVmChain_hasCommandKind() {
         // DSL: "Navigate to property in @command expression parameter"
         //
         // Note: bodies that start with a quoted string are skipped by the implementation
@@ -258,12 +258,12 @@ class ZkBindingReferenceProviderMvvmPropertyTest {
             assertInstanceOf(ViewModelIdReference.class, refs[0]);
             assertEquals(new TextRange(10, 12), refs[0].getRangeInElement());
 
-            // refs[1]: ViewModelPropertyReference "someCommand" with isCommandContext=true
+            // refs[1]: ViewModelPropertyReference "someCommand" with commandKind=COMMAND
             assertInstanceOf(ViewModelPropertyReference.class, refs[1]);
             assertEquals(new TextRange(13, 24), refs[1].getRangeInElement());
             assertEquals("someCommand", privateField(refs[1], "propertyName"));
-            assertTrue((boolean) privateField(refs[1], "isCommandContext"),
-                    "isCommandContext must be true for @command body");
+            assertEquals(CommandKind.COMMAND, privateField(refs[1], "commandKind"),
+                    "a @command body must have the COMMAND kind");
         }
     }
 

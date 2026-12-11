@@ -289,7 +289,8 @@ public class ZkBindingReferenceProvider extends PsiReferenceProvider {
     }
 
     /** Collects references for {@code before='cmd'} / {@code after='cmd'} parameters,
-     *  which only appear inside command bindings such as {@code @save(..., before='validate')}. */
+     *  which only appear inside command bindings such as {@code @save(..., before='validate')}.
+     *  ZK runs them in the phases of a {@code @command}, never of a {@code @global-command}. */
     private void collectBeforeAfterReferences(RequiredViewModelContext ctx,
                                               List<PsiReference> references) {
         for (AnnotationMatch annot : extractAnnotations(ctx.text)) {
@@ -300,8 +301,9 @@ public class ZkBindingReferenceProvider extends PsiReferenceProvider {
                 int cmdStart = bodyOffsetInElement + m.start(1);
                 int cmdEnd = bodyOffsetInElement + m.end(1);
                 LOG.debug("ZkBindingReferenceProvider: before/after command '" + cmdName + "'");
+                TextRange range = new TextRange(cmdStart, cmdEnd);
                 references.add(new ZkCommandReference(
-                        ctx.attrValue, new TextRange(cmdStart, cmdEnd), ctx.vmClass, cmdName));
+                        ctx.attrValue, range, ctx.vmClass, cmdName, CommandKind.COMMAND));
             }
         }
     }
@@ -317,9 +319,15 @@ public class ZkBindingReferenceProvider extends PsiReferenceProvider {
             int cmdStart = ctx.valueOffset + m.start(1);
             int cmdEnd = ctx.valueOffset + m.end(1);
             LOG.debug("ZkBindingReferenceProvider: command string '" + commandName + "'");
-            references.add(new ZkCommandReference(
-                    ctx.attrValue, new TextRange(cmdStart, cmdEnd), ctx.vmClass, commandName));
+            references.add(new ZkCommandReference(ctx.attrValue,
+                    new TextRange(cmdStart, cmdEnd), ctx.vmClass, commandName, commandKindOf(m)));
         }
+    }
+
+    /** The kind named between the {@code @} that starts a command literal and its {@code (}. */
+    private static CommandKind commandKindOf(Matcher commandLiteral) {
+        String match = commandLiteral.group();
+        return CommandKind.ofBinding(match.substring(1, match.indexOf('(')).trim());
     }
 
     private void processChain(XmlAttributeValue element, List<ChainSegment> segments,
@@ -327,9 +335,8 @@ public class ZkBindingReferenceProvider extends PsiReferenceProvider {
                               List<PsiReference> references, String annotationName) {
         if (segments.isEmpty()) return;
 
-        // isCommandContext: inside @command or @global-command, completion offers @Command names
-        boolean isCommandContext = "command".equals(annotationName)
-                || "global-command".equals(annotationName);
+        // Inside @command or @global-command, completion offers the command names of that kind
+        CommandKind commandKind = CommandKind.ofBinding(annotationName);
 
         ChainSegment first = segments.get(0);
         int firstStart = bodyOffsetInElement + first.nameStartInBody;
@@ -338,10 +345,10 @@ public class ZkBindingReferenceProvider extends PsiReferenceProvider {
         // @command/@global-command bodies are bare command names, never prefixed with vmId.
         // When IntelliJ injects a dummy identifier for completion, the chain is a single
         // segment that doesn't match vmId — create a command-context reference directly so
-        // that getVariants() can return @Command method names.
-        if (isCommandContext && !first.name.equals(vmId)) {
+        // that getVariants() can return the command names.
+        if (commandKind != null && !first.name.equals(vmId)) {
             references.add(new ViewModelPropertyReference(
-                    element, idRange, vmClass, first.name, true));
+                    element, idRange, vmClass, first.name, commandKind));
             return;
         }
 
@@ -361,7 +368,7 @@ public class ZkBindingReferenceProvider extends PsiReferenceProvider {
             int segStart = bodyOffsetInElement + seg.nameStartInBody;
             TextRange propRange = new TextRange(segStart, segStart + seg.nameLength);
             references.add(new ViewModelPropertyReference(
-                    element, propRange, currentClass, seg.name, isCommandContext));
+                    element, propRange, currentClass, seg.name, commandKind));
 
             // Resolve the owner class for the next segment, carrying the generic type
             // arguments so that properties reached through an inherited generic getter

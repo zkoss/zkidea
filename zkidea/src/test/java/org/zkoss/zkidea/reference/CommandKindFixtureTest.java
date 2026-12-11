@@ -52,7 +52,8 @@ public class CommandKindFixtureTest extends LightJavaCodeInsightFixtureTestCase 
     public void testQuotedCommand_offersOnlyCommandNames() {
         List<String> names = complete(zul("onClick=\"@command('<caret>')\""));
 
-        assertTrue(names.toString(), names.containsAll(List.of("save", "submit", "reload", "reset")));
+        assertTrue(names.toString(),
+                names.containsAll(List.of("save", "submit", "reload", "reset")));
         assertNoneOf(names, "refresh", "broadcast", "dataChanged");
     }
 
@@ -67,7 +68,8 @@ public class CommandKindFixtureTest extends LightJavaCodeInsightFixtureTestCase 
     public void testUnquotedCommand_offersOnlyCommandNames() {
         List<String> names = complete(zul("onClick=\"@command(<caret>)\""));
 
-        assertTrue(names.toString(), names.containsAll(List.of("save", "submit", "reload", "reset")));
+        assertTrue(names.toString(),
+                names.containsAll(List.of("save", "submit", "reload", "reset")));
         assertNoneOf(names, "refresh", "broadcast", "dataChanged");
     }
 

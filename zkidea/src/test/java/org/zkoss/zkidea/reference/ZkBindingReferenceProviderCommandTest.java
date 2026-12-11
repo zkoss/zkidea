@@ -144,6 +144,7 @@ class ZkBindingReferenceProviderCommandTest {
             assertInstanceOf(ZkCommandReference.class, refs[0]);
             assertEquals(new TextRange(11, 19), refs[0].getRangeInElement());
             assertEquals("saveItem", privateField(refs[0], "commandName"));
+            assertEquals(CommandKind.COMMAND, privateField(refs[0], "kind"));
         }
     }
 
@@ -180,6 +181,7 @@ class ZkBindingReferenceProviderCommandTest {
             PsiReference cmdRef = refAtRange(refs, new TextRange(18, 25));
             assertInstanceOf(ZkCommandReference.class, cmdRef);
             assertEquals("refresh", privateField(cmdRef, "commandName"));
+            assertEquals(CommandKind.GLOBAL_COMMAND, privateField(cmdRef, "kind"));
         }
     }
 
@@ -338,7 +340,7 @@ class ZkBindingReferenceProviderCommandTest {
     @Test
     void group10_commandBareIdentifierWithClosingParen_emitsCommandContextPropertyReference() {
         // "@command(saveItem)" — bare identifier, not a quoted string
-        // Pass 1: body="saveItem", isCommandContext=true, "saveItem"≠vmId → ViewModelPropertyReference(isCommandContext=true)
+        // Pass 1: body="saveItem", kind COMMAND, "saveItem"≠vmId → ViewModelPropertyReference
         // Pass 2: COMMAND_STRING_PATTERN does not match (no quotes) → no ZkCommandReference
         XmlAttributeValue attr = zulAttr("@command(saveItem)");
         PsiClass mockVm = mock(PsiClass.class);
@@ -350,8 +352,7 @@ class ZkBindingReferenceProviderCommandTest {
 
             assertEquals(1, refs.length, "Expected exactly one reference");
             assertInstanceOf(ViewModelPropertyReference.class, refs[0]);
-            assertTrue((Boolean) privateField(refs[0], "isCommandContext"),
-                    "Reference must have isCommandContext=true");
+            assertEquals(CommandKind.COMMAND, privateField(refs[0], "commandKind"));
         }
     }
 
@@ -368,8 +369,7 @@ class ZkBindingReferenceProviderCommandTest {
 
             assertEquals(1, refs.length, "Expected exactly one reference");
             assertInstanceOf(ViewModelPropertyReference.class, refs[0]);
-            assertTrue((Boolean) privateField(refs[0], "isCommandContext"),
-                    "Reference must have isCommandContext=true");
+            assertEquals(CommandKind.COMMAND, privateField(refs[0], "commandKind"));
         }
     }
 
@@ -386,8 +386,7 @@ class ZkBindingReferenceProviderCommandTest {
 
             assertEquals(1, refs.length, "Expected exactly one reference");
             assertInstanceOf(ViewModelPropertyReference.class, refs[0]);
-            assertTrue((Boolean) privateField(refs[0], "isCommandContext"),
-                    "Reference must have isCommandContext=true");
+            assertEquals(CommandKind.GLOBAL_COMMAND, privateField(refs[0], "commandKind"));
         }
     }
 }
