@@ -145,7 +145,9 @@ explanatory message with a "Report on GitHub" link (see FR-19).
 - **FR-14 (HTTP bridge)** A plain JDK `com.sun.net.httpserver.HttpServer` (no Jetty/servlet
   container) bound to loopback, dispatching on a fixed **8-thread daemon pool** so one hung render
   cannot freeze the other tabs sharing the JVM. It prints `PREVIEW_PORT=<n>` on stdout when bound,
-  then serves: `GET *.zul` → page render; `GET /zkau/web/*` → ZK-extendlet-processed JS/CSS
+  then serves: `GET *.zul` → page render; `GET *.zul?listeners=json` → the same render answered
+  with the page's event listeners as JSON (for agents; schema and limits in
+  `zk-preview-launcher/README.md`); `GET /zkau/web/*` → ZK-extendlet-processed JS/CSS
   resources; `POST /zkau` → a benign stubbed AU response (`{"rid":0,"rs":[]}`).
   The rendered page's canvas is white: `PreviewHttpServer.withCanvasBackground` inserts
   `<style>html{background:#fff}</style>` as the first child of `<head>`. Why: ZK's layout output sets no
@@ -476,7 +478,8 @@ resolved and is kept here only so the ID does not get reused.
   instantiated (the `UiFactory` hook, FR-16 — not the classpath), so MVVM-bound values render as
   **dimmed placeholders** (the expression text) and `@command` is unwired. Intentional; it will
   not "improve" later. Unchanged by FR-7 handing over the compiled output: the hook returns a
-  no-op composer without ever resolving the class name.
+  no-op composer without ever resolving the class name. `?listeners=json` keeps this: it reads the
+  Composer/ViewModel class files as bytes (ASM, relocated into the hooks jar) and never loads them.
 - **L-3 zscript.** Left enabled, and since FR-7 hands over the module's compiled output it can
   resolve the project's own classes. A class that is genuinely absent — the module was never
   built, or the build is stale — still produces a structured COMPOSE failure rather than a render.
@@ -667,6 +670,7 @@ Open items left behind by shipped bug fixes — the defect itself is fixed, thes
   `ApplyTemplateUriTest`, `ClasspathResourceResolutionTest`, `RealWorldSmokeTest`,
   `BrowserEquivalentTest`.
 - **Isolation** — `IsolationTest`, `IsolationChildProcessTest` (a real spawned process),
+  `ListenerListingTest` (a render and a listing load no fixture class; no static initializer runs),
   `CoreIndependenceTest` (the mock cores import no servlet API),
   `ScopedZkClassLoaderConcurrencyTest`.
 - **Add-ons** — `AddonRenderMatrixTest` over `testutil/AddonMatrix` (§8).

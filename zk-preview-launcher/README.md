@@ -61,6 +61,7 @@ via a shutdown hook.
 | Request | Response |
 |---|---|
 | `GET /<path>.zul` | `200 text/html` — the rendered first paint. On failure, `500 text/html` carrying a formatted error page (phase, message, `file:line`, collapsible stack trace). |
+| `GET /<path>.zul?listeners=json` | `200 application/json` — the page's event listeners, from the same render (same mode, budget and retry); see [Listener listing](#listener-listing-listenersjson). On failure, `500 application/json` with the structured error `{"status":"FAILURE","error":{…}}`; a missing page is the same `404 text/plain` as above. Any other `listeners=` value is `400`. |
 | `GET /zkau/web/*` | ZK's own JS/CSS, extendlet-processed. |
 | `POST /zkau` | A benign stub. The first paint never issues an AU round-trip. |
 | anything else | `404 text/plain` — including a non-`.zul` path. |
@@ -117,7 +118,8 @@ process fails loudly on startup and never prints a port — check the stderr tai
 
 ## What renders, and what does not
 
-The launcher produces the **first paint, with no ViewModel and no Composer**. That means bound
+The launcher produces the **first paint, with no ViewModel and no Composer** — their classes are
+never even loaded (`?listeners=json` reads them as class files). That means bound
 values appear as dimmed placeholder text, model-bound `<grid>`/`<listbox>`/`<tree>` show placeholder
 rows, and nothing needing a server round-trip (clicks, paging, sorting) happens.
 
@@ -142,6 +144,91 @@ roots on `--classpath`. Client-side `w:` handlers also run.
 The full list is L-1…L-15 in [../doc/zul_preview_spec.md](../doc/zul_preview_spec.md) §4 — read it
 before reporting a rendering difference as a bug. L-15 is the one that bites a long-lived caller:
 classes are read once per helper JVM, so a rebuild is invisible until the process restarts.
+
+## Listener listing (`?listeners=json`)
+
+Answers "what runs when this component fires an event?" for an agent that has no IDE. The
+launcher renders the page as usual and reads the listeners off the rendered component tree, so
+templates, includes and `if`/`forEach` are already expanded — but only the branch this render
+took is visible. Composer and ViewModel classes are **read as class files (with a relocated ASM),
+never loaded**, so the isolation promise above holds while listing: no static initializer runs,
+and a method signature naming a class missing from `--classpath` costs nothing. Only ZK's and the
+JDK's own classes are loaded, to learn which ZK base class a composer extends.
+
+```json
+{"schemaVersion":1,"controllers":"skipped","page":"/order.zul",
+ "components":[
+  {"tag":"button","id":"save","idPath":"/orderWin/save","treePath":"/window[0]/hlayout[0]/button[1]",
+   "listeners":[
+    {"event":"onClick","source":"listen","detail":"#save",
+     "handler":"com.acme.OrderComposer#doSave","handlerLine":17}]}],
+ "undetermined":[{"on":"/legacyWin","reason":"addEventListenerCall","detail":"com.acme.LegacyComposer#doAfterCompose"}],
+ "warnings":[{"kind":"listenSelectorMatchesNothing","detail":"#sav","subject":"com.acme.OrderComposer#submit"}]}
+```
+
+Top level: `schemaVersion` (`1`; a field may be added without a bump, a field changing meaning
+bumps it), `controllers` (the same token as the `X-ZK-Preview-Controllers` header: `skipped` =
+isolated render, `executed` = the project's controllers ran, `failed` = they failed and this
+listing comes from the isolated retry), `page`, then `components`, `undetermined`, `warnings`.
+
+Only components with at least one listener are listed, in document order. Optional fields are
+omitted rather than `null`.
+
+| Component field | Meaning |
+|---|---|
+| `tag` | ZUL tag name |
+| `id`, `idPath` | only when the component has an id; `idPath` is ZK's `Path.getPath` (`/orderWin/save`) |
+| `treePath` | always: tag and **0-based index among all component children** per level, from the page root (`button[1]` is the second child, not the second button). `<zk>`, `<attribute>`, `<template>` and other non-components are not counted. |
+| `line` | the ZUL line the start tag **ends** on; present only when ZK recorded one, i.e. on a component that also carries a binding annotation |
+
+| `source` | Declared by | Other row fields |
+|---|---|---|
+| `zscript` | `onClick="…"` or `<attribute name="onClick">` (S1) | `detail` script text, `line` where it starts (the start tag's last line, or the `<attribute>` element's) |
+| `command`, `global-command` | `@command('x')`, `@global-command('x')` (S2) | `detail` command name; `handler` from the nearest `viewModel`'s `@Command`/`@GlobalCommand` |
+| `forward` | `forward="onClick=win.onOK"` (S3) | `target` as `<idPath or treePath>.<event>`; or `detail` with the unresolved target text |
+| `listen` | a `SelectorComposer`'s `@Listen` (S4), matched with ZK's own selector engine on the real tree | `detail` selector, `handler` |
+| `forwardComposer` | a `GenericForwardComposer`'s `onClick$id` (S5) | `handler` |
+| `composerMethod` | a `GenericComposer`'s plain `onX` method, on the `apply` component (S6b) | `handler` |
+| `code` | a listener object added in code (S7) — visible only when the code ran (`--isolation off`, or a `<zscript>`) | `detail` the class that declared it (a lambda's enclosing class) |
+| `client` | `w:onClick` (S8) | `detail` script text |
+
+`handler` is `<declaring class>#<method>` (a superclass's method names the superclass) and
+`handlerLine` the first line of that method's code from the class file, when compiled with line
+numbers. A row without `handler` means none was found (e.g. the ViewModel has no method for that
+command); `undetermined` says why when the launcher could not look:
+
+| `reason` | Meaning |
+|---|---|
+| `addEventListenerCall` | isolated render: this composer method calls `addEventListener`; what it adds is unknown |
+| `classNotFound`, `classUnreadable` | no class file for a composer, ViewModel or superclass on `--classpath`; or one this ASM cannot parse (e.g. a newer class-file version) |
+| `nonLiteralViewModel`, `nonLiteralCommand` | `@init(expr)` / `@command(expr)`: only a run evaluates it |
+| `selectorUnparsable` | a `@Listen` value ZK's parser rejects |
+| `zkInternalsUnreadable` | page-wide (no `on`): a private ZK field or method a source needs is missing in this ZK version, so that source is left out |
+| `collectorFailed` | page-wide: the listing is incomplete |
+
+`warnings` are the two of the IntelliJ plugin's issue #97: `listenSelectorMatchesNothing` (`detail`
+the selector, `subject` the handler) and `forwardTargetNotFound` (`detail` the target, `subject`
+the component declaring the forward).
+
+Known limitations:
+
+- **One render, one branch.** `if`/`unless`, `forEach`, templates and includes show what this render
+  produced. Under isolation a model-bound `<grid>`/`<listbox>` renders three placeholder rows, so a
+  listener inside its template is listed three times, on the placeholder components.
+- **A page that navigates away during its first paint is still listed.** The listing describes the
+  tree the render built, so it does not say that the page redirects (`GET /<path>.zul` does), and a
+  redirect from an `<?init?>` leaves nothing to list.
+- **An `apply="${…}"` that evaluates to null leaves no trace**: ZK never asks for a composer, so the
+  listing cannot tell there was one.
+- `onClick="…"` and `<attribute name="onClick">` become the same ZK object; only `line` differs.
+- A forward's original text is not kept; `target` is rebuilt from the resolved component.
+- No line for most start tags (ZK records one only next to a binding annotation), and never the
+  line the tag starts on.
+- `onX$id` methods: ZK's `page.getXelVariable` fallback is not tried, and a custom separator
+  (`GenericForwardComposer(char)`) is not detected.
+- `@global-command` handlers are looked up in the nearest ViewModel only.
+- `code` rows name a class, not a method; under isolation a composer's `addEventListener` calls
+  are only `undetermined`.
 
 ## Building
 

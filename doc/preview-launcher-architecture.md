@@ -191,6 +191,7 @@ project's own images, stylesheets and scripts load.
 flowchart LR
     BR["JCEF preview pane<br/>or headless Chromium"] -->|"HTTP 127.0.0.1:ephemeral"| PS["PreviewHttpServer<br/>com.sun.net.httpserver<br/>a bridge, not a container"]
     PS -->|"GET *.zul"| LS["ZK DHtmlLayoutServlet<br/>renders the page"]
+    PS -->|"GET *.zul?listeners=json"| LS
     PS -->|"GET /zkau/*"| US["ZK DHtmlUpdateServlet<br/>serves /zkau/web/** resources"]
     PS -->|"POST /zkau"| AU["benign AU stub<br/>first paint needs no round-trip"]
     PS -->|"GET or HEAD<br/>anything else"| SF["docroot file route<br/>serves src/main/webapp, confined to it"]
@@ -321,7 +322,9 @@ a path reachable through one is not thereby reachable through the other.
 
 `PreviewHttpServer.handle` is an ordered `if`-chain over method and path: `POST /zkau`,
 `GET /zkau/*`, `GET *.zul`, the docroot file route for `GET`/`HEAD`, then a 404 (a card for a
-document navigation, empty otherwise; #68). Handler
+document navigation, empty otherwise; #68). Inside the `.zul` route, a `listeners` query parameter
+selects the listener listing instead of the HTML; it runs the same render
+(`RenderEngine.renderListeners`). Handler
 precedence is that order, and any new route must be added such that it never sees a request an
 earlier one would have answered — in particular a `.zul` must keep being rendered as a page and
 must never be returned as source text.
