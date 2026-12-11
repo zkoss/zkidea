@@ -32,7 +32,7 @@ import static org.mockito.Mockito.verify;
  *
  * <p>Two completion layers are tested:
  * <ol>
- *   <li>{@link ViewModelPropertyReference} / {@link ZkCommandReference} —
+ *   <li>{@link UnquotedCommandNameReference} / {@link ZkCommandReference} —
  *       suggest command <em>names</em> of the reference's {@link CommandKind}
  *       (e.g., {@code "saveItem"} for {@code @command}, {@code "broadcast"} for
  *       {@code @global-command}).</li>
@@ -58,14 +58,14 @@ class CommandNameCompletionTest {
     // ── factory helpers ───────────────────────────────────────────────────────
 
     /** Command-context reference backed by {@link MyViewModel}. */
-    private ViewModelPropertyReference cmdRef() {
-        return new ViewModelPropertyReference(
-                dummyElement, DUMMY_RANGE, vmClass, "saveItem", CommandKind.COMMAND);
+    private UnquotedCommandNameReference cmdRef() {
+        return new UnquotedCommandNameReference(
+                dummyElement, DUMMY_RANGE, vmClass, CommandKind.COMMAND);
     }
 
-    private ViewModelPropertyReference globalCmdRef() {
-        return new ViewModelPropertyReference(
-                dummyElement, DUMMY_RANGE, vmClass, "broadcast", CommandKind.GLOBAL_COMMAND);
+    private UnquotedCommandNameReference globalCmdRef() {
+        return new UnquotedCommandNameReference(
+                dummyElement, DUMMY_RANGE, vmClass, CommandKind.GLOBAL_COMMAND);
     }
 
     private List<String> lookupStrings(Object[] variants) {
@@ -213,11 +213,11 @@ class CommandNameCompletionTest {
 
     // Scenario: Command names are still suggested when closing ) is absent
     // When the annotation has no closing ')', ZkBindingReferenceProvider.extractAnnotations()
-    // still creates a ViewModelPropertyReference with a CommandKind, so getVariants()
+    // still creates an UnquotedCommandNameReference with a CommandKind, so getVariants()
     // returns command names just as in the normal case.
     @Test
     void commandContext_noClosingParen_getVariantsStillReturnsCommandNames() {
-        // The no-closing-paren case produces the same ViewModelPropertyReference
+        // The no-closing-paren case produces the same UnquotedCommandNameReference
         // (with a CommandKind), so getVariants() behaves identically.
         List<String> keys = lookupStrings(cmdRef().getVariants());
         assertTrue(keys.contains("saveItem"), "saveItem must be suggested even without closing paren");

@@ -152,19 +152,9 @@ public class ViewModelPropertyReference extends PsiReferenceBase<XmlAttributeVal
         }
     }
 
-    /**
-     * Command names typed without quotes, e.g. {@code @command(sa|)}; picking one wraps it
-     * in quotes.
-     */
     private Object[] getCommandVariants(CommandKind kind) {
-        List<LookupElement> variants = new ArrayList<>();
-        for (LookupElementBuilder command
-                : ZkCommandReference.buildCommandLookupElements(ownerClass, kind)) {
-            variants.add(command.withInsertHandler((ctx, item) ->
-                    ctx.getDocument().replaceString(
-                            ctx.getStartOffset(), ctx.getTailOffset(),
-                            "'" + item.getLookupString() + "'")));
-        }
+        List<LookupElement> variants =
+                ZkCommandReference.buildQuotedCommandLookupElements(ownerClass, kind);
         LOG.debug("ViewModelPropertyReference.getCommandVariants: " + variants.size()
                 + " command variants for " + ownerClass.getName());
         return variants.toArray();

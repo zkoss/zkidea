@@ -3,6 +3,7 @@ package org.zkoss.zkidea.reference;
 import java.util.ArrayList;
 import java.util.List;
 
+import com.intellij.codeInsight.lookup.LookupElement;
 import com.intellij.codeInsight.lookup.LookupElementBuilder;
 import com.intellij.icons.AllIcons;
 import com.intellij.openapi.diagnostic.Logger;
@@ -72,7 +73,7 @@ public class ZkCommandReference extends PsiReferenceBase<XmlAttributeValue> {
      * Builds lookup elements for the commands of the given kind that the given class
      * handles. Each inserts the bare name, as a name typed inside quotes
      * needs ({@link ZkCommandReference#getVariants()});
-     * {@link ViewModelPropertyReference#getCommandVariants(CommandKind)} adds the quotes
+     * {@link #buildQuotedCommandLookupElements(PsiClass, CommandKind)} adds the quotes
      * for a name typed without them.
      */
     public static List<LookupElementBuilder> buildCommandLookupElements(PsiClass psiClass,
@@ -88,6 +89,22 @@ public class ZkCommandReference extends PsiReferenceBase<XmlAttributeValue> {
                         .withTypeText(kind.annotationLabel())
                         .withTailText("  (" + containingClassName + ")", true));
             }
+        }
+        return variants;
+    }
+
+    /**
+     * Command names typed without quotes, e.g. {@code @command(sa|)}; picking one wraps it
+     * in quotes.
+     */
+    static List<LookupElement> buildQuotedCommandLookupElements(PsiClass psiClass,
+                                                               CommandKind kind) {
+        List<LookupElement> variants = new ArrayList<>();
+        for (LookupElementBuilder command : buildCommandLookupElements(psiClass, kind)) {
+            variants.add(command.withInsertHandler((ctx, item) ->
+                    ctx.getDocument().replaceString(
+                            ctx.getStartOffset(), ctx.getTailOffset(),
+                            "'" + item.getLookupString() + "'")));
         }
         return variants;
     }

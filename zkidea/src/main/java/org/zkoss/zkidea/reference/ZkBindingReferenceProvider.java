@@ -342,13 +342,12 @@ public class ZkBindingReferenceProvider extends PsiReferenceProvider {
         int firstStart = bodyOffsetInElement + first.nameStartInBody;
         TextRange idRange = new TextRange(firstStart, firstStart + first.nameLength);
 
-        // @command/@global-command bodies are bare command names, never prefixed with vmId.
-        // When IntelliJ injects a dummy identifier for completion, the chain is a single
-        // segment that doesn't match vmId — create a command-context reference directly so
-        // that getVariants() can return the command names.
+        // A name not prefixed with vmId in @command/@global-command is typed without quotes,
+        // as is the dummy identifier IntelliJ injects for completion. Its reference offers
+        // the command names but never resolves: ZK reads such a name as an EL variable.
         if (commandKind != null && !first.name.equals(vmId)) {
-            references.add(new ViewModelPropertyReference(
-                    element, idRange, vmClass, first.name, commandKind));
+            references.add(new UnquotedCommandNameReference(
+                    element, idRange, vmClass, commandKind));
             return;
         }
 

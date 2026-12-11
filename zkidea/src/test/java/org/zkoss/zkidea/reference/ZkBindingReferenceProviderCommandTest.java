@@ -338,9 +338,9 @@ class ZkBindingReferenceProviderCommandTest {
     // ═══════════════════════════════════════════════════════════════════════════
 
     @Test
-    void group10_commandBareIdentifierWithClosingParen_emitsCommandContextPropertyReference() {
+    void group10_commandBareIdentifierWithClosingParen_emitsUnquotedCommandNameReference() {
         // "@command(saveItem)" — bare identifier, not a quoted string
-        // Pass 1: body="saveItem", kind COMMAND, "saveItem"≠vmId → ViewModelPropertyReference
+        // Pass 1: body="saveItem", kind COMMAND, "saveItem"≠vmId → UnquotedCommandNameReference
         // Pass 2: COMMAND_STRING_PATTERN does not match (no quotes) → no ZkCommandReference
         XmlAttributeValue attr = zulAttr("@command(saveItem)");
         PsiClass mockVm = mock(PsiClass.class);
@@ -351,13 +351,13 @@ class ZkBindingReferenceProviderCommandTest {
             PsiReference[] refs = provider.getReferencesByElement(attr, new ProcessingContext());
 
             assertEquals(1, refs.length, "Expected exactly one reference");
-            assertInstanceOf(ViewModelPropertyReference.class, refs[0]);
-            assertEquals(CommandKind.COMMAND, privateField(refs[0], "commandKind"));
+            assertInstanceOf(UnquotedCommandNameReference.class, refs[0]);
+            assertEquals(CommandKind.COMMAND, privateField(refs[0], "kind"));
         }
     }
 
     @Test
-    void group10_commandBareIdentifierNoClosingParen_emitsCommandContextPropertyReference() {
+    void group10_commandBareIdentifierNoClosingParen_emitsUnquotedCommandNameReference() {
         // "@command(IntellijIdeaRulezzz" — simulates IntelliJ dummy identifier, no closing paren
         XmlAttributeValue attr = zulAttr("@command(IntellijIdeaRulezzz");
         PsiClass mockVm = mock(PsiClass.class);
@@ -368,13 +368,13 @@ class ZkBindingReferenceProviderCommandTest {
             PsiReference[] refs = provider.getReferencesByElement(attr, new ProcessingContext());
 
             assertEquals(1, refs.length, "Expected exactly one reference");
-            assertInstanceOf(ViewModelPropertyReference.class, refs[0]);
-            assertEquals(CommandKind.COMMAND, privateField(refs[0], "commandKind"));
+            assertInstanceOf(UnquotedCommandNameReference.class, refs[0]);
+            assertEquals(CommandKind.COMMAND, privateField(refs[0], "kind"));
         }
     }
 
     @Test
-    void group10_globalCommandBareIdentifierNoClosingParen_emitsCommandContextPropertyReference() {
+    void group10_globalCommandBareIdentifierNoClosingParen_emitsUnquotedCommandNameReference() {
         // "@global-command(IntellijIdeaRulezzz" — same regression, @global-command variant
         XmlAttributeValue attr = zulAttr("@global-command(IntellijIdeaRulezzz");
         PsiClass mockVm = mock(PsiClass.class);
@@ -385,8 +385,8 @@ class ZkBindingReferenceProviderCommandTest {
             PsiReference[] refs = provider.getReferencesByElement(attr, new ProcessingContext());
 
             assertEquals(1, refs.length, "Expected exactly one reference");
-            assertInstanceOf(ViewModelPropertyReference.class, refs[0]);
-            assertEquals(CommandKind.GLOBAL_COMMAND, privateField(refs[0], "commandKind"));
+            assertInstanceOf(UnquotedCommandNameReference.class, refs[0]);
+            assertEquals(CommandKind.GLOBAL_COMMAND, privateField(refs[0], "kind"));
         }
     }
 }
