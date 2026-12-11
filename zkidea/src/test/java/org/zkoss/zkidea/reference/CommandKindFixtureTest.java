@@ -162,6 +162,17 @@ public class CommandKindFixtureTest extends LightJavaCodeInsightFixtureTestCase 
                 zul("onClick=\"@global-command('broad<caret>cast')\""));
     }
 
+    public void testUnquotedNameWithArguments_isNotAnError() {
+        assertEquals(List.of(),
+                errorsIn(zul("onClick=\"@command(save, index=each.index)\"")));
+    }
+
+    /** A ViewModel property that holds the command name is a real property access. */
+    public void testViewModelPropertyNamingTheCommand_reachesItsGetter() {
+        assertMethod("vm.name", "getName",
+                resolveAtCaret(zul("onClick=\"@command(vm.na<caret>me)\"")));
+    }
+
     public void testUnquotedBeforeAndAfterNames_haveNoTarget() {
         assertCtrlClickTargets(List.of(), zul("value=\"@save(vm.name, before=sa<caret>ve)\""));
         assertCtrlClickTargets(List.of(), zul("value=\"@load(vm.name, after=sub<caret>mit)\""));
