@@ -82,6 +82,17 @@ final class ZulPreviewFileEditor extends UserDataHolderBase implements FileEdito
     private static final String CARD_MESSAGE = "message";
     private static final String CARD_EXTERNAL = "external";
 
+    /** What showing a prepared preview does to the open page when the launcher, and so its URL, is unchanged. */
+    private enum SameLauncher {
+        /** As on a {@code .zul} save. */
+        RELOAD_PAGE,
+        /**
+         * After a build: a build also finishes before every run, debug or test configuration, and the
+         * launcher loaded the project's classes once (spec L-15), so the page has nothing new to show.
+         */
+        KEEP_PAGE
+    }
+
     private final Project project;
     private final VirtualFile file;
     private final JPanel component;
@@ -167,7 +178,7 @@ final class ZulPreviewFileEditor extends UserDataHolderBase implements FileEdito
                 boolean showingChanged = (event.getChangeFlags() & HierarchyEvent.SHOWING_CHANGED) != 0;
                 if (showingChanged && event.getComponent().isShowing()) {
                     component.removeHierarchyListener(this);
-                    startPreview();
+                    startPreview(SameLauncher.RELOAD_PAGE);
                 }
             }
         });
@@ -179,16 +190,16 @@ final class ZulPreviewFileEditor extends UserDataHolderBase implements FileEdito
      * newest request's outcome is shown: a newer request can stop the launcher an older one waits
      * on, and the older one's error may arrive last.
      */
-    private void startPreview() {
+    private void startPreview(SameLauncher sameLauncher) {
         int generation = ++prepareGeneration;
         ZulPreviewServerService.getInstance(project).preparePreview(file, result -> {
             if (!disposed && generation == prepareGeneration) {
-                showResult(result);
+                showResult(result, sameLauncher);
             }
         });
     }
 
-    private void showResult(PreviewResult result) {
+    private void showResult(PreviewResult result, SameLauncher sameLauncher) {
         reportEnvironment = result.getEnvironment();
         if (!result.getConfigFiles().isEmpty()) {
             configFiles = result.getConfigFiles();
@@ -204,19 +215,19 @@ final class ZulPreviewFileEditor extends UserDataHolderBase implements FileEdito
         } else if (browser == null) {
             showRender(previewUrl);
         } else {
-            updateRender(shownUrl);
+            updateRender(shownUrl, sameLauncher);
         }
     }
 
     /**
-     * Brings the existing browser up to date: the same URL means the same launcher, so the page is
-     * reloaded as on a {@code .zul} save; a new URL means a new launcher (a saved {@code zk.xml}).
+     * Brings the existing browser up to date and shows it: a new URL means a new launcher (a saved
+     * {@code zk.xml}), whose page is loaded; the same URL means the same launcher, see {@link SameLauncher}.
      */
-    private void updateRender(String shownUrl) {
-        if (previewUrl.equals(shownUrl)) {
-            browser.reload();
-        } else {
+    private void updateRender(String shownUrl, SameLauncher sameLauncher) {
+        if (!previewUrl.equals(shownUrl)) {
             browser.load(previewUrl);
+        } else if (sameLauncher == SameLauncher.RELOAD_PAGE) {
+            browser.reload();
         }
         cardLayout.show(component, CARD_BROWSER);
     }
@@ -357,7 +368,7 @@ final class ZulPreviewFileEditor extends UserDataHolderBase implements FileEdito
                 List<String> watched = configFiles;
                 for (VFileEvent event : events) {
                     if (touchesAnyFile(watched, event)) {
-                        queueReprepare(refreshQueue);
+                        queueReprepare(refreshQueue, SameLauncher.RELOAD_PAGE);
                     } else if (event instanceof VFileContentChangeEvent && file.equals(event.getFile())) {
                         refreshQueue.queue(Update.create("zul-preview-reload", () ->
                                 ApplicationManager.getApplication().invokeLater(() -> {
@@ -374,7 +385,7 @@ final class ZulPreviewFileEditor extends UserDataHolderBase implements FileEdito
             public void finished(@NotNull ProjectTaskManager.Result result) {
                 // Starting a launcher for a pane that was never shown is what #73 removed.
                 if (hasResolvedTarget()) {
-                    queueReprepare(refreshQueue);
+                    queueReprepare(refreshQueue, SameLauncher.KEEP_PAGE);
                 }
             }
         });
@@ -384,11 +395,16 @@ final class ZulPreviewFileEditor extends UserDataHolderBase implements FileEdito
         return !configFiles.isEmpty();
     }
 
-    private void queueReprepare(MergingUpdateQueue refreshQueue) {
+    /**
+     * Both triggers share one update, so a build and a file change within the debounce prepare once,
+     * as the one queued last. With an unchanged launcher nothing the launcher reads has changed, so
+     * which one that is matters only for whether the page reloads.
+     */
+    private void queueReprepare(MergingUpdateQueue refreshQueue, SameLauncher sameLauncher) {
         refreshQueue.queue(Update.create("config-reprepare", () ->
                 ApplicationManager.getApplication().invokeLater(() -> {
                     if (!disposed) {
-                        startPreview();
+                        startPreview(sameLauncher);
                     }
                 })));
     }

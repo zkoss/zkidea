@@ -133,15 +133,17 @@ explanatory message with a "Report on GitHub" link (see FR-19).
   to the same key; kept alive for the whole project session (L-8). The key
   (`ZulPreviewServerService.ServerKey`) has three parts:
   - the docroot;
-  - the classpath `signature()`, SHA-256 over each launcher-classpath entry's path+size+mtime, so a
-    dependency change forces a new server;
+  - the launcher classpath: its entries, and the `signature()`, SHA-256 over each entry's
+    path+size+mtime, so a dependency change forces a new server;
   - a fingerprint of the configuration files ZK reads once, at launcher start: the docroot's
     `WEB-INF/zk.xml` (#81) and `metainfo/zk/zk.xml`, `config.xml` and `lang-addon.xml` under each
     directory of the launcher classpath (#120). It hashes each file's path and content, or that the
     file is absent. A jar's copies are not in it; a changed jar moves the signature instead.
 
-  Both are read inside the service lock (`serverFor`). A new key that differs from a running
-  launcher's only in the fingerprint stops that launcher (FR-25).
+  The classpath is read before the service lock is taken (`serverFor`), because `dispose()` takes
+  that lock on the EDT; only the fingerprint is read inside it. A new key with the same docroot and
+  the same classpath entries stops the running launcher of the old key, whether the fingerprint or
+  only the signature moved (FR-25, L-8).
 - **FR-12 (teardown)** Closing a tab disposes only that editor's resources (browser, listeners,
   refresh queue) via `Disposer` parenting; the shared server keeps running. Closing the project
   (`ZulPreviewServerService.dispose()`) kills **every** spawned process — no orphan JVMs.
@@ -412,12 +414,14 @@ a survey of ZK's `ConfigParser`, `Devices` and every library-property reader (ZK
     project directories' classpath files once, when the launcher starts, so an edit shows only in a
     new launcher. The pane follows every file in the server key's fingerprint (FR-11), existing or
     not: a write, create, delete, rename, move or copy of the file or of a directory above it
-    prepares the preview again. So does every build of the IDE's Build menu (Build Project, Build
-    Module, Rebuild; `ProjectTaskListener.finished`, whatever its outcome), because a build need not
-    refresh the VFS under its output roots. A goal run from the Maven tool window probably sends no
-    such event (not checked). A pane that has not prepared yet (never shown, #73) ignores
-    builds. A re-prepare with unchanged files reuses the running launcher and reloads the page;
-    changed files give a new key, a new launcher, and stop the launcher that read the old files.
+    prepares the preview again. So does every build the IDE runs (Build Project, Build Module,
+    Rebuild, and the build before a run, debug or test configuration; `ProjectTaskListener.finished`,
+    whatever its outcome), because a build need not refresh the VFS under its output roots. A goal
+    run from the Maven tool window probably sends no such event (not checked). A pane that has not
+    prepared yet (never shown, #73) ignores builds. A re-prepare with unchanged files and classpath
+    entries reuses the running launcher; after a file event it reloads the page, after a build it
+    leaves the page as it is. A changed file or classpath entry gives a new key and a new launcher,
+    whose page the pane loads, and stops the launcher of the old key (FR-11, L-8).
   - **Which copy applies.** A project usually holds two copies of such a file: the source in a
     resource root and the built copy in the output root. ZK keeps one file per `<config-name>`
     (per `<addon-name>` for `lang-addon.xml`): the one its class loader lists last
@@ -559,13 +563,15 @@ resolved and is kept here only so the ID does not get reused.
 
 ### 4.3 Behavior / lifecycle
 - **L-8 Idle JVMs.** One helper JVM per distinct `(docroot, classpath)` pair stays alive until the
-  project closes (no idle timeout). The exception is a changed configuration file (FR-25): the
-  launcher that read the old file is stopped when a preview asks for one that reads the new file.
-  That works only while the classpath signature stays the same. A build that adds or removes a
-  direct child of an output root (the first `metainfo/` folder, a clean build that recreates the
-  root) changes the root's own size and mtime, so the old launcher stays idle. A Maven
-  `process-resources` that rewrote an existing `metainfo/zk/zk.xml` left `target/classes`
-  unchanged (measured); a JPS build was not measured.
+  project closes (no idle timeout). The exception is a new key for the same docroot and the same
+  classpath entries (FR-11): a changed configuration file (FR-25), or an entry changed on disk -- a
+  build that adds or removes a direct child of an output root (the first `metainfo/` folder, a
+  Rebuild that recreates the root) changes the root's own size and mtime, and a jar can be replaced
+  in place. The launcher of the old key is stopped when a preview asks for the new one.
+  A classpath that gained or lost an entry keeps the old launcher until the project closes: the
+  first build, which creates the output root, or a dependency change. Stopping on the docroot alone
+  would cover those too, but a `.zul` in an excluded folder of the docroot resolves the project's
+  classpath, not its module's, so two such panes would stop each other's launcher on every build.
 - **L-15 Compiled classes are loaded once per helper JVM.** The `ScopedZkClassLoader` lives as long
   as the process, and the classpath `signature()` hashes each *entry's* own size/mtime — editing a
   `.class` in place does not change its parent directory's mtime, so a rebuild usually neither
@@ -575,7 +581,8 @@ resolved and is kept here only so the ID does not get reused.
   every distinct-signature JVM alive until the project closes, so a signature that moved on every
   rebuild would accumulate idle JVMs. The `metainfo/zk` configuration files are the exception:
   their content is in the server key (FR-11), and a change stops the old launcher (FR-25), so a
-  rebuild that changes one also reloads the project's classes.
+  rebuild that changes one also reloads the project's classes. So does a rebuild that moves an
+  output root's own size or mtime (L-8).
 - **L-9 Refresh on save only.** Unsaved edits don't update the preview (300 ms debounce after the
   VFS write).
 - **L-10 Raw error body — *shipped*.** v1 showed the raw HTTP-500 JSON; 1.0.0 renders the

@@ -160,6 +160,122 @@ class SupersededServerTest {
         verify(running, never()).destroy();
     }
 
+    /**
+     * Adding {@code metainfo/} to an output root changes the root's own size and mtime, so the classpath
+     * signature moves along with the configuration files; the launcher of the old key must still stop.
+     */
+    @Test
+    void aConfigFileInANewFolderOfAClasspathDirectoryStopsTheOldServer(@TempDir Path classes) throws IOException {
+        List<File> classpath = List.of(classes.toFile());
+        ManagedPreviewServer old = service.serverFor(docroot, classpath, aliveServer());
+
+        writeClasspathZkXml(classes, "<zk><config-name>a</config-name></zk>");
+        ManagedPreviewServer replacement = aliveServer().get();
+        ManagedPreviewServer first = service.serverFor(docroot, classpath, () -> replacement);
+
+        assertSame(replacement, first, "the new classpath zk.xml must get a new launcher");
+        verify(old, times(1)).destroy();
+    }
+
+    /** A rebuilt output root or a jar replaced in place moves only the classpath stamps. */
+    @Test
+    void aJarReplacedInPlaceStopsTheOldServer(@TempDir Path lib) throws IOException {
+        Path jar = Files.writeString(lib.resolve("zul.jar"), "a");
+        List<File> classpath = List.of(jar.toFile());
+        ManagedPreviewServer old = service.serverFor(docroot, classpath, aliveServer());
+
+        Files.writeString(jar, "replaced");
+        ManagedPreviewServer replacement = aliveServer().get();
+        ManagedPreviewServer first = service.serverFor(docroot, classpath, () -> replacement);
+
+        assertSame(replacement, first, "a replaced jar must get a new launcher");
+        verify(old, times(1)).destroy();
+    }
+
+    /**
+     * The first build creates the output root, so the classpath gains an entry. Its launcher is left
+     * running: a page in an excluded folder of the same docroot resolves another classpath, and two
+     * such panes would otherwise stop each other's launcher on every build.
+     */
+    @Test
+    void aClasspathThatGainsAnOutputRootLeavesTheOldServerRunning(@TempDir Path classes) throws IOException {
+        ManagedPreviewServer beforeTheFirstBuild = service.serverFor(docroot, CLASSPATH, aliveServer());
+
+        service.serverFor(docroot, List.of(classes.toFile()), aliveServer());
+
+        verify(beforeTheFirstBuild, never()).destroy();
+    }
+
+    /** {@link ZulPreviewServerService#dispose()} takes the service lock on the EDT. */
+    @Test
+    void noClasspathEntryIsReadUnderTheServiceLock(@TempDir Path classes) {
+        List<String> readsUnderTheLock = new CopyOnWriteArrayList<>();
+        File recordingClasses = new File(classes.toString()) {
+            @Override
+            public boolean isDirectory() {
+                recordIfLocked("isDirectory");
+                return super.isDirectory();
+            }
+
+            @Override
+            public long length() {
+                recordIfLocked("length");
+                return super.length();
+            }
+
+            @Override
+            public long lastModified() {
+                recordIfLocked("lastModified");
+                return super.lastModified();
+            }
+
+            private void recordIfLocked(String read) {
+                if (Thread.holdsLock(service)) {
+                    readsUnderTheLock.add(read);
+                }
+            }
+        };
+
+        service.serverFor(docroot, List.of(recordingClasses), aliveServer());
+
+        assertEquals(List.of(), readsUnderTheLock);
+    }
+
+    /**
+     * A pane that read the classpath before a build changed it, and then started slowly, must not stop
+     * the server another pane registered after the build.
+     */
+    @Test
+    void aStartBeganBeforeAClasspathChangeCannotStopTheNewerServer(@TempDir Path classes) throws Exception {
+        List<File> classpath = List.of(classes.toFile());
+        CountDownLatch starting = new CountDownLatch(1);
+        CountDownLatch finishStart = new CountDownLatch(1);
+        ManagedPreviewServer slowCandidate = aliveServer().get();
+        ExecutorService threads = Executors.newFixedThreadPool(2);
+        try {
+            Future<ManagedPreviewServer> slow = threads.submit(() -> service.serverFor(docroot, classpath, () -> {
+                starting.countDown();
+                await(finishStart);
+                return slowCandidate;
+            }));
+            assertTrue(starting.await(WAIT_SECONDS, TimeUnit.SECONDS), "the slow start never began");
+            Files.createDirectory(classes.resolve("built"));
+            ManagedPreviewServer newer = aliveServer().get();
+            ManagedPreviewServer fast = awaitDone(threads.submit(() -> service.serverFor(docroot, classpath,
+                    () -> newer)), "a start for the rebuilt classpath waited for the slow one");
+            finishStart.countDown();
+
+            assertSame(newer, fast);
+            assertSame(newer, awaitDone(slow, "the slow serverFor did not return"),
+                    "the slow pane must join the server of the rebuilt classpath");
+            verify(newer, never()).destroy();
+            verify(slowCandidate, times(1)).destroy();
+        } finally {
+            finishStart.countDown();
+            threads.shutdownNow();
+        }
+    }
+
     /** A pane whose prepare finishes after the project closed must not leave a JVM nobody will stop. */
     @Test
     void noServerStartsAfterTheServiceIsDisposed() {

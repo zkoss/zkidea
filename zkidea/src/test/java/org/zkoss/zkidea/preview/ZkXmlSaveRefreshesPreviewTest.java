@@ -197,6 +197,41 @@ public class ZkXmlSaveRefreshesPreviewTest extends BasePlatformTestCase {
                 "load http://localhost:" + (FIRST_PORT + 1) + "/index.zul"), browsers.calls);
     }
 
+    /**
+     * A build also finishes before every run, debug or test configuration. When it leaves the launcher as
+     * it was, the page has nothing new to show, so it is not reloaded.
+     */
+    public void testAFinishedBuildThatKeepsTheLauncherDoesNotReloadThePage() throws Exception {
+        List<String> calls = buildAndAnswerReady(FIRST_PORT);
+
+        assertEquals(List.of("create http://localhost:" + FIRST_PORT + "/index.zul"), calls);
+    }
+
+    public void testAFinishedBuildThatStartsANewLauncherLoadsItsPage() throws Exception {
+        List<String> calls = buildAndAnswerReady(FIRST_PORT + 1);
+
+        assertEquals(List.of("create http://localhost:" + FIRST_PORT + "/index.zul",
+                "load http://localhost:" + (FIRST_PORT + 1) + "/index.zul"), calls);
+    }
+
+    /** Shows the pane on a launcher at {@link #FIRST_PORT}, finishes a build, and answers it with {@code port}. */
+    private List<String> buildAndAnswerReady(int port) throws Exception {
+        VirtualFile zul = myFixture.addFileToProject("index.zul", "<zk/>").getVirtualFile();
+        List<String> configFiles = List.of("/src/WEB-INF/zk.xml");
+        List<Consumer<PreviewResult>> pending = holdPrepares();
+        RecordingBrowsers browsers = new RecordingBrowsers();
+        ZulPreviewFileEditor editor = new ZulPreviewFileEditor(getProject(), zul, browsers);
+        Disposer.register(getTestRootDisposable(), editor);
+        fireShowingChanged(editor.getComponent());
+        pending.get(0).accept(PreviewResult.ready(FIRST_PORT, "/index.zul").withConfigFiles(configFiles));
+
+        publishBuildFinished();
+        PlatformTestUtil.waitWithEventsDispatching(
+                "a finished build must prepare the open preview again", () -> pending.size() == 2, WAIT_SECONDS);
+        pending.get(1).accept(PreviewResult.ready(port, "/index.zul").withConfigFiles(configFiles));
+        return browsers.calls;
+    }
+
     /** A usable embedded browser that records each call the pane makes on it. */
     private static final class RecordingBrowsers implements PreviewBrowserFactory {
         final List<String> calls = new CopyOnWriteArrayList<>();

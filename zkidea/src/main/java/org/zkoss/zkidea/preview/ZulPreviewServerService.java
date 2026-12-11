@@ -49,15 +49,16 @@ import java.util.stream.Collectors;
  * the ZUL preview editor ({@link ZulPreviewFileEditor}).
  *
  * <p><b>Server lifetime policy</b> -- one helper JVM per distinct
- * {@code (docroot, classpath-signature, configuration files)} key (see {@link ServerKey}), shared
+ * {@code (docroot, classpath, configuration files)} key (see {@link ServerKey}), shared
  * by every open preview tab that resolves to that key, and kept alive for the lifetime of the project
  * session: closing a preview tab only drops that tab's reference, it does not stop the server.
  * The trade is deliberate: it avoids restart churn when switching between tabs of the same
  * webapp, at the cost of one idle JVM per previewed webapp/classpath combination until the
  * project closes, at which point {@link #dispose()} kills every server this service started, so
- * no orphan JVMs are left behind (locked by {@code ManagedPreviewServerTeardownTest}). The one
- * exception is a changed configuration file ({@link #configFiles}): the server that read the old
- * file is stopped as soon as a preview asks for the new one (see {@link #serverFor}).
+ * no orphan JVMs are left behind (locked by {@code ManagedPreviewServerTeardownTest}). The
+ * exception is a new key for the same docroot and classpath entries -- a changed configuration file
+ * ({@link #configFiles}), a rebuilt output root, a jar replaced in place: the server of the old key
+ * is stopped as soon as a preview asks for the new one (see {@link #serverFor}).
  */
 public final class ZulPreviewServerService implements Disposable {
 
@@ -84,7 +85,7 @@ public final class ZulPreviewServerService implements Disposable {
     private final Project project;
     /**
      * Guarded by {@code this}. The lock covers reading the {@link #configFiles} and the map, never a
-     * launcher start: {@link #dispose()} takes it on the EDT.
+     * launcher start or a read of the classpath: {@link #dispose()} takes it on the EDT.
      */
     private final Map<ServerKey, ManagedPreviewServer> serversByKey = new HashMap<>();
     /** Set by {@link #dispose()}; guarded by {@code this}, like {@link #serversByKey}. */
@@ -162,8 +163,9 @@ public final class ZulPreviewServerService implements Disposable {
 
     /**
      * The running server for this docroot, classpath and the current {@link #configFiles},
-     * started through {@code start} when there is none (or it died). Any server of the same docroot
-     * and classpath that read different files is then stopped and forgotten (#81, #120).
+     * started through {@code start} when there is none (or it died). Any other server of the same
+     * docroot and classpath entries is then stopped and forgotten (#81, #120): it read other files,
+     * or a classpath whose entries have since changed on disk.
      *
      * <p>Every open pane on the docroot re-prepares after a changed file, so this runs once
      * per pane. The first call starts the new server and stops the old one; later calls find the
@@ -173,30 +175,32 @@ public final class ZulPreviewServerService implements Disposable {
      * once; the one that registers first wins and the other destroys its own. Every registration
      * and every stop uses a key whose files were read in the same hold of the lock, so the
      * stops follow the order of those reads: a caller that read older files before it
-     * started cannot stop a server registered for a newer one.
+     * started cannot stop a server registered for a newer one. The classpath is read outside the
+     * lock, again after {@code start} returns, so for the classpath stamps that order holds only up
+     * to the short gap between that read and the lock.
      *
      * <p>After {@link #dispose()} nothing starts, and a server that was starting is destroyed: a
      * prepare still running when the project closed would otherwise leave a launcher JVM that
      * nobody stops.
      */
     ManagedPreviewServer serverFor(Path docroot, List<File> launcherClasspath, Supplier<ManagedPreviewServer> start) {
-        Optional<ManagedPreviewServer> existing = serverWithoutStarting(docroot, launcherClasspath);
+        Optional<ManagedPreviewServer> existing = serverWithoutStarting(LauncherInputs.of(docroot, launcherClasspath));
         if (existing.isPresent()) {
             return existing.get();
         }
-        return registerOrDestroy(docroot, launcherClasspath, start.get());
+        ManagedPreviewServer candidate = start.get();
+        return registerOrDestroy(LauncherInputs.of(docroot, launcherClasspath), candidate);
     }
 
     /**
      * The live server for the current {@link #configFiles}, or a failure once the project is
      * closing; empty when a server must start.
      */
-    private synchronized Optional<ManagedPreviewServer> serverWithoutStarting(Path docroot,
-                                                                              List<File> launcherClasspath) {
+    private synchronized Optional<ManagedPreviewServer> serverWithoutStarting(LauncherInputs inputs) {
         if (disposed) {
             return Optional.of(projectClosing());
         }
-        ServerKey key = serverKey(docroot, launcherClasspath);
+        ServerKey key = inputs.readKey();
         ManagedPreviewServer server = serversByKey.get(key);
         if (server == null || !server.isAlive()) {
             return Optional.empty();
@@ -210,13 +214,13 @@ public final class ZulPreviewServerService implements Disposable {
      * another caller registered a live server for that key while it started, or the project is
      * closing; then {@code candidate} is destroyed and the winner or a failure is returned.
      */
-    private synchronized ManagedPreviewServer registerOrDestroy(Path docroot, List<File> launcherClasspath,
+    private synchronized ManagedPreviewServer registerOrDestroy(LauncherInputs inputs,
                                                                 ManagedPreviewServer candidate) {
         if (disposed) {
             candidate.destroy();
             return projectClosing();
         }
-        ServerKey key = serverKey(docroot, launcherClasspath);
+        ServerKey key = inputs.readKey();
         ManagedPreviewServer server = serversByKey.get(key);
         if (server != null && server.isAlive()) {
             candidate.destroy();
@@ -247,12 +251,13 @@ public final class ZulPreviewServerService implements Disposable {
      * Which running launcher serves a preview. The launcher reads the {@link #configFiles} once, at
      * startup (#81, #120), so their content is part of the key: after an edit to one, every open
      * pane on the docroot prepares its preview again (see {@code ZulPreviewFileEditor}), gets a new
-     * launcher, and the launcher of the old key is stopped ({@link #serverFor}). A classpath change
-     * is different: the launcher of the old classpath keeps running until the project closes.
+     * launcher, and the launcher of the old key is stopped ({@link #serverFor}). So is one whose
+     * classpath entries changed on disk. A classpath that gained or lost an entry is different: the
+     * launcher of the old classpath keeps running until the project closes (see {@link
+     * ServerKey#supersedes}).
      */
     static ServerKey serverKey(Path docroot, List<File> launcherClasspath) {
-        return new ServerKey(docroot, ZkClasspathFilter.signature(launcherClasspath),
-                configFingerprint(configFiles(docroot, launcherClasspath)));
+        return LauncherInputs.of(docroot, launcherClasspath).readKey();
     }
 
     /**
@@ -285,15 +290,38 @@ public final class ZulPreviewServerService implements Disposable {
     }
 
     /**
-     * Identifies one launcher: what it serves, from which classpath, having read which configuration
-     * files ({@link #configFiles}).
+     * Identifies one launcher: what it serves, from which classpath entries in which state on disk,
+     * having read which configuration files ({@link #configFiles}).
      */
-    record ServerKey(Path docroot, String classpathSignature, String configFingerprint) {
+    record ServerKey(Path docroot, List<File> classpath, String classpathSignature, String configFingerprint) {
 
-        /** Whether {@code older} served the same docroot and classpath from other configuration files. */
+        /**
+         * Whether {@code older} served the same docroot from the same classpath entries, and so is out
+         * of date: its files or entries have changed since. The entries must match because a
+         * {@code .zul} in an excluded folder of the docroot resolves the project's classpath, not its
+         * module's; two such panes would otherwise stop each other's launcher on every build.
+         */
         boolean supersedes(ServerKey older) {
-            return docroot.equals(older.docroot) && classpathSignature.equals(older.classpathSignature)
-                    && !configFingerprint.equals(older.configFingerprint);
+            return docroot.equals(older.docroot) && classpath.equals(older.classpath) && !equals(older);
+        }
+    }
+
+    /**
+     * What a launcher would read, minus the content of the {@link ZulPreviewServerService#configFiles}:
+     * reading the classpath stats every entry, so it happens before the service lock is taken, and the
+     * files are read under it ({@link #readKey}).
+     */
+    private record LauncherInputs(Path docroot, List<File> classpath, String classpathSignature,
+                                  List<Path> configFiles) {
+
+        static LauncherInputs of(Path docroot, List<File> launcherClasspath) {
+            return new LauncherInputs(docroot, List.copyOf(launcherClasspath),
+                    ZkClasspathFilter.signature(launcherClasspath),
+                    ZulPreviewServerService.configFiles(docroot, launcherClasspath));
+        }
+
+        ServerKey readKey() {
+            return new ServerKey(docroot, classpath, classpathSignature, configFingerprint(configFiles));
         }
     }
 

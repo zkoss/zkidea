@@ -133,6 +133,10 @@ learn a new test or verification lesson, add it to the matching section.
   key through the signature, and passes for the wrong reason before any fingerprint code exists (#120).
   Create the folders first, then take the "before" key, then write the file
   (`PreviewServerKeyTest.createConfigDirectory`).
+- **To prove a file is not read under a lock, hand the code a recording `File`.** Where an API takes
+  `List<File>`, pass a `File` subclass whose `length()`, `lastModified()` and `isDirectory()` record
+  `Thread.holdsLock(lock)`; no threads or timing are needed
+  (`SupersededServerTest.noClasspathEntryIsReadUnderTheServiceLock`, #120).
 - **A same-length rewrite within one second is invisible to the VFS.** A fixture test that rewrote `lang.xml`
   with a same-length version string saw no change event, so the cached value was never dropped. Change the
   file length or force a refresh in the test. Also, do not cache a result that failed because of I/O (for
