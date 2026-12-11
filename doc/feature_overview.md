@@ -313,7 +313,7 @@ built jar into the plugin distribution at `<plugin>/lib/zk-preview-launcher.jar`
 2. Opening a `.zul` file creates a `TextEditorWithPreview` (text editor + `ZulPreviewFileEditor`).
 3. `ZulPreviewFileEditor` asks the project's `ZulPreviewServerService` to resolve the
    file's module classpath/docroot and ensure a helper JVM is running for that
-   `(docroot, classpath-signature, WEB-INF/zk.xml content hash)` key, spawning `zk-preview-launcher.jar` via
+   (docroot, classpath entries and signature, hash of `WEB-INF/zk.xml` and the classpath `metainfo/zk` config files) key, spawning `zk-preview-launcher.jar` via
    `GeneralCommandLine`/`KillableProcessHandler` if none exists yet.
 4. Once the helper JVM reports its port, the preview pane's `JBCefBrowser` loads
    `http://localhost:<port>/<path-to-zul>` directly — the embedded browser renders
