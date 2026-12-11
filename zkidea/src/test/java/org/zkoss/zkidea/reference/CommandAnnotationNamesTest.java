@@ -61,6 +61,7 @@ public class CommandAnnotationNamesTest extends LightJavaCodeInsightFixtureTestC
                 "    @Command(Names.MISSING) public void unknownConstant() { }\n" +
                 "    @GlobalCommand public void broadcast() { }\n" +
                 "    @GlobalCommand({\"refreshAll\", \"reloadAll\"}) public void refresh() { }\n" +
+                "    @GlobalCommand(\"\") public void announce() { }\n" +
                 "    public void plain() { }\n" +
                 "}\n");
     }
@@ -92,6 +93,10 @@ public class CommandAnnotationNamesTest extends LightJavaCodeInsightFixtureTestC
         assertMethod("emptyArray", resolve("@command('empty<caret>Array')"));
     }
 
+    public void testEmptyGlobalCommandValueResolvesByMethodName() {
+        assertMethod("announce", resolve("@global-command('anno<caret>unce')"));
+    }
+
     public void testValueThatDoesNotEvaluateResolvesByMethodName() {
         assertMethod("unknownConstant", resolve("@command('unknown<caret>Constant')"));
     }
@@ -119,11 +124,12 @@ public class CommandAnnotationNamesTest extends LightJavaCodeInsightFixtureTestC
     public void testGlobalCommandCompletionListsEveryGlobalCommandNameOnce() {
         List<String> lookups = complete("@global-command(<caret>)");
 
-        assertOfferedOnce(lookups, "broadcast", "refreshAll", "reloadAll");
+        assertOfferedOnce(lookups, "broadcast", "refreshAll", "reloadAll", "announce");
         assertFalse("command names must not be offered, got " + lookups,
                 lookups.contains("saveItem") || lookups.contains("save"));
         assertFalse("method names replaced by an alias must not be offered, got " + lookups,
                 lookups.contains("refresh"));
+        assertFalse("blank names must not be offered, got " + lookups, lookups.contains(""));
     }
 
     // ─────────────────────────────────────────────────────────────────────────
