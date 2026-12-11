@@ -1,5 +1,6 @@
 package org.zkoss.zkidea.preview;
 
+import com.intellij.openapi.application.ApplicationManager;
 import com.intellij.openapi.application.WriteAction;
 import com.intellij.openapi.util.Disposer;
 import com.intellij.openapi.util.io.FileUtil;
@@ -26,6 +27,8 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Consumer;
@@ -198,13 +201,13 @@ public class ZkXmlSaveRefreshesPreviewTest extends BasePlatformTestCase {
     }
 
     /**
-     * A build also finishes before every run, debug or test configuration. When it leaves the launcher as
-     * it was, none of the files the launcher reads at startup changed, so the page is not reloaded.
+     * A build that leaves the launcher as it was still reloads the page: a class the page names may only
+     * now be compiled, and the launcher does not remember that it was missing.
      */
-    public void testAFinishedBuildThatKeepsTheLauncherDoesNotReloadThePage() throws Exception {
+    public void testAFinishedBuildThatKeepsTheLauncherReloadsThePage() throws Exception {
         List<String> calls = buildAndAnswerReady(FIRST_PORT);
 
-        assertEquals(List.of("create http://localhost:" + FIRST_PORT + "/index.zul"), calls);
+        assertEquals(List.of("create http://localhost:" + FIRST_PORT + "/index.zul", "reload"), calls);
     }
 
     public void testAFinishedBuildThatStartsANewLauncherLoadsItsPage() throws Exception {
@@ -212,6 +215,62 @@ public class ZkXmlSaveRefreshesPreviewTest extends BasePlatformTestCase {
 
         assertEquals(List.of("create http://localhost:" + FIRST_PORT + "/index.zul",
                 "load http://localhost:" + (FIRST_PORT + 1) + "/index.zul"), calls);
+    }
+
+    /**
+     * Finding A of the #120 review: a jar replaced in place moves the key with no event any pane follows,
+     * so a third tab's first prepare stops the launcher two open panes still show. Told which launcher
+     * stopped, a pane showing it prepares again and loads the new launcher's page; a pane showing
+     * another launcher is left alone. The names hold a space because the request path is not URL-encoded.
+     */
+    public void testAStoppedLauncherPreparesOnlyThePanesThatShowIt() throws Exception {
+        VirtualFile shownZul = myFixture.addFileToProject("my page.zul", "<zk/>").getVirtualFile();
+        VirtualFile otherZul = myFixture.addFileToProject("other page.zul", "<zk/>").getVirtualFile();
+        Map<String, Integer> portByFile = new ConcurrentHashMap<>(
+                Map.of("my page.zul", FIRST_PORT, "other page.zul", FIRST_PORT + 1));
+        Map<String, AtomicInteger> preparesByFile = answerPreparesFrom(portByFile);
+        RecordingBrowsers shownBrowsers = showPane(shownZul);
+        RecordingBrowsers otherBrowsers = showPane(otherZul);
+
+        portByFile.put("my page.zul", FIRST_PORT + 2);
+        ApplicationManager.getApplication().executeOnPooledThread(() -> getProject().getMessageBus()
+                .syncPublisher(PreviewServerStoppedListener.TOPIC).stopped(FIRST_PORT)).get();
+
+        PlatformTestUtil.waitWithEventsDispatching("a pane showing the stopped launcher must prepare again",
+                () -> preparesByFile.get("my page.zul").get() == 2, WAIT_SECONDS);
+        dispatchEventsFor(QUIET_MILLIS);
+        assertEquals(List.of("create http://localhost:" + FIRST_PORT + "/my page.zul",
+                "load http://localhost:" + (FIRST_PORT + 2) + "/my page.zul"), shownBrowsers.calls);
+        assertEquals("a pane showing another launcher must not prepare again",
+                1, preparesByFile.get("other page.zul").get());
+        assertEquals(List.of("create http://localhost:" + (FIRST_PORT + 1) + "/other page.zul"),
+                otherBrowsers.calls);
+    }
+
+    private RecordingBrowsers showPane(VirtualFile zul) {
+        RecordingBrowsers browsers = new RecordingBrowsers();
+        ZulPreviewFileEditor editor = new ZulPreviewFileEditor(getProject(), zul, browsers);
+        Disposer.register(getTestRootDisposable(), editor);
+        fireShowingChanged(editor.getComponent());
+        return browsers;
+    }
+
+    /** Answers each prepare at once on the port {@code portByFile} holds for the file, counting prepares per file. */
+    @SuppressWarnings("unchecked")
+    private Map<String, AtomicInteger> answerPreparesFrom(Map<String, Integer> portByFile) {
+        ZulPreviewServerService service = mock(ZulPreviewServerService.class);
+        Map<String, AtomicInteger> preparesByFile = new ConcurrentHashMap<>();
+        portByFile.keySet().forEach(name -> preparesByFile.put(name, new AtomicInteger()));
+        doAnswer(invocation -> {
+            String name = ((VirtualFile) invocation.getArgument(0)).getName();
+            preparesByFile.get(name).incrementAndGet();
+            ((Consumer<PreviewResult>) invocation.getArgument(1)).accept(PreviewResult
+                    .ready(portByFile.get(name), "/" + name).withConfigFiles(List.of("/src/WEB-INF/zk.xml")));
+            return null;
+        }).when(service).preparePreview(any(), any());
+        ServiceContainerUtil.replaceService(getProject(), ZulPreviewServerService.class, service,
+                getTestRootDisposable());
+        return preparesByFile;
     }
 
     /** Shows the pane on a launcher at {@link #FIRST_PORT}, finishes a build, and answers it with {@code port}. */

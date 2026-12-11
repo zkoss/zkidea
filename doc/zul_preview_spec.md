@@ -427,12 +427,10 @@ a survey of ZK's `ConfigParser`, `Devices` and every library-property reader (ZK
     whatever its outcome), because a build need not refresh the VFS under its output roots. A goal
     run from the Maven tool window probably sends no such event (not checked). A pane that has not
     prepared yet (never shown, #73) ignores builds. A re-prepare with unchanged files and classpath
-    entries reuses the running launcher; after a file event it reloads the page, after a build it
-    leaves the page as it is, since none of the files the launcher reads at startup changed. A
-    build can still change a classpath resource the launcher serves as it is asked (a `~./` file or
-    an included page copied into an output root); that should show at the next save of the `.zul`
-    file (not checked). A changed file or classpath entry gives a new key and a new launcher,
-    whose page the pane loads, and stops the launcher of the old key (FR-11, L-8).
+    entries reuses the running launcher and reloads the page, after a build too: a page that named
+    a class the build has only now compiled then renders (inferred: `ScopedZkClassLoader` keeps no
+    record of a class it did not find). A changed file or classpath entry gives a new key and a new
+    launcher, whose page the pane loads, and stops the launcher of the old key (FR-11, L-8).
   - **Which copy applies.** A project usually holds two copies of such a file: the source in a
     resource root and the built copy in the output root. ZK keeps one file per `<config-name>`
     (per `<addon-name>` for `lang-addon.xml`): the one its class loader lists last
@@ -586,7 +584,10 @@ resolved and is kept here only so the ID does not get reused.
   classpath entries (FR-11): a changed configuration file (FR-25), or an entry changed on disk -- a
   build that adds or removes a direct child of an output root (the first `metainfo/` folder, a
   Rebuild that recreates the root) changes the root's own size and mtime, and a jar can be replaced
-  in place. The launcher of the old key is stopped when a preview asks for the new one.
+  in place. The launcher of the old key is stopped when a preview asks for the new one. Its port
+  then goes out on `PreviewServerStoppedListener.TOPIC`, and every open pane showing that launcher
+  prepares again: a jar replaced in place, or a tab opened after the change, would otherwise leave
+  other panes on a page whose server is gone.
   A classpath that gained or lost an entry keeps the old launcher until the project closes: the
   first build, which creates the output root, or a dependency change. Stopping on the docroot alone
   would cover those too, but a `.zul` in an excluded folder of the docroot resolves the project's

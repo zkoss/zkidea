@@ -40,6 +40,7 @@ import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.concurrent.CompletableFuture;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
 import java.util.stream.Collectors;
@@ -167,9 +168,11 @@ public final class ZulPreviewServerService implements Disposable {
      * docroot and classpath entries is then stopped and forgotten (#81, #120): it read other files,
      * or a classpath whose entries have since changed on disk.
      *
-     * <p>Every open pane on the docroot re-prepares after a changed file, so this runs once
-     * per pane. The first call starts the new server and stops the old one; later calls find the
-     * new server running and nothing left to stop.
+     * <p>Not every change reaches the open panes: a jar replaced in place sends them no event, and a
+     * newly opened tab can be the first to see the new key. So once the lock is released, the port of
+     * each stopped server that had reported one goes out on {@link PreviewServerStoppedListener#TOPIC},
+     * and every pane showing that server prepares again. The first call starts the new server and
+     * stops the old one; later calls find the new server running and nothing left to stop.
      *
      * <p>{@code start} runs outside the lock, so two panes can start a server for the same key at
      * once; the one that registers first wins and the other destroys its own. Every registration
@@ -184,29 +187,37 @@ public final class ZulPreviewServerService implements Disposable {
      * nobody stops.
      */
     ManagedPreviewServer serverFor(Path docroot, List<File> launcherClasspath, Supplier<ManagedPreviewServer> start) {
-        Optional<ManagedPreviewServer> existing = serverWithoutStarting(LauncherInputs.of(docroot, launcherClasspath));
-        if (existing.isPresent()) {
-            return existing.get();
+        Claim claim = serverWithoutStarting(LauncherInputs.of(docroot, launcherClasspath))
+                .orElseGet(() -> {
+                    ManagedPreviewServer candidate = start.get();
+                    return registerOrDestroy(LauncherInputs.of(docroot, launcherClasspath), candidate);
+                });
+        announceStopped(claim.stoppedPorts());
+        return claim.server();
+    }
+
+    /** The server a preview gets, and the ports of the servers stopped on the way (see {@link #serverFor}). */
+    private record Claim(ManagedPreviewServer server, List<Integer> stoppedPorts) {
+
+        static Claim of(ManagedPreviewServer server) {
+            return new Claim(server, List.of());
         }
-        ManagedPreviewServer candidate = start.get();
-        return registerOrDestroy(LauncherInputs.of(docroot, launcherClasspath), candidate);
     }
 
     /**
      * The live server for the current {@link #configFiles}, or a failure once the project is
      * closing; empty when a server must start.
      */
-    private synchronized Optional<ManagedPreviewServer> serverWithoutStarting(LauncherInputs inputs) {
+    private synchronized Optional<Claim> serverWithoutStarting(LauncherInputs inputs) {
         if (disposed) {
-            return Optional.of(projectClosing());
+            return Optional.of(Claim.of(projectClosing()));
         }
         ServerKey key = inputs.readKey();
         ManagedPreviewServer server = serversByKey.get(key);
         if (server == null || !server.isAlive()) {
             return Optional.empty();
         }
-        stopServersSupersededBy(key);
-        return Optional.of(server);
+        return Optional.of(new Claim(server, stopServersSupersededBy(key)));
     }
 
     /**
@@ -214,11 +225,10 @@ public final class ZulPreviewServerService implements Disposable {
      * another caller registered a live server for that key while it started, or the project is
      * closing; then {@code candidate} is destroyed and the winner or a failure is returned.
      */
-    private synchronized ManagedPreviewServer registerOrDestroy(LauncherInputs inputs,
-                                                                ManagedPreviewServer candidate) {
+    private synchronized Claim registerOrDestroy(LauncherInputs inputs, ManagedPreviewServer candidate) {
         if (disposed) {
             candidate.destroy();
-            return projectClosing();
+            return Claim.of(projectClosing());
         }
         ServerKey key = inputs.readKey();
         ManagedPreviewServer server = serversByKey.get(key);
@@ -228,23 +238,46 @@ public final class ZulPreviewServerService implements Disposable {
             serversByKey.put(key, candidate);
             server = candidate;
         }
-        stopServersSupersededBy(key);
-        return server;
+        return new Claim(server, stopServersSupersededBy(key));
     }
 
     private static ManagedPreviewServer projectClosing() {
         return ManagedPreviewServer.failed(new IllegalStateException("the project is closing"));
     }
 
-    private void stopServersSupersededBy(ServerKey current) {
+    /** Stops and forgets every server {@code current} supersedes; returns the ports those had reported. */
+    private List<Integer> stopServersSupersededBy(ServerKey current) {
+        List<Integer> stoppedPorts = new ArrayList<>();
         Iterator<Map.Entry<ServerKey, ManagedPreviewServer>> entries = serversByKey.entrySet().iterator();
         while (entries.hasNext()) {
             Map.Entry<ServerKey, ManagedPreviewServer> entry = entries.next();
             if (current.supersedes(entry.getKey())) {
+                reportedPort(entry.getValue()).ifPresent(stoppedPorts::add);
                 entry.getValue().destroy();
                 entries.remove();
             }
         }
+        return stoppedPorts;
+    }
+
+    /** Empty while the server is starting or after it failed to start: then no pane shows its page. */
+    private static Optional<Integer> reportedPort(ManagedPreviewServer server) {
+        CompletableFuture<Integer> port = server.portFuture();
+        boolean reported = port.isDone() && !port.isCompletedExceptionally();
+        return reported ? Optional.of(port.join()) : Optional.empty();
+    }
+
+    /**
+     * Publishes outside the service lock: the listeners run on this thread, and {@link #dispose()} takes
+     * the lock on the EDT.
+     */
+    private void announceStopped(List<Integer> stoppedPorts) {
+        if (stoppedPorts.isEmpty() || project.isDisposed()) {
+            return;
+        }
+        PreviewServerStoppedListener listener =
+                project.getMessageBus().syncPublisher(PreviewServerStoppedListener.TOPIC);
+        stoppedPorts.forEach(listener::stopped);
     }
 
     /**

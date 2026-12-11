@@ -1,6 +1,7 @@
 package org.zkoss.zkidea.preview;
 
 import com.intellij.openapi.project.Project;
+import com.intellij.util.messages.MessageBus;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -9,7 +10,10 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.attribute.FileTime;
+import java.time.Instant;
 import java.util.List;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutionException;
@@ -43,7 +47,20 @@ class SupersededServerTest {
     /** How long a test thread waits for another before the test fails; no test sleeps. */
     private static final long WAIT_SECONDS = 5;
 
-    private final ZulPreviewServerService service = new ZulPreviewServerService(mock(Project.class));
+    /**
+     * A classpath directory's mtime before and after a build added a child. Set explicitly: whether adding
+     * a child moves a directory's own size or ms mtime depends on the file system (ext4 keeps a 4096 size,
+     * NTFS reports 0), and CI runs on Linux and Windows.
+     */
+    private static final FileTime BEFORE_THE_BUILD = FileTime.from(Instant.parse("2026-01-01T00:00:00Z"));
+    private static final FileTime AFTER_THE_BUILD = FileTime.from(Instant.parse("2026-01-02T00:00:00Z"));
+    private static final int OLD_PORT = 40001;
+    private static final int NEW_PORT = 40002;
+
+    /** The ports announced on {@link PreviewServerStoppedListener#TOPIC}, in order. */
+    private final List<Integer> announcedPorts = new CopyOnWriteArrayList<>();
+    private final List<Integer> announcedUnderTheLock = new CopyOnWriteArrayList<>();
+    private final ZulPreviewServerService service = new ZulPreviewServerService(projectRecordingStops());
 
     @TempDir
     Path docroot;
@@ -161,15 +178,17 @@ class SupersededServerTest {
     }
 
     /**
-     * Adding {@code metainfo/} to an output root changes the root's own size and mtime, so the classpath
+     * Adding {@code metainfo/} to an output root can change the root's own mtime, so the classpath
      * signature moves along with the configuration files; the launcher of the old key must still stop.
      */
     @Test
     void aConfigFileInANewFolderOfAClasspathDirectoryStopsTheOldServer(@TempDir Path classes) throws IOException {
         List<File> classpath = List.of(classes.toFile());
+        Files.setLastModifiedTime(classes, BEFORE_THE_BUILD);
         ManagedPreviewServer old = service.serverFor(docroot, classpath, aliveServer());
 
         writeClasspathZkXml(classes, "<zk><config-name>a</config-name></zk>");
+        Files.setLastModifiedTime(classes, AFTER_THE_BUILD);
         ManagedPreviewServer replacement = aliveServer().get();
         ManagedPreviewServer first = service.serverFor(docroot, classpath, () -> replacement);
 
@@ -204,6 +223,57 @@ class SupersededServerTest {
         service.serverFor(docroot, List.of(classes.toFile()), aliveServer());
 
         verify(beforeTheFirstBuild, never()).destroy();
+    }
+
+    /**
+     * Finding A of the #120 review: panes that show the stopped launcher get no other prepare (a jar
+     * replaced in place, a third tab), so the service must tell them, naming the launcher by its port,
+     * and not while it holds the lock {@link ZulPreviewServerService#dispose()} takes on the EDT.
+     */
+    @Test
+    void aStoppedServerIsAnnouncedByItsPortOutsideTheServiceLock() throws IOException {
+        writeZkXml(docroot, "<zk/>");
+        service.serverFor(docroot, CLASSPATH, aliveServerOn(OLD_PORT));
+
+        writeZkXml(docroot, "<zk><desktop-config/></zk>");
+        service.serverFor(docroot, CLASSPATH, aliveServerOn(NEW_PORT));
+
+        assertEquals(List.of(OLD_PORT), announcedPorts);
+        assertEquals(List.of(), announcedUnderTheLock);
+    }
+
+    /** A launcher that never reported a port is shown by no pane, so there is nothing to announce. */
+    @Test
+    void aStoppedServerWithoutAPortIsNotAnnounced() throws IOException {
+        writeZkXml(docroot, "<zk/>");
+        service.serverFor(docroot, CLASSPATH, aliveServer());
+
+        writeZkXml(docroot, "<zk><desktop-config/></zk>");
+        service.serverFor(docroot, CLASSPATH, aliveServerOn(NEW_PORT));
+
+        assertEquals(List.of(), announcedPorts);
+    }
+
+    @Test
+    void aStoppedServerThatFailedToStartIsNotAnnounced() throws IOException {
+        writeZkXml(docroot, "<zk/>");
+        service.serverFor(docroot, CLASSPATH,
+                () -> aliveServerWith(CompletableFuture.failedFuture(new IllegalStateException("no port"))));
+
+        writeZkXml(docroot, "<zk><desktop-config/></zk>");
+        service.serverFor(docroot, CLASSPATH, aliveServerOn(NEW_PORT));
+
+        assertEquals(List.of(), announcedPorts);
+    }
+
+    @Test
+    void aReusedServerAnnouncesNothing() throws IOException {
+        writeZkXml(docroot, "<zk/>");
+        service.serverFor(docroot, CLASSPATH, aliveServerOn(OLD_PORT));
+
+        service.serverFor(docroot, CLASSPATH, aliveServerOn(NEW_PORT));
+
+        assertEquals(List.of(), announcedPorts);
     }
 
     /** {@link ZulPreviewServerService#dispose()} takes the service lock on the EDT. */
@@ -248,6 +318,7 @@ class SupersededServerTest {
     @Test
     void aStartBeganBeforeAClasspathChangeCannotStopTheNewerServer(@TempDir Path classes) throws Exception {
         List<File> classpath = List.of(classes.toFile());
+        Files.setLastModifiedTime(classes, BEFORE_THE_BUILD);
         CountDownLatch starting = new CountDownLatch(1);
         CountDownLatch finishStart = new CountDownLatch(1);
         ManagedPreviewServer slowCandidate = aliveServer().get();
@@ -260,6 +331,7 @@ class SupersededServerTest {
             }));
             assertTrue(starting.await(WAIT_SECONDS, TimeUnit.SECONDS), "the slow start never began");
             Files.createDirectory(classes.resolve("built"));
+            Files.setLastModifiedTime(classes, AFTER_THE_BUILD);
             ManagedPreviewServer newer = aliveServer().get();
             ManagedPreviewServer fast = awaitDone(threads.submit(() -> service.serverFor(docroot, classpath,
                     () -> newer)), "a start for the rebuilt classpath waited for the slow one");
@@ -397,12 +469,35 @@ class SupersededServerTest {
         }
     }
 
-    private static Supplier<ManagedPreviewServer> aliveServer() {
-        return () -> {
-            ManagedPreviewServer server = mock(ManagedPreviewServer.class);
-            when(server.isAlive()).thenReturn(true);
-            return server;
+    /** A project whose message bus records every announced stop, and whether the service lock was held. */
+    private Project projectRecordingStops() {
+        PreviewServerStoppedListener recorder = port -> {
+            announcedPorts.add(port);
+            if (Thread.holdsLock(service)) {
+                announcedUnderTheLock.add(port);
+            }
         };
+        MessageBus bus = mock(MessageBus.class);
+        when(bus.syncPublisher(PreviewServerStoppedListener.TOPIC)).thenReturn(recorder);
+        Project project = mock(Project.class);
+        when(project.getMessageBus()).thenReturn(bus);
+        return project;
+    }
+
+    /** A launcher still starting: it has not reported a port. */
+    private static Supplier<ManagedPreviewServer> aliveServer() {
+        return () -> aliveServerWith(new CompletableFuture<>());
+    }
+
+    private static Supplier<ManagedPreviewServer> aliveServerOn(int port) {
+        return () -> aliveServerWith(CompletableFuture.completedFuture(port));
+    }
+
+    private static ManagedPreviewServer aliveServerWith(CompletableFuture<Integer> port) {
+        ManagedPreviewServer server = mock(ManagedPreviewServer.class);
+        when(server.isAlive()).thenReturn(true);
+        when(server.portFuture()).thenReturn(port);
+        return server;
     }
 
     /** Rewrites the file in place: {@code metainfo/zk} already exists after the first call, so the classes
