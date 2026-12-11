@@ -29,7 +29,7 @@ final class ListenerListing {
         NON_LITERAL_COMMAND("nonLiteralCommand"),
         /** A {@code @Listen} selector ZK's selector parser rejects. */
         SELECTOR_UNPARSABLE("selectorUnparsable"),
-        /** A private ZK field or method this source relies on is missing in this ZK version (D20). */
+        /** A ZK field or method this source reads by reflection is missing in this ZK version (D20). */
         ZK_INTERNALS_UNREADABLE("zkInternalsUnreadable"),
         /** The collector itself failed; the listing is incomplete. */
         COLLECTOR_FAILED("collectorFailed");

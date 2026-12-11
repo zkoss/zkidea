@@ -202,7 +202,7 @@ command); `undetermined` says why when the launcher could not look:
 | `classNotFound`, `classUnreadable` | no class file for a composer, ViewModel or superclass on `--classpath`; or one this ASM cannot parse (e.g. a newer class-file version) |
 | `nonLiteralViewModel`, `nonLiteralCommand` | `@init(expr)` / `@command(expr)`: only a run evaluates it |
 | `selectorUnparsable` | a `@Listen` value ZK's parser rejects |
-| `zkInternalsUnreadable` | page-wide (no `on`): a private ZK field or method a source needs is missing in this ZK version, so that source is left out |
+| `zkInternalsUnreadable` | page-wide (no `on`): a ZK field or method a source needs is missing in this ZK version, so that source is left out. Forwards are read through ZK's public `getForwards()` getters where they exist (ZK 10 and later) and through private fields only where they do not |
 | `collectorFailed` | page-wide: the listing is incomplete |
 
 `warnings` are the two of the IntelliJ plugin's issue #97: `listenSelectorMatchesNothing` (`detail`
