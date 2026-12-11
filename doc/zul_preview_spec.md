@@ -426,7 +426,10 @@ a survey of ZK's `ConfigParser`, `Devices` and every library-property reader (ZK
     run from the Maven tool window probably sends no such event (not checked). A pane that has not
     prepared yet (never shown, #73) ignores builds. A re-prepare with unchanged files and classpath
     entries reuses the running launcher; after a file event it reloads the page, after a build it
-    leaves the page as it is. A changed file or classpath entry gives a new key and a new launcher,
+    leaves the page as it is, since none of the files the launcher reads at startup changed. A
+    build can still change a classpath resource the launcher serves as it is asked (a `~./` file or
+    an included page copied into an output root); that should show at the next save of the `.zul`
+    file (not checked). A changed file or classpath entry gives a new key and a new launcher,
     whose page the pane loads, and stops the launcher of the old key (FR-11, L-8).
   - **Which copy applies.** A project usually holds two copies of such a file: the source in a
     resource root and the built copy in the output root. ZK keeps one file per `<config-name>`
@@ -585,15 +588,17 @@ resolved and is kept here only so the ID does not get reused.
   A classpath that gained or lost an entry keeps the old launcher until the project closes: the
   first build, which creates the output root, or a dependency change. Stopping on the docroot alone
   would cover those too, but a `.zul` in an excluded folder of the docroot resolves the project's
-  classpath, not its module's, so two such panes would stop each other's launcher on every build.
+  classpath, not its module's, so two such panes would stop each other's launcher on every build
+  (measured: `getModuleForFile` is null for a file in an excluded folder, in a 2023.3 fixture; the
+  docroot then comes from the same `WEB-INF`/`webapp` scan, unbounded).
 - **L-15 Compiled classes are loaded once per helper JVM.** The `ScopedZkClassLoader` lives as long
   as the process, and the classpath `signature()` hashes each *entry's* own size/mtime — editing a
   `.class` in place does not change its parent directory's mtime, so a rebuild usually neither
   reloads the class nor forces a new helper JVM. A preview open across a rebuild keeps rendering
   with the classes as of its first render; restarting the IDE (or changing a dependency, which does
-  move the signature) picks them up. Deliberately not fixed by hashing the output tree: L-8 keeps
-  every distinct-signature JVM alive until the project closes, so a signature that moved on every
-  rebuild would accumulate idle JVMs. The `metainfo/zk` configuration files are the exception:
+  move the signature) picks them up. Deliberately not fixed by hashing the output tree: a key that
+  moved on every build would start a new launcher, with its JVM spawn and ZK bootstrap, after every
+  build, the build before each run included. The `metainfo/zk` configuration files are the exception:
   their content is in the server key (FR-11), and a change stops the old launcher (FR-25), so a
   rebuild that changes one also reloads the project's classes. So does a rebuild that moves an
   output root's own size or mtime (L-8).

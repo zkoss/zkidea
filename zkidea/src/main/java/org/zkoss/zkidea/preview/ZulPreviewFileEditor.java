@@ -87,8 +87,9 @@ final class ZulPreviewFileEditor extends UserDataHolderBase implements FileEdito
         /** As on a {@code .zul} save. */
         RELOAD_PAGE,
         /**
-         * After a build: a build also finishes before every run, debug or test configuration, and the
-         * launcher loaded the project's classes once (spec L-15), so the page has nothing new to show.
+         * After a build, which also finishes before every run, debug or test configuration: none of the
+         * files the launcher reads at startup changed, and it loaded the project's classes once (spec
+         * L-15). A classpath resource it serves on request may have changed; that shows at the next save.
          */
         KEEP_PAGE
     }
@@ -397,8 +398,7 @@ final class ZulPreviewFileEditor extends UserDataHolderBase implements FileEdito
 
     /**
      * Both triggers share one update, so a build and a file change within the debounce prepare once,
-     * as the one queued last. With an unchanged launcher nothing the launcher reads has changed, so
-     * which one that is matters only for whether the page reloads.
+     * as the one queued last; with an unchanged launcher, that decides only whether the page reloads.
      */
     private void queueReprepare(MergingUpdateQueue refreshQueue, SameLauncher sameLauncher) {
         refreshQueue.queue(Update.create("config-reprepare", () ->

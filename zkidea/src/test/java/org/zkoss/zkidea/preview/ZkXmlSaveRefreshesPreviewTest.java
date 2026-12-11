@@ -199,7 +199,7 @@ public class ZkXmlSaveRefreshesPreviewTest extends BasePlatformTestCase {
 
     /**
      * A build also finishes before every run, debug or test configuration. When it leaves the launcher as
-     * it was, the page has nothing new to show, so it is not reloaded.
+     * it was, none of the files the launcher reads at startup changed, so the page is not reloaded.
      */
     public void testAFinishedBuildThatKeepsTheLauncherDoesNotReloadThePage() throws Exception {
         List<String> calls = buildAndAnswerReady(FIRST_PORT);
