@@ -40,9 +40,9 @@ import static org.junit.jupiter.api.Assertions.*;
  *       with the render-error card's report link, and an {@code X-ZK-Preview-Redirect} header;</li>
  *   <li>a document navigation ({@code Sec-Fetch-Dest: document}) to an unrouted path, or to a
  *       {@code .zul} that is not there, gets a card instead of an empty 404. Every other request
- *       keeps today's answer, so a missing image is still an empty 404 and a non-document request
- *       (curl, an HTTP client) still gets the plain-text miss; {@code preview-zul.py} loads pages
- *       as document navigations and reads only the status.</li>
+ *       keeps a plain-text answer, so a missing image is still a broken image and a non-document
+ *       request (curl, an HTTP client) still gets the plain-text miss; {@code preview-zul.py} loads
+ *       pages as document navigations and reads only the status.</li>
  * </ul>
  */
 class NavigationNoticeHttpTest {
@@ -219,13 +219,14 @@ class NavigationNoticeHttpTest {
         });
     }
 
-    @ParameterizedTest(name = "Sec-Fetch-Dest: {0} keeps the empty 404")
+    @ParameterizedTest(name = "Sec-Fetch-Dest: {0} keeps the plain-text 404")
     @ValueSource(strings = {"", "image", "script", "style"})
-    void anyOtherRequestKeepsTheEmpty404(String dest, @TempDir Path docroot) throws Exception {
+    void anyOtherRequestKeepsThePlainText404(String dest, @TempDir Path docroot) throws Exception {
         withServer(docroot, null, base -> {
             HttpResponse<String> r = get(base + "/assets/missing.png", dest.isEmpty() ? null : dest, null);
             assertEquals(404, r.statusCode());
-            assertEquals("", r.body());
+            assertTrue(header(r, "content-type").startsWith("text/plain"));
+            assertTrue(r.body().startsWith("Not found. This server answers:"), r::body);
             return null;
         });
     }

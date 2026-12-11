@@ -191,7 +191,11 @@ The static handler must never see a request the first two would have answered. I
 **R4 — `HEAD` behaves as `GET` without a body**, returning the same status and `Content-Length`.
 Methods other than `GET` and `HEAD` return `405` with an `Allow: GET, HEAD` header.
 
-**R5 — A genuinely missing file returns `404`** with an empty body, matching the current shape.
+**R5 — A genuinely missing file returns `404`** with a fixed plain-text body that lists the
+endpoints the server answers, for a caller that guessed a wrong path. The body is the same for every
+path this route does not serve (missing, a directory, refused by S1–S5), never repeats the request
+and never names the docroot, so it reveals nothing about what exists. (It was empty until the
+launcher was made self-describing for agents.)
 
 **R6 — Directories are not served and not listed.** A request resolving to a directory returns
 `404`. Do not fall back to `index.html` or `index.zul`, and never emit a directory listing — the
@@ -290,7 +294,7 @@ file outside the docroot.
 | A2 | `GET /assets/app.css` | `200`, `text/css;charset=UTF-8` |
 | A3 | `GET /assets/app.js` | `200`, `text/javascript;charset=UTF-8` |
 | A4 | `GET /page.zul` | `200`, `text/html;charset=UTF-8`, rendered page — **not** file source |
-| A5 | `GET /assets/missing.png` | `404`, empty body |
+| A5 | `GET /assets/missing.png` | `404`, the fixed endpoint list, identical to the body of a refused path |
 | A6 | `GET /assets/` | `404`, and no listing anywhere in the body |
 | A7 | `HEAD /assets/logo.png` | `200`, correct `Content-Length`, empty body |
 | A8 | `POST /assets/logo.png` | `405` with `Allow: GET, HEAD` |

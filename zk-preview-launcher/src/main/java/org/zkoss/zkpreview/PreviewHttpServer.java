@@ -37,7 +37,7 @@ import java.util.regex.Pattern;
  *   <li>{@code GET|HEAD <anything else>} -> a regular file from the {@code --webapp} docroot,
  *       confined to it; other methods on such a file get {@code 405}</li>
  *   <li>anything left -> {@code 404}: a card saying nothing is served there for a document
- *       navigation (#68), else an empty body</li>
+ *       navigation (#68), else {@link #NOT_FOUND_BODY}</li>
  * </ul>
  *
  * <p>Order is precedence, and the docroot route is deliberately last: a {@code .zul} is always
@@ -68,6 +68,18 @@ public final class PreviewHttpServer {
     private static final String LISTENERS_PARAMETER = "listeners";
     private static final String LISTENERS_FORMAT = "json";
     private static final String JSON_CONTENT_TYPE = "application/json;charset=UTF-8";
+
+    /**
+     * The docroot route's one 404 body, for a missing file and a refused path alike: it names what
+     * this server answers, for a caller that guessed a wrong path, and is constant so that it says
+     * nothing about the request (see {@link #staticFile}).
+     */
+    private static final byte[] NOT_FOUND_BODY = ("Not found. This server answers:\n"
+            + "  GET /<path>.zul                  a rendered ZUL page\n"
+            + "  GET /<path>.zul?listeners=json   that page's event listeners as JSON\n"
+            + "  GET /zkau/web/*                  ZK's own JavaScript and CSS\n"
+            + "  GET /<any other path>            a regular file under the --webapp docroot\n"
+            + "Run the launcher with --help for details.\n").getBytes(StandardCharsets.UTF_8);
 
     private final HttpServer httpServer;
     private final ExecutorService executor;
@@ -290,13 +302,14 @@ public final class PreviewHttpServer {
     /**
      * The answer for a path nothing serves. A document navigation -- the previewed page sent the pane
      * here, by a link, a form or a redirect -- gets a card saying so instead of Chromium's own "page
-     * can't be found" (#68); any other request keeps the empty 404, so a missing image stays a
-     * broken image. The card names only the request path, so a refused path and a missing one read
+     * can't be found" (#68); any other request gets the plain-text {@link #NOT_FOUND_BODY}, so a
+     * missing image stays a broken image and a caller that guessed a wrong path learns the
+     * endpoints. The card names only the request path, so a refused path and a missing one read
      * the same.
      */
     private static void sendNothingServed(HttpExchange exchange) throws IOException {
         if (!isDocumentNavigation(exchange)) {
-            send(exchange, HTTP_NOT_FOUND, "text/plain;charset=UTF-8", new byte[0]);
+            send(exchange, HTTP_NOT_FOUND, "text/plain;charset=UTF-8", NOT_FOUND_BODY);
             return;
         }
         String path = Objects.requireNonNullElse(exchange.getRequestURI().getPath(), "");
@@ -313,8 +326,9 @@ public final class PreviewHttpServer {
 
     /**
      * Resolves a request path to a regular file inside the docroot, or {@code null} for anything
-     * that must not be served -- which this server answers as a plain 404, disclosing nothing about
-     * whether the path exists, is a directory, or was refused on principle.
+     * that must not be served -- which this server answers with the same 404 for all of them
+     * ({@link #sendNothingServed}), disclosing nothing about whether the path exists, is a
+     * directory, or was refused on principle.
      *
      * <p>Until this method existed, no request path was ever resolved against the filesystem, so
      * traversal was impossible by construction. That accidental safety is gone, and everything

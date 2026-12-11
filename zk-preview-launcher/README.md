@@ -37,13 +37,19 @@ java -jar zk-preview-launcher-<version>.jar \
      [--isolation on|off] [--controller-timeout <seconds>]
 ```
 
+`java -jar zk-preview-launcher-<version>.jar --help` (or `-h`) prints the short form of this
+section, generated from the same flag table the launcher parses with, and exits `0` without
+starting a server. The table below adds the detail.
+
 | Flag | Required | Meaning |
 |---|---|---|
-| `--classpath` | yes | Jars (and resource-root directories) forming the ZK runtime. Separated by the platform path separator: `:` on Unix, `;` on Windows. |
+| `--classpath` | yes, or `--classpath-file` | Jars (and resource-root directories) forming the ZK runtime. Separated by the platform path separator: `:` on Unix, `;` on Windows. |
+| `--classpath-file` | yes, or `--classpath` | A UTF-8 file with one classpath entry per line, so paths with spaces or backslashes need no quoting. Wins when both are given. Exists because a large classpath overflows the Windows 32767-character command-line limit. |
 | `--webapp` | yes | The document root. Requested `.zul` paths are resolved against it. |
 | `--port` | no | TCP port, `0` (default) for an ephemeral one. Always bound to `127.0.0.1`. |
 | `--isolation` | no | `on` (default) keeps the isolation hooks in place: no Composer, no ViewModel, dimmed placeholders. `off` runs the previewed project's real controllers — it **executes arbitrary project code** from `--classpath`, so it is opt-in and never used by the IntelliJ plugin. Also settable process-wide as `-Dzkpreview.isolation=false`, but the two are not equivalent: the property is the raw hooks-level switch the isolation canary tests rely on, so it runs the controllers with **no** `--controller-timeout` budget and **no** fail-soft isolated retry, and reports them as `executed` even when the render died inside one. `--isolation off` is the supported route that adds both. |
 | `--controller-timeout` | no | Wall-clock budget for a render with `--isolation off`, in seconds (default `10`). On expiry the render is retried isolated. It bounds the **whole** render, not controller time alone — the two are inseparable inside one `service` call. Ignored when isolation is on, so an isolated render can never newly time out. |
+| `--parent-pid` | no | Exit when the process with this id exits. The IntelliJ plugin passes its own pid, so the helper JVM does not outlive an IDE that was stopped without closing the project. |
 | `--report-plugin`, `--report-ide`, `--report-build`, `--report-layout`, `--report-zkjars` | no | Cosmetic. They populate an environment block on the generated error page. Omit them all and the block is simply left out — the supported standalone case. |
 
 **stdout handshake.** Once the server is bound, and only then, the process prints exactly:
@@ -54,7 +60,28 @@ PREVIEW_PORT=<n>
 
 then blocks until killed. Wait for that line before issuing a request; parse the port from it
 rather than assuming the one you asked for (`--port 0` picks its own). It responds to `SIGTERM`
-via a shutdown hook.
+via a shutdown hook. Apart from the `--help` text the launcher writes nothing else to stdout, but a
+logger on `--classpath` may (ZK EE's evaluation notice does), so match the line instead of reading
+the first one.
+
+**Arguments are checked strictly.** An unknown flag (`--isolaton`), an argument that is not a flag,
+a flag with no value after it, a value of the wrong form (`--port abc`, `--port 70000`,
+`--controller-timeout 0`, `--parent-pid self`, `--isolation maybe`) and a missing `--webapp` or
+classpath are all refused before anything starts. A repeated flag keeps its last value, and a
+value may be empty or start with a dash.
+
+**Exit codes:**
+
+| Code | When | Output |
+|---|---|---|
+| `0` | `--help` / `-h` | the usage text on stdout |
+| `2` | a usage error, as above | the usage text, then a last line `error: <reason>`, on stderr; nothing on stdout |
+| `1` | any other startup failure, such as no ZK core jar or an unreadable `--classpath-file` | a stack trace on stderr |
+
+No error case prints `PREVIEW_PORT=`. One startup failure does not exit: when `--port` is already
+taken, the stack trace is printed but threads ZK started keep the process alive, so time out
+waiting for the port line rather than waiting for an exit. The reason is the **last** stderr line so that a caller
+keeping only the tail of stderr, as the IntelliJ plugin does, still sees it.
 
 **Endpoints:**
 
@@ -64,10 +91,9 @@ via a shutdown hook.
 | `GET /<path>.zul?listeners=json` | `200 application/json` — the page's event listeners, from the same render (same mode, budget and retry); see [Listener listing](#listener-listing-listenersjson). On failure, `500 application/json` with the structured error `{"status":"FAILURE","error":{…}}`; a missing page is the same `404 text/plain` as above. Any other `listeners=` value is `400`. |
 | `GET /zkau/web/*` | ZK's own JS/CSS, extendlet-processed. |
 | `POST /zkau` | A benign stub. The first paint never issues an AU round-trip. |
-| anything else | `404 text/plain` — including a non-`.zul` path. |
+| `GET /<any other path>` | The regular file at that path under `--webapp`. Otherwise `404 text/plain` with a fixed body listing the endpoints above. The body is the same for a missing file, a directory and a path refused for leaving the docroot, and it never repeats the request or names the docroot. A browser's document navigation (`Sec-Fetch-Dest: document`) gets an HTML card naming the path instead. |
 
-**Deliberately not supported**, so please don't build on them: stdin, `--help`, and any exit-code
-contract beyond "non-zero if startup fails".
+**Deliberately not supported**, so please don't build on it: stdin.
 
 ## Choosing `--webapp`
 

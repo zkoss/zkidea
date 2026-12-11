@@ -110,7 +110,7 @@ explanatory message with a "Report on GitHub" link (see FR-19).
 - **FR-10 (spawn)** For each distinct `(docroot, classpath-signature)` pair a single
   `zk-preview-launcher.jar` process is spawned via `GeneralCommandLine` +
   `KillableProcessHandler`:
-  `java -jar zk-preview-launcher.jar --classpath <jars> --webapp <docroot> --port 0 --report-*`.
+  `java -jar zk-preview-launcher.jar --classpath-file <file> --webapp <docroot> --port 0 --parent-pid <pid> --report-*`.
   Process creation runs on the pooled executor, never on the EDT.
   — `ZulPreviewServerService.startServer`
 - **FR-10a (which JVM runs the helper)** The `java` executable is the **project SDK's** VM, but
@@ -148,7 +148,13 @@ explanatory message with a "Report on GitHub" link (see FR-19).
   then serves: `GET *.zul` → page render; `GET *.zul?listeners=json` → the same render answered
   with the page's event listeners as JSON (for agents; schema and limits in
   `zk-preview-launcher/README.md`); `GET /zkau/web/*` → ZK-extendlet-processed JS/CSS
-  resources; `POST /zkau` → a benign stubbed AU response (`{"rid":0,"rs":[]}`).
+  resources; `POST /zkau` → a benign stubbed AU response (`{"rid":0,"rs":[]}`); any other path →
+  a regular file under the docroot, else a `404` whose fixed body lists these endpoints (a card
+  for a document navigation, below).
+  The command line is parsed strictly by `CommandLine`, one table of flags that also generates the
+  `--help` text: an unknown flag, a missing value, a malformed value or a missing required flag
+  exits `2` with the usage and a last stderr line `error: <reason>`, before `PREVIEW_PORT=` is
+  printed. The full contract is in `zk-preview-launcher/README.md` ("CLI contract").
   The rendered page's canvas is white: `PreviewHttpServer.withCanvasBackground` inserts
   `<style>html{background:#fff}</style>` as the first child of `<head>`. Why: ZK's layout output sets no
   background on the root elements (top-level rules are only `html{line-height:normal;…}` and
@@ -224,8 +230,8 @@ explanatory message with a "Report on GitHub" link (see FR-19).
   - **Unrouted path.** A document navigation (`Sec-Fetch-Dest: document`) to a path nothing serves gets
     a `404` card naming the path, with a link back only when the `Referer` is an absolute `http` URL of
     this origin (the request's `Host`) whose path is a `.zul`.
-    A refused path (`WEB-INF`, dotfile, `..`) reads exactly like a missing one. Any other request keeps
-    the empty `404`, so a missing image stays a broken image.
+    A refused path (`WEB-INF`, dotfile, `..`) reads exactly like a missing one. Any other request gets
+    the plain-text `404` that lists the endpoints, so a missing image stays a broken image.
   - **Missing `.zul`.** A document navigation to a `.zul` ZK answered `404` gets a "not found in this
     docroot" card naming the path and the docroot. A non-document request (curl, an HTTP client), and
     every other status, keeps #71's plain-text line. `preview-zul.py` loads pages with Playwright's
@@ -296,8 +302,8 @@ explanatory message with a "Report on GitHub" link (see FR-19).
   `--report-build` / `--report-layout` / `--report-zkjars`; the launcher fills in OS/JDK (of the
   *render* JVM, deliberately) and the detected variant. The flag names are locked by
   `ReportArgumentsTest` on the plugin side and `ReportEnvTest` on the launcher side, because a
-  silent rename would just look like an unknown option to the launcher and drop facts from every
-  future report.
+  rename on one side only would make the launcher refuse the unknown flag (exit `2`), so every
+  preview would fail to start.
 - **FR-21 (why those fields)** The ZK-jar line is the direct answer to "how was ZK loaded" — it
   shows version, CE vs EE, and a **missing** transitive as an absence (the documented
   `zkex`/`CometServerPush` failure is exactly that shape). The layout line explains

@@ -275,12 +275,44 @@ class StaticAssetServingTest {
 
     // ---------------------------------------------------------------- R5, R6
 
+    /** An agent that guessed a wrong path learns from the body what this server does answer. */
     @Test
-    void missingFileIs404WithEmptyBody(@TempDir Path docroot) throws Exception {
+    void missingFileIs404NamingTheEndpointsButNoPath(@TempDir Path docroot) throws Exception {
         withServer(docroot, base -> {
             HttpResponse<byte[]> r = getBytes(base + "/assets/missing.png");
             assertEquals(404, r.statusCode());
-            assertEquals(0, r.body().length, "a 404 must carry no body");
+            String body = new String(r.body(), StandardCharsets.UTF_8);
+            for (String endpoint : List.of("/<path>.zul", "/<path>.zul?listeners=json", "/zkau/web/*")) {
+                assertTrue(body.contains(endpoint), () -> "the 404 must name " + endpoint + ": " + body);
+            }
+            assertFalse(body.contains("missing.png"), () -> "the 404 must not echo the request: " + body);
+            assertFalse(body.contains(docroot.getFileName().toString()),
+                    () -> "the 404 must not disclose the docroot: " + body);
+            return null;
+        });
+    }
+
+    /**
+     * The 404 must not tell a refused path from a missing one: the same body for a missing file, a
+     * directory, a traversal, a {@code WEB-INF} file and a dotfile, so it is no oracle for what exists.
+     */
+    @Test
+    void everyDocroot404CarriesTheSameBody(@TempDir Path parent) throws Exception {
+        Path docroot = Files.createDirectories(parent.resolve("docroot"));
+        Files.createDirectories(docroot.resolve("assets"));
+        Files.createDirectories(docroot.resolve("WEB-INF"));
+        Files.writeString(docroot.resolve("WEB-INF/web.xml"), "x");
+        Files.writeString(docroot.resolve(".env"), "x");
+        Files.writeString(parent.resolve("outside.txt"), "x");
+
+        withServer(docroot, base -> {
+            String missing = raw(base, "GET", "/assets/missing.png").body;
+            for (String target : List.of("/assets/", "/../outside.txt", "/%2e%2e/outside.txt",
+                    "/WEB-INF/web.xml", "/.env")) {
+                RawResponse r = raw(base, "GET", target);
+                assertEquals(404, r.status, target);
+                assertEquals(missing, r.body, () -> target + " must be indistinguishable from a missing file");
+            }
             return null;
         });
     }

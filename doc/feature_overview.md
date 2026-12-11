@@ -283,7 +283,8 @@ independently runnable as a CLI.
 The core is a **separate Gradle subproject** (`zk-preview-launcher/`), deliberately
 free of any `com.intellij.*` import, so it is independently callable:
 ```
-java -jar zk-preview-launcher.jar --classpath <os-separated jars> --webapp <docroot> --port <n> \
+java -jar zk-preview-launcher.jar (--classpath <os-separated jars> | --classpath-file <file>) \
+     --webapp <docroot> --port <n> [--parent-pid <pid>] [--isolation on|off] [--controller-timeout <s>] \
      [--report-plugin <s> --report-ide <s> --report-build <s> --report-layout <s> --report-zkjars <s>]
 ```
 It prints `PREVIEW_PORT=<n>` to stdout once its HTTP server is bound (port `0` picks an
@@ -293,7 +294,7 @@ built jar into the plugin distribution at `<plugin>/lib/zk-preview-launcher.jar`
 
 | Class | Path (relative to `zk-preview-launcher/src/`) | Role |
 |-------|------|------|
-| `Main` | `main/java/.../Main.java` | CLI entry point: parses `--classpath`/`--webapp`/`--port` plus the `--report-*` facts, builds a `RenderEngine`, starts a `PreviewHttpServer`, prints the port line. `reportEnv(...)` assembles the environment block the error page's GitHub report carries, filling in the render JVM's OS/JDK and the detected servlet variant. |
+| `Main` | `main/java/.../Main.java` | CLI entry point: prints `--help`, or has `CommandLine` parse the flags (strictly: a usage error exits `2` with the usage and `error: <reason>` on stderr), builds a `RenderEngine`, starts a `PreviewHttpServer`, prints the port line. `reportEnv(...)` assembles the environment block the error page's GitHub report carries, filling in the render JVM's OS/JDK and the detected servlet variant. |
 | `PreviewHttpServer` | `main/java/.../PreviewHttpServer.java` | A plain JDK `com.sun.net.httpserver.HttpServer` (no servlet container, no Jetty) bound to loopback and dispatching on a fixed 8-thread daemon pool (so one hung render can't freeze the other tabs sharing the JVM), bridging plain HTTP to the mock servlet environment: `GET *.zul` → page render (on failure, a formatted HTML error page via `ErrorPageRenderer`, **not** raw JSON), `GET /zkau/web/*` → extendlet-processed resource (JS/CSS), `POST /zkau` → a benign stubbed AU response (first paint never issues a real AU round-trip). `GET *.zul?listeners=json` → the same render answered with the page's event listeners as JSON, for agents without an IDE (schema in `zk-preview-launcher/README.md`). |
 | `ListenerCollector` and its parts | `hooks/java/.../hooks/` | Builds the `?listeners=json` listing from the rendered component tree, reached by reflection from `AbstractRenderEngine.renderOnce` after the render (a desktop in, a JSON string out). `DeclaredListeners` (S1–S3, S8), `ComposerListeners` (S4–S6b, rebuilt from the composer's class files the way ZK wires them), `CodeListeners` (S7, listener objects nothing declared). Composer/ViewModel classes are read as bytes by `ClassFactsReader` (ASM, relocated into `zkpreview-hooks.jar`) and never loaded; ZK state read by reflection goes through `ZkInternals` (forwards through the getters ZK 10 made public, private fields only on a ZK without them), which degrades a source to `undetermined` when a ZK version lacks it. |
 | `ErrorPageRenderer` | `main/java/.../ErrorPageRenderer.java` | Turns a `RenderError` into a self-contained, theme-aware, HTML-escaped error page shown in the preview pane when a `.zul` fails to render (L-10): phase + message + `file:line`, a collapsed "Show full stack trace" `<details>`, and a prefilled "Report on GitHub" link (error + `--report-*` env + the failing `.zul` source, all budgeted/URL-encoded). The structured `RenderError`/`toJson()` contract is unchanged — this only replaces the browser-facing bytes. |
