@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<?page title="Sorry, nothing found"?>
+<?init class="com.example.plugin.test.preview.RedirectHomeInit"?>
+<!-- Issue #68: the Initiator redirects to the web app root during the first paint.
+     The Layout Preview shows a notice naming the target instead of an empty 404.
+     Needs the module compiled, so the Initiator class is on the preview classpath. -->
+<zk xmlns="http://www.zkoss.org/2005/zul">
+    <label value="This label is never composed: the Initiator redirects first."/>
+</zk>

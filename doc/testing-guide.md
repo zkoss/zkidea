@@ -50,8 +50,15 @@ learn a new test or verification lesson, add it to the matching section.
   fails the test instead of passing it.
   - A library property set through `-D` is not a stand-in for one set in `zk.xml`. The `-D` route loaded
     no `ScriptErrorListener` class; the `zk.xml` route did.
+  - A probe `metainfo/zk/zk.xml` in a classpath directory is filtered like `WEB-INF/zk.xml` (#116),
+    so it can carry only allow-listed settings. To reach ZK unfiltered (a class-valued property, a
+    config path), package the probe in a jar, as `ProjectZkXmlTest.withJarredZkXml` does.
+  - A test that swaps the thread context loader to offer a bogus JAXP provider must restore it before
+    its own XML assertions run: the test's XPath helper looks the provider up too, and then fails
+    whether or not the code under test is fixed (`parserProvidersFromTheContextLoaderAreNotUsed`).
   - A probe `metainfo/zk/zk.xml` on the classpath needs `<config-name>` and `<depends>zul</depends>`,
     and the file must come after `zul`; otherwise ZK's theme setup fails with a null `ThemeResolver`.
+    A directory probe without a `<config-name>` is now dropped by the launcher instead.
 - **Failure paths need the canary tracker.** A test that expects a render failure must pass
   `new ForbiddenLoadTracker(List.of("org.zkoss.zkpreview.testcanary."))`, as `StructuredFailureTest`
   does. With a null tracker, the canary class loads from the parent classloader and
@@ -67,6 +74,18 @@ learn a new test or verification lesson, add it to the matching section.
   (group, fixture, outcome, present, absent, phase), crossed with `Variants.both()` through a cartesian
   `@MethodSource` (48 cases × 2 variants in one method). A Playwright live-DOM sample
   (`SyntaxCorpusBrowserSampleTest`) checked four representative fixtures more deeply.
+
+- **Do not detect a ZK behaviour by scraping its bootstrap script.** The client `redirect` command a
+  first-paint `Executions.sendRedirect` writes is escaped differently by version:
+  `['redirect','["\\/",""]']` on ZK 9.6, `['redirect','[\x22\\\/\x22,\x22\x22]']` on ZK 10 and 11,
+  which also wrap it in `zk.afterLoad(...)`. A page's own text may contain the word as well. Read ZK's
+  own state from a hook instead (#68 reads the aborting reason in an `ExecutionCleanup`), and keep a
+  control fixture whose text mentions the word.
+- **A zscript redirect still renders the component tree; only an Initiator aborts before compose.**
+  Measured on ZK 9.6, 10 EE and 11: `<zscript>Executions.sendRedirect(...)</zscript>` still serializes
+  the page's components next to the `redirect` command, while `<?init?>` leaves the tree empty
+  (`{},[]`). A rule such as "an empty tree means a redirect" therefore misses the zscript case; give
+  each trigger its own fixture.
 
 - **Check a presence marker in every local version, not on a sample.** "ZK 11 jars contain
   `web/zul/css/utility-classes.json`" was checked on four hand-picked jars. Review found that FL builds
@@ -100,6 +119,17 @@ learn a new test or verification lesson, add it to the matching section.
   whole file is one PSI element and every problem anchors to it. A fix that makes the text longer moves the
   ranges of the fixes applied after it. Re-locate each target when it is applied. For a quick fix that changes
   the text length, test "fix all" with several problems on one line.
+- **A lookup opened after the prefix is typed does not test typing into an open lookup.** In #65, a change that
+  turned typing `base.x` into an auto-popup lookup into `xml:base=""` passed all 35 fixture tests, which
+  called `completeBasic()` on an already typed name. A `CharFilter` decides per typed character, against a PSI
+  that may still lag behind the text. Open the lookup first (for example on a space), then `type()` the name
+  one character at a time, and assert the text after each separator (`.`, `=`).
+- **Test picking an item by typing a character, not only with Enter.** An insert handler that adds `=""` or
+  `()` must call `context.setAddCompletionChar(false)` when the completion char is the one it inserts, as
+  `XmlAttributeInsertHandler` does; otherwise typing `=` gives `=""=` (#65). Add a `type("=")` case next to the
+  Enter case. Parentheses differ: a ZUL attribute value does not type over `)`, so inserting `()` for a typed `(`
+  still leaves a stray `)` once the user types `)`. Let the typed `(` through instead, and test `type("()")` as
+  well as `type("(")` (#129).
 
 ## 4. Running Gradle
 

@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- #68: a query-only target names this same page with another query. -->
+<zk xmlns="http://www.zkoss.org/2005/zul">
+    <zscript>Executions.sendRedirect("?lang=en");</zscript>
+    <label value="QUERYPAGEBODY"/>
+</zk>

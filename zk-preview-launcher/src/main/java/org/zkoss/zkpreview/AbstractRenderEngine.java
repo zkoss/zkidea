@@ -49,6 +49,12 @@ public abstract class AbstractRenderEngine implements RenderEngine {
     /** Longest controller-failure line put on a response header / into a warning. */
     private static final int FAILURE_LINE_LIMIT = 300;
 
+    /** The hooks' {@code ExecutionCleanup} that records a first-paint {@code sendRedirect} (#68). */
+    private static final String REDIRECT_RECORDER = "org.zkoss.zkpreview.hooks.RedirectRecorder";
+
+    private static final int FIRST_REDIRECT_STATUS = 300;
+    private static final int FIRST_NON_REDIRECT_STATUS = 400;
+
     private final ScopedZkClassLoader zkLoader;
     private final ControllerPolicy controllerPolicy;
     /** {@code IsolationScope.set(boolean)} / {@code .clear()} on the hooks classes, reached by
@@ -57,6 +63,8 @@ public abstract class AbstractRenderEngine implements RenderEngine {
      * cannot -- link against them. */
     private final Method isolationScopeSet;
     private final Method isolationScopeClear;
+    /** {@code RedirectRecorder.TARGET_ATTRIBUTE}, read from the hooks class for the same reason. */
+    private final String redirectTargetAttribute;
     /** Shared mock context created by the subclass; downcast back to the adapter type inside the seams. */
     protected final MockServletContextCore servletContext;
     private final Object layoutServlet;
@@ -103,6 +111,8 @@ public abstract class AbstractRenderEngine implements RenderEngine {
             Class<?> scopeCls = zkLoader.loadClass("org.zkoss.zkpreview.hooks.IsolationScope");
             isolationScopeSet = scopeCls.getMethod("set", boolean.class);
             isolationScopeClear = scopeCls.getMethod("clear");
+            redirectTargetAttribute = (String) zkLoader.loadClass(REDIRECT_RECORDER)
+                    .getField("TARGET_ATTRIBUTE").get(null);
         } catch (ReflectiveOperationException e) {
             throw new IllegalStateException("Failed to bootstrap the ZK mock webapp", e);
         } finally {
@@ -173,9 +183,10 @@ public abstract class AbstractRenderEngine implements RenderEngine {
 
     /**
      * Refuses to run a webapp in which ZK did not register the isolation hooks. The launcher serves
-     * them so that no project file it reads can remove them, but a project's classpath
-     * {@code metainfo/zk/zk.xml} is parsed unfiltered, and a library property set there outranks the
-     * system property {@link #readIsolationHooksAfterProjectSettings} sets. Whatever the route, a
+     * them so that no project file it reads can remove them, but a {@code metainfo/zk/zk.xml} inside
+     * a jar on the classpath reaches ZK unfiltered (only a project directory's is filtered, #116), as
+     * does a {@code metainfo/zk/config.xml}, and a library property set there outranks the system
+     * property {@link #readIsolationHooksAfterProjectSettings} sets. Whatever the route, a
      * preview without the hooks would run project classes, so it must fail instead of rendering.
      * The hooks file sets the ui factory together with the other hooks, so it stands for all of them.
      */
@@ -185,8 +196,8 @@ public abstract class AbstractRenderEngine implements RenderEngine {
         Class<?> uiFactory = (Class<?>) config.getClass().getMethod("getUiFactoryClass").invoke(config);
         if (uiFactory == null || !ISOLATION_UI_FACTORY.equals(uiFactory.getName())) {
             throw new IllegalStateException("ZK did not register the preview's isolation hooks (ui factory: "
-                    + uiFactory + "), so the preview will not render. Possible causes: a metainfo/zk/zk.xml or"
-                    + " metainfo/zk/config.xml on the project's classpath that sets " + CONFIG_PATH_PROPERTY
+                    + uiFactory + "), so the preview will not render. Possible causes: a metainfo/zk/zk.xml in a"
+                    + " jar, or a metainfo/zk/config.xml, on the project's classpath that sets " + CONFIG_PATH_PROPERTY
                     + ", or a damaged launcher jar.");
         }
     }
@@ -212,11 +223,7 @@ public abstract class AbstractRenderEngine implements RenderEngine {
             headers.forEach(req::setHeader);
             MockHttpServletResponseCore resp = createResponse();
             layoutServiceMethod.invoke(layoutServlet, req, resp);
-            int status = resp.getStatus();
-            if (status >= 400) {
-                return pageNotServed(zulPath, status);
-            }
-            return RenderResult.success(resp.getContent());
+            return servedOutcome(zulPath, req, resp);
         } catch (InvocationTargetException e) {
             return RenderResult.failure(ErrorMapper.map(zulPath, e.getCause() != null ? e.getCause() : e));
         } catch (Exception e) {
@@ -230,6 +237,44 @@ public abstract class AbstractRenderEngine implements RenderEngine {
             }
             Thread.currentThread().setContextClassLoader(prev);
         }
+    }
+
+    /**
+     * What a completed {@code service()} call produced: no page, a page that navigated away during
+     * its first paint (#68), or the rendered HTML exactly as ZK wrote it. A fragment-only target is
+     * no navigation: a browser jumps inside the page, so the page is served as rendered. That rule
+     * sits here rather than in the server because only the engine still holds the page's HTML.
+     */
+    private RenderResult servedOutcome(String zulPath, MockHttpServletRequestCore req,
+            MockHttpServletResponseCore resp) {
+        if (resp.getStatus() >= FIRST_NON_REDIRECT_STATUS) {
+            return pageNotServed(zulPath, resp.getStatus());
+        }
+        return redirectTarget(req, resp)
+                .filter(target -> !PreviewNavigation.isSameDocumentJump(target))
+                .map(RenderResult::redirected)
+                .orElseGet(() -> RenderResult.success(resp.getContent()));
+    }
+
+    /**
+     * Where the page navigated to, if it did. ZK's own {@code Executions.sendRedirect} is not an
+     * HTTP redirect on a first paint -- ZK aborts and writes a client {@code redirect} command -- so
+     * it is read from the hooks' {@code RedirectRecorder}. The bootstrap script is not scraped: the
+     * command is escaped differently by ZK 9 and ZK 10/11, and a page's own text may contain the
+     * word. A servlet-level {@code sendRedirect} is the 3xx and {@code Location} it recorded.
+     */
+    private Optional<String> redirectTarget(MockHttpServletRequestCore req, MockHttpServletResponseCore resp) {
+        Object recorded = req.getAttribute(redirectTargetAttribute);
+        if (recorded instanceof String) {
+            return Optional.of((String) recorded);
+        }
+        int status = resp.getStatus();
+        String location = resp.getHeader("Location");
+        boolean servletRedirect = status >= FIRST_REDIRECT_STATUS && status < FIRST_NON_REDIRECT_STATUS;
+        if (servletRedirect && location != null && !location.isEmpty()) {
+            return Optional.of(location);
+        }
+        return Optional.empty();
     }
 
     /**
@@ -265,33 +310,39 @@ public abstract class AbstractRenderEngine implements RenderEngine {
      */
     @Override
     public RenderResult renderZul(String zulPath, Map<String, String> headers) {
-        if (!controllerPolicy.runControllers()) {
-            // A policy that asked for isolation explicitly (--isolation on, ControllerPolicy.of
-            // with runControllers=false) means it: it must win over the process-wide property.
-            // Only the un-asked-for default falls through to the property, so the AC-4 canary --
-            // -Dzkpreview.isolation=false with no CLI option and no explicit policy -- keeps
-            // reaching the hooks raw: no executor, no budget, failures surfaced as failures.
-            boolean isolated = controllerPolicy.forceIsolated() || IsolationMode.isEnabled();
-            RenderResult r = renderOnce(zulPath, isolated, headers);
-            return r.withControllers(
-                    isolated || r.isNotServed() ? ControllerOutcome.SKIPPED : ControllerOutcome.EXECUTED, null);
-        }
+        return controllerPolicy.runControllers()
+                ? renderFailSoft(zulPath, headers)
+                : renderDirect(zulPath, headers);
+    }
+
+    /**
+     * Renders once on the calling thread with no executor, budget or retry: isolated when the
+     * policy pins it or -Dzkpreview.isolation is not false; otherwise the controllers run raw
+     * (the AC-4 canary).
+     */
+    private RenderResult renderDirect(String zulPath, Map<String, String> headers) {
+        // A policy that asked for isolation explicitly (--isolation on, ControllerPolicy.of
+        // with runControllers=false) means it: it must win over the process-wide property.
+        // Only the un-asked-for default falls through to the property, so the AC-4 canary --
+        // -Dzkpreview.isolation=false with no CLI option and no explicit policy -- keeps
+        // reaching the hooks raw: no executor, no budget, failures surfaced as failures.
+        boolean isolated = controllerPolicy.forceIsolated() || IsolationMode.isEnabled();
+        RenderResult r = renderOnce(zulPath, isolated, headers);
+        return r.withControllers(
+                isolated || r.isNotServed() ? ControllerOutcome.SKIPPED : ControllerOutcome.EXECUTED, null);
+    }
+
+    /**
+     * Runs the controllers on a one-shot thread within the budget and retries isolated on any
+     * failure; a missing page is terminal and not retried.
+     */
+    private RenderResult renderFailSoft(String zulPath, Map<String, String> headers) {
         ExecutorService oneShot = Executors.newSingleThreadExecutor(controllerThreadFactory());
         try {
             Future<RenderResult> attempt = oneShot.submit(() -> renderOnce(zulPath, false, headers));
             try {
                 RenderResult r = attempt.get(controllerPolicy.timeoutSeconds(), TimeUnit.SECONDS);
-                if (r.isSuccess()) {
-                    return r.withControllers(ControllerOutcome.EXECUTED, null);
-                }
-                if (r.isNotServed()) {
-                    // Terminal, and never retried: there is no page, so no controller can have
-                    // caused it and a second attempt would find the same nothing. Retrying would
-                    // also print "the isolated retry failed too" over a file that does not exist,
-                    // sending the reader to look for a fault instead of a typo (#71).
-                    return r.withControllers(ControllerOutcome.SKIPPED, null);
-                }
-                return retryIsolated(zulPath, headers, controllerFailureLine(r.getError()));
+                return settleControllersAttempt(zulPath, headers, r);
             } catch (TimeoutException e) {
                 attempt.cancel(true);
                 return retryIsolated(zulPath, headers, "the render exceeded the " + controllerPolicy.timeoutSeconds()
@@ -308,6 +359,25 @@ public abstract class AbstractRenderEngine implements RenderEngine {
             // outlives this call on its daemon thread.
             oneShot.shutdownNow();
         }
+    }
+
+    /**
+     * Decides what a completed controllers-on attempt reports: stamped EXECUTED on success or
+     * redirect, SKIPPED when there is no page, and retried isolated on any other failure.
+     */
+    private RenderResult settleControllersAttempt(String zulPath, Map<String, String> headers, RenderResult result) {
+        if (result.isSuccess() || result.isRedirected()) {
+            // A redirect is the page's own outcome, not a failure to retry (#68).
+            return result.withControllers(ControllerOutcome.EXECUTED, null);
+        }
+        if (result.isNotServed()) {
+            // Terminal, and never retried: there is no page, so no controller can have
+            // caused it and a second attempt would find the same nothing. Retrying would
+            // also print "the isolated retry failed too" over a file that does not exist,
+            // sending the reader to look for a fault instead of a typo (#71).
+            return result.withControllers(ControllerOutcome.SKIPPED, null);
+        }
+        return retryIsolated(zulPath, headers, controllerFailureLine(result.getError()));
     }
 
     @Override
@@ -343,7 +413,8 @@ public abstract class AbstractRenderEngine implements RenderEngine {
         // The retry carries the same headers as the first attempt: a header-dependent page must not
         // render a different DOM just because the controllers-on attempt failed (P2-8).
         RenderResult isolated = renderOnce(zulPath, true, headers);
-        if (!isolated.isSuccess()) {
+        // A retry that redirects did not fail: the failure was the controllers' (#68).
+        if (!isolated.isSuccess() && !isolated.isRedirected()) {
             System.err.println("[zk-preview] the isolated retry of " + zulPath
                     + " failed too, so the failure is not controller-caused; reporting it as-is."
                     + " The controllers-on attempt said: " + failure);

@@ -4,6 +4,8 @@ import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.Test;
 import org.zkoss.zkpreview.testutil.ZkClasspathResolver;
 
+import java.net.Socket;
+import java.net.SocketTimeoutException;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -135,6 +137,117 @@ class PreviewHttpServerTest {
     void withConfigNotice_noWarningLeavesThePageUnchanged() {
         String in = "<html><head></head><body><div>page</div></body></html>";
         assertEquals(in, PreviewHttpServer.withConfigNotice(in, Optional.empty()));
+    }
+
+    /** A rendered page is served as the engine produced it, plus only the canvas default (#68 lock). */
+    @Test
+    void aRenderedPageIsServedByteForByte() throws Exception {
+        String rendered = "<html><head><title>t</title></head><body>RENDEREDBODY redirect</body></html>";
+        PreviewHttpServer server = new PreviewHttpServer(new FixedEngine(RenderResult.success(rendered)), 0);
+        server.start();
+        try {
+            HttpResponse<String> r = HttpClient.newHttpClient().send(
+                    HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + server.getPort() + "/page.zul"))
+                            .GET().build(),
+                    HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+            assertEquals(200, r.statusCode());
+            assertEquals("<html><head><style>html{background:#fff}</style><title>t</title></head>"
+                    + "<body>RENDEREDBODY redirect</body></html>", r.body());
+            assertTrue(r.headers().firstValue("X-ZK-Preview-Redirect").isEmpty(),
+                    "a page that rendered carries no redirect header");
+        } finally {
+            server.stop();
+        }
+    }
+
+    // --- #101: header values and connection handling ---
+
+    @Test
+    void headerSafe_replacesDelLikeEveryOtherNonPrintableChar() {
+        assertEquals("a?b?c", PreviewHttpServer.headerSafe("a\u007fb\u0001c"),
+                "DEL (0x7f) is a control character, not a printable one");
+    }
+
+    @Test
+    void headerSafe_capsAnOverlongValue() {
+        assertEquals("x".repeat(300), PreviewHttpServer.headerSafe("x".repeat(1000)),
+                "a header value is capped at the engine's own one-line limit");
+    }
+
+    /**
+     * An {@code Error} from a render ({@code NoClassDefFoundError} from a project classpath, a
+     * {@code StackOverflowError}) is not caught by the engine. The JDK server answers an escaping
+     * {@code Error} by rethrowing it without closing the connection, so only the handler's own
+     * {@code finally} keeps the client from waiting forever (#101).
+     */
+    @Test
+    void aRenderThatThrowsAnErrorStillClosesTheConnection() throws Exception {
+        PreviewHttpServer server = new PreviewHttpServer(new ThrowingEngine(), 0);
+        server.start();
+        try (Socket socket = new Socket("127.0.0.1", server.getPort())) {
+            socket.setSoTimeout(10_000);
+            socket.getOutputStream().write("GET /page.zul HTTP/1.1\r\nHost: x\r\n\r\n"
+                    .getBytes(StandardCharsets.ISO_8859_1));
+            assertEquals(-1, socket.getInputStream().read(),
+                    "the connection must be closed, not left open with no answer");
+        } catch (SocketTimeoutException e) {
+            fail("the client was left waiting on a connection nobody will answer");
+        } finally {
+            server.stop();
+        }
+    }
+
+    private static final class FixedEngine implements RenderEngine {
+        private final RenderResult result;
+
+        FixedEngine(RenderResult result) {
+            this.result = result;
+        }
+
+        @Override
+        public RenderResult renderZul(String zulPath) {
+            return result;
+        }
+
+        @Override
+        public ResourceResult resource(String pathInfo) {
+            return ResourceResult.notFound();
+        }
+
+        @Override
+        public byte[] auStub() {
+            return new byte[0];
+        }
+
+        @Override
+        public void close() {
+        }
+    }
+
+    private static final class ThrowingEngine implements RenderEngine {
+        @Override
+        public RenderResult renderZul(String zulPath) {
+            throw new NoClassDefFoundError("org/example/MissingFromTheProjectClasspath");
+        }
+
+        @Override
+        public RenderResult renderZul(String zulPath, java.util.Map<String, String> headers) {
+            return renderZul(zulPath);
+        }
+
+        @Override
+        public ResourceResult resource(String pathInfo) {
+            return ResourceResult.notFound();
+        }
+
+        @Override
+        public byte[] auStub() {
+            return new byte[0];
+        }
+
+        @Override
+        public void close() {
+        }
     }
 
     private static int countOccurrences(String haystack, String needle) {

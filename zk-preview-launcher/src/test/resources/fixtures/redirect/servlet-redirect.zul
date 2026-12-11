@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- #68: a servlet level redirect; the mock response records 302 and Location.
+     No cast on the native response: a javax cast fails on jakarta and the reverse. -->
+<zk xmlns="http://www.zkoss.org/2005/zul">
+    <zscript>Executions.getCurrent().getNativeResponse().sendRedirect("/x");</zscript>
+    <label value="SERVLETPAGEBODY"/>
+</zk>

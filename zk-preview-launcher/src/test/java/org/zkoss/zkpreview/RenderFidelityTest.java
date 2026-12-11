@@ -210,6 +210,27 @@ class RenderFidelityTest {
                 "no user class may be loaded: " + tracker.getAttempts());
     }
 
+    /**
+     * #101: the two attribute forms a binding annotation can take besides {@code @load(vm.x)}. A
+     * named-only attribute ({@code @load(expr=vm.x)}) has no {@code value}, so its expression is
+     * the first attribute; an empty one ({@code @load(value=)}) has nothing to show and must stay
+     * unbound -- no placeholder, no dimming, no synthetic rows.
+     */
+    @ParameterizedTest(name = "(i) binding-attribute-forms.zul [{0}]")
+    @MethodSource("variants")
+    void fixtureI_namedOnlyBindingIsShownAndAnEmptyOneIsSkipped(Variants.Named variant) throws Exception {
+        ForbiddenLoadTracker tracker = new ForbiddenLoadTracker(CANARY_PREFIX);
+        RenderResult r = render(variant, "binding-attribute-forms.zul", tracker);
+        assertTrue(r.isSuccess(), () -> "expected SUCCESS, got: " + describeFailure(r));
+        String html = r.getHtml();
+        assertTrue(html.contains("vm.namedonly"),
+                () -> "a named-only binding must render its expression as the placeholder: " + html);
+        assertEquals(1, count(html, "9aa0a6"),
+                () -> "only the named-only label may be dimmed, not the empty binding: " + html);
+        assertFalse(html.contains("'[0]"),
+                () -> "an empty model binding must not get synthetic placeholder rows: " + html);
+    }
+
     private static int count(String haystack, String needle) {
         int n = 0;
         for (int i = haystack.indexOf(needle); i >= 0; i = haystack.indexOf(needle, i + needle.length())) {

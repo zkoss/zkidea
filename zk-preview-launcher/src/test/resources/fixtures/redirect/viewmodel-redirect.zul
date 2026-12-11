@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- #68: the ViewModel redirects while it is built, which happens only when controllers run. -->
+<zk xmlns="http://www.zkoss.org/2005/zul">
+    <window viewModel="@id('vm') @init('org.zkoss.zkpreview.testcanary.RedirectingViewModel')">
+        <label value="VIEWMODELPAGEBODY"/>
+        <label value="@load(vm.greeting)"/>
+    </window>
+</zk>

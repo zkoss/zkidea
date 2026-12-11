@@ -1,11 +1,15 @@
 package org.zkoss.zkpreview;
 
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.zkoss.zkpreview.testutil.Variants;
 import org.zkoss.zkpreview.testutil.ZkClasspathResolver;
 
+import java.io.ByteArrayOutputStream;
+import java.io.PrintStream;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.List;
@@ -270,6 +274,75 @@ class ControllerExecutionTest {
         assertFalse(unasked.runControllers());
         assertFalse(unasked.forceIsolated(),
                 "the default must keep letting the canary property through");
+    }
+
+    // #101: the two isolation inputs of the controllers-off path. The process property can only
+    // switch the hooks off for the un-asked-for default; it must not be able to do either of these.
+
+    @ParameterizedTest(name = "a missing page never claims its controllers ran [{0}]")
+    @MethodSource("variants")
+    void aMissingPageReportsNoControllersEvenWithThePropertyOff(Variants.Named variant) throws Exception {
+        ZkClasspathResolver.Resolution res = variant.resolve();
+        Assumptions.assumeTrue(res.jars != null, "skip: " + res.skipReason);
+        System.setProperty(IsolationMode.SYSTEM_PROPERTY, "false");
+
+        try (RenderEngine engine = RenderEngineFactory.create(res.jars, FIXTURES, null)) {
+            RenderResult r = engine.renderZul("/no-such-page.zul");
+            assertTrue(r.isNotServed(), () -> describe(r));
+            assertEquals(ControllerOutcome.SKIPPED, r.getControllers(),
+                    "there is no page, so no controller can have run");
+        }
+    }
+
+    // #71 on the controllers-on side: a missing page is terminal. Retrying it isolated would
+    // reach the same verdict, so only the absent "isolated retry" line on stderr shows it was not.
+    @ParameterizedTest(name = "a missing page is not retried with controllers on [{0}]")
+    @MethodSource("variants")
+    void aMissingPageIsNotRetriedWithControllersOn(Variants.Named variant) throws Exception {
+        ZkClasspathResolver.Resolution res = variant.resolve();
+        Assumptions.assumeTrue(res.jars != null, "skip: " + res.skipReason);
+
+        PrintStream realErr = System.err;
+        ByteArrayOutputStream captured = new ByteArrayOutputStream();
+        System.setErr(new PrintStream(captured, true, StandardCharsets.UTF_8));
+        try (RenderEngine engine = controllersOn(res.jars, 30)) {
+            RenderResult r = engine.renderZul("/no-such-page.zul");
+            assertTrue(r.isNotServed(), () -> describe(r));
+            assertEquals(ControllerOutcome.SKIPPED, r.getControllers(),
+                    "there is no page, so no controller can have run");
+            assertNull(r.getControllerFailure(), () -> describe(r));
+        } finally {
+            System.setErr(realErr);
+        }
+        String stderr = captured.toString(StandardCharsets.UTF_8);
+        assertFalse(stderr.contains("isolated retry of /no-such-page.zul"),
+                () -> "a missing page must not be retried isolated: " + stderr);
+    }
+
+    @ParameterizedTest(name = "an explicit isolation-on policy beats the property [{0}]")
+    @MethodSource("variants")
+    void anExplicitIsolatedPolicyKeepsTheHooksOnWhenThePropertySaysOff(Variants.Named variant)
+            throws Exception {
+        ZkClasspathResolver.Resolution res = variant.resolve();
+        Assumptions.assumeTrue(res.jars != null, "skip: " + res.skipReason);
+        System.setProperty(IsolationMode.SYSTEM_PROPERTY, "false");
+
+        try (RenderEngine engine = RenderEngineFactory.create(res.jars, FIXTURES, null,
+                ControllerPolicy.of(false, 30))) {
+            RenderResult r = engine.renderZul("/viewmodel-bind.zul");
+            assertTrue(r.isSuccess(), () -> describe(r));
+            assertEquals(ControllerOutcome.SKIPPED, r.getControllers(), () -> describe(r));
+            String html = unescaped(r.getHtml());
+            assertFalse(html.contains("LOADED-CANARY-VALUE"),
+                    () -> "the ViewModel must not run under an explicit isolation-on policy: " + html);
+            assertTrue(html.contains("vm.greeting") && html.contains(DIM_COLOUR),
+                    () -> "the placeholder must be rendered instead: " + html);
+        }
+    }
+
+    @AfterEach
+    void clearIsolationProperty() {
+        System.clearProperty(IsolationMode.SYSTEM_PROPERTY);
     }
 
     // The frame extraction is what makes "which controller failed" answerable when ZK's own

@@ -1,10 +1,15 @@
 package org.zkoss.zkpreview;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Paths;
 import java.util.Locale;
+import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -216,6 +221,150 @@ class ErrorPageRendererTest {
         // body, not in the pane -- the reminder is a different, always-applicable line.
         assertFalse(html.contains("class=\"report-note\""),
                 () -> "the paste guidance must still stay out of the IDE pane: " + html);
+    }
+
+    /** The error card is byte-for-byte what it was before the #68 notice cards shared its shell. */
+    @ParameterizedTest(name = "{0}")
+    @EnumSource(ErrorPageGolden.class)
+    void errorCardMatchesItsStoredOutput(ErrorPageGolden golden) throws Exception {
+        String expected = Files.readString(Paths.get("src/test/resources/golden", golden.fileName()));
+        assertEquals(expected, golden.render());
+    }
+
+    // --- #68: the notice cards share the error card's page and report section. ---
+
+    @Test
+    void redirectCard_namesTheTargetAndThePageAndSaysWhyNothingIsServed() {
+        String html = ErrorPageRenderer.renderRedirect(
+                new ErrorPageRenderer.Redirect("/error.zul", "/app/home"), "Plugin: ZKIdea 0.8.0", "<zk/>");
+
+        assertTrue(html.contains("<pre class=\"msg\">/app/home</pre>"), () -> "the target must be named: " + html);
+        assertTrue(html.contains("/error.zul"), () -> "the page that navigated must be named: " + html);
+        assertTrue(html.contains("no application routing"), () -> "the card must say why: " + html);
+        assertTrue(html.contains("Report this issue on GitHub"), () -> "the report link must be offered: " + html);
+        assertTrue(html.contains(ErrorPageRenderer.REDIRECT_REPORT_HINT),
+                () -> "the hint must say what this report carries: " + html);
+        assertTrue(html.contains(URLEncoder.encode("Redirect target: /app/home", StandardCharsets.UTF_8)),
+                () -> "the report must carry the target: " + html);
+    }
+
+    @Test
+    void redirectCard_escapesTheTargetAndThePage() {
+        String html = ErrorPageRenderer.renderRedirect(
+                new ErrorPageRenderer.Redirect("/<b>p.zul", "\"/><script>x</script>"), null, null);
+
+        assertFalse(html.contains("<script>x") || html.contains("<b>p"), () -> "nothing may be injected: " + html);
+        assertTrue(html.contains("&quot;/&gt;&lt;script&gt;x&lt;/script&gt;"), () -> "target escaped: " + html);
+        assertTrue(html.contains("/&lt;b&gt;p.zul"), () -> "page escaped: " + html);
+    }
+
+    @Test
+    void redirectToItselfCard_namesTheTargetAndSaysWhyItIsNotFollowed() {
+        String html = ErrorPageRenderer.renderRedirectToItself(
+                new ErrorPageRenderer.Redirect("/self.zul", "?lang=en"), null, "<zk/>");
+
+        assertTrue(html.contains("<pre class=\"msg\">?lang=en</pre>"), () -> "the target must be named: " + html);
+        assertTrue(html.contains("from /self.zul"), () -> "the page must be named: " + html);
+        assertTrue(html.contains("redirects to itself"), () -> "the card must say why: " + html);
+        assertFalse(html.contains("nothing is served there"), () -> "the page itself is served: " + html);
+        assertTrue(html.contains(URLEncoder.encode("Redirect target: ?lang=en", StandardCharsets.UTF_8)),
+                () -> "the report must carry the target: " + html);
+    }
+
+    @Test
+    void redirectToItselfCard_escapesTheTargetAndThePage() {
+        String html = ErrorPageRenderer.renderRedirectToItself(
+                new ErrorPageRenderer.Redirect("/<b>p.zul", "?\"/><script>x</script>"), null, null);
+
+        assertFalse(html.contains("<script>x") || html.contains("<b>p"), () -> "nothing may be injected: " + html);
+        assertTrue(html.contains("?&quot;/&gt;&lt;script&gt;x&lt;/script&gt;"), () -> "target escaped: " + html);
+        assertTrue(html.contains("/&lt;b&gt;p.zul"), () -> "page escaped: " + html);
+    }
+
+    @Test
+    void unroutedCard_namesThePathAndLinksBackOnlyWhenGivenALink() {
+        String withLink = ErrorPageRenderer.renderUnrouted("/app/home", Optional.of("/pages/a.zul?x=1&y=2"));
+        String without = ErrorPageRenderer.renderUnrouted("/app/home", Optional.empty());
+
+        assertTrue(withLink.contains("<pre class=\"msg\">/app/home</pre>"), withLink);
+        assertTrue(withLink.contains("no application routing"), withLink);
+        assertTrue(withLink.contains("href=\"/pages/a.zul?x=1&amp;y=2\""), () -> "escaped back link: " + withLink);
+        assertFalse(without.contains("<a "), () -> "no link without a page to go back to: " + without);
+        assertFalse(withLink.contains("github.com"), () -> "nothing to report about an address: " + withLink);
+    }
+
+    @Test
+    void unroutedCard_escapesThePath() {
+        String html = ErrorPageRenderer.renderUnrouted("/<script>x", Optional.of("/a\"><b>.zul"));
+
+        assertFalse(html.contains("<script>x") || html.contains("<b>.zul"), html);
+        assertTrue(html.contains("/&lt;script&gt;x"), html);
+    }
+
+    @Test
+    void notFoundCard_namesThePathAndTheDocroot() {
+        String html = ErrorPageRenderer.renderNotFound("/no-such-page.zul", Optional.of("/home/u/<app>"));
+
+        assertTrue(html.contains("<pre class=\"msg\">/no-such-page.zul</pre>"), html);
+        assertTrue(html.contains("not found in this docroot"), html);
+        assertTrue(html.contains("/home/u/&lt;app&gt;"), () -> "the docroot must be named, escaped: " + html);
+        assertFalse(html.contains("github.com"), html);
+        assertFalse(ErrorPageRenderer.renderNotFound("/x.zul", Optional.empty()).contains("docroot:"),
+                "no docroot line when the docroot is unknown");
+    }
+
+    // --- #101: the clipboard report is a JS string literal inside an inline <script>; report
+    // text must never end that script or that literal, and must still copy back unchanged. ---
+
+    /** Text a hostile or merely unlucky .zul can carry into the report. */
+    private static final String SCRIPT_BREAKERS =
+            "</script><b>&amp;</b>     \u0015 \u0001 \"quoted\" back\\slash";
+
+    @Test
+    void clipboardReport_isAJsLiteralThatCannotEndTheScriptAndCopiesBackUnchanged() {
+        String source = "<zk>\n" + ("  <label value=\"" + SCRIPT_BREAKERS + "\"/>\n").repeat(400) + "</zk>";
+        RenderError error = new RenderError(RenderPhase.PARSE, "bad", "/a.zul", null, null, "trace");
+        String html = ErrorPageRenderer.render(error, "Plugin: ZKIdea 0.8.0", source);
+        assertTrue(html.contains("id=\"copyReport\""),
+                () -> "precondition: this report must take the clipboard path: " + html);
+
+        String literal = reportLiteral(html);
+        for (char c : literal.toCharArray()) {
+            assertFalse(c == '<' || c == '>' || c == '&' || c == ' ' || c == ' ' || c < 0x20,
+                    () -> String.format("the report literal carries a raw U+%04X: %s", (int) c, literal));
+        }
+        assertEquals(ErrorPageRenderer.reportBody(error, "Plugin: ZKIdea 0.8.0", source), unquoteJs(literal),
+                "the clipboard must receive the report exactly as written");
+    }
+
+    /** The double-quoted literal assigned to {@code REPORT} in the clipboard script. */
+    private static String reportLiteral(String html) {
+        String start = "var REPORT=";
+        int from = html.indexOf(start) + start.length();
+        int to = html.indexOf(";\nvar a=", from);
+        assertTrue(from >= start.length() && to > from, () -> "no REPORT literal in: " + html);
+        return html.substring(from, to);
+    }
+
+    /** Reads a JS string literal back, for the escapes {@code jsString} writes. */
+    private static String unquoteJs(String literal) {
+        StringBuilder out = new StringBuilder();
+        for (int i = 1; i < literal.length() - 1; i++) {
+            char c = literal.charAt(i);
+            if (c != '\\') {
+                out.append(c);
+                continue;
+            }
+            char e = literal.charAt(++i);
+            switch (e) {
+                case 'n': out.append('\n'); break;
+                case 'r': out.append('\r'); break;
+                case 't': out.append('\t'); break;
+                case 'u': out.append((char) Integer.parseInt(literal.substring(i + 1, i + 5), 16)); i += 4; break;
+                default: out.append(e);
+            }
+        }
+        return out.toString();
     }
 
     // --- report body layout (user feedback): source -> environment -> full stack trace,

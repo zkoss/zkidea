@@ -320,7 +320,8 @@ a path reachable through one is not thereby reachable through the other.
 ## 10. Guidance for changing the routing
 
 `PreviewHttpServer.handle` is an ordered `if`-chain over method and path: `POST /zkau`,
-`GET /zkau/*`, `GET *.zul`, the docroot file route for `GET`/`HEAD`, then a bare 404. Handler
+`GET /zkau/*`, `GET *.zul`, the docroot file route for `GET`/`HEAD`, then a 404 (a card for a
+document navigation, empty otherwise; #68). Handler
 precedence is that order, and any new route must be added such that it never sees a request an
 earlier one would have answered — in particular a `.zul` must keep being rendered as a page and
 must never be returned as source text.
