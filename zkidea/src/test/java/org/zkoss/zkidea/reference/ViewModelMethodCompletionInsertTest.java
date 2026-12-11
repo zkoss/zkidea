@@ -89,6 +89,18 @@ public class ViewModelMethodCompletionInsertTest extends LightJavaCodeInsightFix
         myFixture.checkResult(zul("vm.hasPermission()<caret>"));
     }
 
+    public void testTypedComma_noParameters_followsTheCall() {
+        pick("vm.hasPerm<caret>", NO_PARAMETERS);
+        myFixture.type(",");
+        myFixture.checkResult(zul("vm.hasPermission(),<caret>"));
+    }
+
+    public void testTypedComma_beforeExistingParentheses_isKept() {
+        pick("vm.hasPerm<caret>()", NO_PARAMETERS);
+        myFixture.type(",");
+        myFixture.checkResult(zul("vm.hasPermission(),<caret>"));
+    }
+
     private void pick(String expression, String methodName) {
         myFixture.configureByText("test.zul", zul(expression));
         myFixture.completeBasic();
