@@ -6,8 +6,7 @@ import org.zkoss.zk.ui.util.Composer;
 /**
  * S7: listener objects really registered on a component that no declared source explains -- in
  * practice the ones project code added with {@code addEventListener}, so they appear when the
- * controllers ran (or a {@code <zscript>} added them). Only the listener's class is known, not
- * the method behind it.
+ * controllers ran. Only the listener's class is known, not the method behind it.
  */
 final class CodeListeners {
 
@@ -27,9 +26,11 @@ final class CodeListeners {
         for (ZkInternals.RegisteredListener registered : internals.listeners(comp)) {
             Object listener = registered.listener();
             String className = listener.getClass().getName();
-            // Already listed from what declared them: a composer registers itself for its onX
-            // methods (and onEvent); ZK's own listener classes carry @Listen, forwards and commands.
-            boolean explained = listener instanceof Composer || ControllerClasses.isFrameworkClass(className);
+            // Already listed from what declared them: a composer registers itself on the component
+            // it is applied to for its onX methods (and onEvent); ZK's own listener classes carry
+            // @Listen, forwards and commands. A composer registering itself anywhere else is S7.
+            boolean explained = ControllerClasses.isFrameworkClass(className)
+                    || listener instanceof Composer && AppliedComposers.of(comp).contains(className);
             if (!explained) {
                 listing.add(comp, new ListenerRow(registered.event(), ListenerSource.CODE)
                         .detail(declaringClass(className)));

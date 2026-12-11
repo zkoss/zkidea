@@ -108,6 +108,23 @@ class ListenerListingTest {
         }
     }
 
+    // The probe's control: with controllers on, the same page does initialize both classes, so the
+    // nulls above are a measurement and not a probe that can never fire.
+    @ParameterizedTest(name = "control: controllers on do run the static initializers [{0}]")
+    @MethodSource("versions")
+    void staticInitializersRunWhenControllersRun(Variants.Named version) throws Exception {
+        clearProbeProperties();
+        try (RenderEngine engine = engine(version, null, ControllerPolicy.of(true, 60))) {
+            RenderResult r = engine.renderListeners("/listeners/listeners-probe.zul", Map.of());
+
+            assertEquals(ControllerOutcome.EXECUTED, r.getControllers(), () -> describe(r));
+            assertEquals("true", System.getProperty(PROBE_PROPERTY + ".ProbeComposer"));
+            assertEquals("true", System.getProperty(PROBE_PROPERTY + ".ProbeViewModel"));
+        } finally {
+            clearProbeProperties();
+        }
+    }
+
     // Reading bytes does not resolve a method signature, so a parameter type the classpath lacks
     // costs nothing; a class with no bytes at all, and values only a run could evaluate, are
     // listed as undetermined rather than silently dropped.
@@ -157,6 +174,8 @@ class ListenerListingTest {
             RenderResult r = engine.renderListeners("/listeners/listeners-unreadable.zul", Map.of());
 
             assertEquals(ControllerOutcome.FAILED, r.getControllers(), () -> describe(r));
+            assertTrue(r.getControllerFailure().contains("AbsentType"),
+                    () -> "the composer's missing signature type must be what failed: " + r.getControllerFailure());
             JsonObject listing = JsonParser.parseString(r.getListing()).getAsJsonObject();
             assertEquals("failed", listing.get("controllers").getAsString());
             assertEquals(FIXTURE_PACKAGE + "MissingTypeComposer#onClick$btn", handlerOf(listing, "/missingTypeWin/btn"));

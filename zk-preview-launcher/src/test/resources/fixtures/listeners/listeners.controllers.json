@@ -200,6 +200,11 @@
           "event": "onClick",
           "source": "forward",
           "target": "/legacyWin.onSubmit"
+        },
+        {
+          "event": "onFocus",
+          "source": "code",
+          "detail": "com.example.zkpreview.listeners.LegacyComposer"
         }
       ]
     },
