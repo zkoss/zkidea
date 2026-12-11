@@ -364,8 +364,9 @@ public final class ZulPreviewServerService implements Disposable {
      * servlet variant the launcher fills in itself.
      *
      * <p>Package-visible and platform-free so {@code ReportArgumentsTest} can lock the flag names:
-     * they are matched by string key in {@code org.zkoss.zkpreview.Main#reportEnv}, across a module
-     * boundary with no shared constant, and a silent rename would drop facts from every report.
+     * they are matched by string key in {@code org.zkoss.zkpreview.CommandLine}, across a module
+     * boundary with no shared constant, and the launcher rejects an unknown flag, so a rename on
+     * one side alone would stop the helper JVM from starting (exit code 2).
      */
     static List<String> reportArguments(String plugin, String ide, String buildSystem, String layout,
                                         String zkJarSummary) {
