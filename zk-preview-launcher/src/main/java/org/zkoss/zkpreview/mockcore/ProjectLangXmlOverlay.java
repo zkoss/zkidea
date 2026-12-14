@@ -141,6 +141,7 @@ final class ProjectLangXmlOverlay {
             return Optional.of(" has no <extension>, or one that is not only letters and digits,"
                     + " which ZK refuses in a lang.xml");
         }
+        // Present: the REQUIRED_ELEMENTS check above has returned unless the first <device-type> has text.
         String deviceType = ProjectZkXmlOverlay.text(firstChild(projectRoot, DEVICE_TYPE).orElseThrow());
         if (!ZK_DEVICE_TYPES.contains(deviceType)) {
             return Optional.of(" is for the device type " + deviceType + ", which ZK does not define;"

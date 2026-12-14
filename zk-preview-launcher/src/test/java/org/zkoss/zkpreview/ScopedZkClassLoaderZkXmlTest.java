@@ -227,6 +227,26 @@ class ScopedZkClassLoaderZkXmlTest {
         assertTrue(stderr.contains("[zk-preview] " + classes.resolve(LANG_XML).toUri().toURL()), stderr);
     }
 
+    /** {@code xml} is the zml jar's device type, so a language for it is kept like one for {@code ajax}. */
+    @Test
+    void directoryLangXmlForTheXmlDeviceIsKeptWithoutANotice(@TempDir Path temp) throws Throwable {
+        String langXml = "<language><language-name>probe/xml</language-name><device-type>xml</device-type>"
+                + "<namespace>http://example.org/probe</namespace><extension>probe</extension>"
+                + "<renderer-class>org.example.Renderer</renderer-class></language>";
+        Path classes = directoryWith(temp.resolve("classes"), LANG_XML, langXml);
+
+        String stderr = stderrOf(() -> {
+            try (ScopedZkClassLoader loader = loader(classes)) {
+                URL copy = loader.getResource(LANG_XML);
+                assertNotNull(copy, "the lang.xml for the xml device was left out");
+                String filtered = read(copy);
+                assertTrue(filtered.contains("<device-type>xml</device-type>"), filtered);
+            }
+        });
+
+        assertEquals("", stderr);
+    }
+
     /**
      * #143: logback, log4j2 and log4j 1.x run the classes their configuration files name as they
      * start, and a {@code ServiceLoader} creates the providers a services file names, so a project
