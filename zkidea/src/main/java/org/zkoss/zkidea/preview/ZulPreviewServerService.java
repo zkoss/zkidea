@@ -294,6 +294,11 @@ public final class ZulPreviewServerService implements Disposable {
      */
     private static final class LingerTimer {
         private Future<?> handle;
+
+        /** Leaves a timer that is already running to finish: it may be announcing stopped servers. */
+        void cancel() {
+            handle.cancel(false);
+        }
     }
 
     /**
@@ -448,8 +453,19 @@ public final class ZulPreviewServerService implements Disposable {
      */
     private List<Integer> stopUnusedServers() {
         Set<ManagedPreviewServer> used = usedServers();
-        lingering.keySet().removeAll(used);
+        used.forEach(this::cancelLingering);
         return stopServers((key, server) -> !used.contains(server) && !lingering.containsKey(server));
+    }
+
+    /**
+     * Ends the lingering of {@code server}, if any, and cancels its timer: a pending timer holds this
+     * service, and so the project, until it runs.
+     */
+    private void cancelLingering(ManagedPreviewServer server) {
+        LingerTimer timer = lingering.remove(server);
+        if (timer != null) {
+            timer.cancel();
+        }
     }
 
     private Set<ManagedPreviewServer> usedServers() {
@@ -467,7 +483,7 @@ public final class ZulPreviewServerService implements Disposable {
             if (stale.test(entry.getKey(), entry.getValue())) {
                 reportedPort(entry.getValue()).ifPresent(stoppedPorts::add);
                 entry.getValue().destroy();
-                lingering.remove(entry.getValue());
+                cancelLingering(entry.getValue());
                 entries.remove();
             }
         }
@@ -958,6 +974,7 @@ public final class ZulPreviewServerService implements Disposable {
             server.destroy();
         }
         serversByKey.clear();
+        lingering.values().forEach(LingerTimer::cancel);
         lingering.clear();
     }
 

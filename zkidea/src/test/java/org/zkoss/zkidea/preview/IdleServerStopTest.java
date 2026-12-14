@@ -275,23 +275,49 @@ class IdleServerStopTest {
         service.serverFor(new PreviewRequest(otherPane, 1), docroot, NO_OUTPUT_ROOT, aliveServer());
 
         verify(lingering, times(1)).destroy();
+        assertTrue(timerHandles.get(0).isCancelled(), "a stopped server must cancel its timer");
         runScheduledTasks();
         verify(lingering, times(1)).destroy();
     }
 
+    /**
+     * A pending timer holds the service, and so the project, until it runs: dispose cancels it. One that
+     * was already running when cancelled still does nothing.
+     */
     @Test
-    void disposeDuringTheGracePeriodStopsTheLingeringServerAndItsTimerThenDoesNothing() {
+    void disposeDuringTheGracePeriodStopsTheLingeringServerAndCancelsItsTimer() {
         ManagedPreviewServer lingering = service.serverFor(new PreviewRequest(pane, 1), docroot, NO_OUTPUT_ROOT,
                 aliveServerOn(OLD_PORT));
         service.release(pane);
 
         service.dispose();
         verify(lingering, times(1)).destroy();
+        assertTrue(timerHandles.get(0).isCancelled(), "dispose must cancel the pending timer");
 
         runScheduledTasks();
         verify(lingering, times(1)).destroy();
         assertEquals(List.of(), announcedPorts);
-        assertEquals(0, scheduledTasks.size(), "the timer must schedule nothing after dispose");
+    }
+
+    /** A timer whose lingering ended before dispose must not be left pending either. */
+    @Test
+    void aPaneThatTakesOverALingeringServerCancelsItsTimer() {
+        service.serverFor(new PreviewRequest(pane, 1), docroot, NO_OUTPUT_ROOT, aliveServer());
+        service.release(pane);
+
+        service.serverFor(new PreviewRequest(otherPane, 1), docroot, NO_OUTPUT_ROOT, noStart());
+
+        assertTrue(timerHandles.get(0).isCancelled(), "a server used again must cancel its timer");
+    }
+
+    @Test
+    void aReleaseAfterDisposeSchedulesNothing() {
+        service.serverFor(new PreviewRequest(pane, 1), docroot, NO_OUTPUT_ROOT, aliveServer());
+        service.dispose();
+
+        service.release(pane);
+
+        assertEquals(List.of(), timerHandles);
     }
 
     /** T8. */
