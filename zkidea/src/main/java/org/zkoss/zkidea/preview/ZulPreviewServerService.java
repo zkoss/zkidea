@@ -259,15 +259,22 @@ public final class ZulPreviewServerService implements Disposable {
 
     /**
      * {@code pane} has closed: a server no other pane uses is stopped {@link #IDLE_SERVER_GRACE} later,
-     * unless a pane uses it again by then (#144, D113). A prepare of the pane still in flight stops the
-     * server it gets at once, unless another pane uses it.
+     * unless a pane uses it again by then (#144). So is the server a prepare of the pane still in flight
+     * gets, unless another pane uses it: IntelliJ disposes and recreates the editor for a single-click
+     * preview tab or a tab dragged to another split, often before its launcher is up, and the new pane
+     * should get that launcher instead of starting another.
      */
     synchronized void release(PreviewPane pane) {
         rebind(pane, Binding.CLOSED);
-        Set<ManagedPreviewServer> used = usedServers();
-        serversByKey.values().stream()
-                .filter(server -> !used.contains(server) && !lingering.containsKey(server))
-                .forEach(this::linger);
+        // A copy: a timer that ran at once, against the scheduler's contract, would change the map.
+        List.copyOf(serversByKey.values()).forEach(this::lingerIfUnused);
+    }
+
+    /** {@link #linger}s {@code server} when no pane uses it and it is not lingering already. */
+    private void lingerIfUnused(ManagedPreviewServer server) {
+        if (!usedServers().contains(server) && !lingering.containsKey(server)) {
+            linger(server);
+        }
     }
 
     /** Keeps the unused {@code server} running until a timer ends its lingering (see {@link #release}). */
@@ -334,6 +341,10 @@ public final class ZulPreviewServerService implements Disposable {
     private synchronized List<Integer> rebindAndStopUnused(PreviewPane pane, Binding binding) {
         rebind(pane, binding);
         return stopUnusedServers();
+    }
+
+    private boolean isClosed(PreviewPane pane) {
+        return bindings.get(pane) == Binding.CLOSED;
     }
 
     /** Gives {@code pane} {@code binding}, unless the pane closed or a newer prepare of it was bound. */
@@ -429,10 +440,15 @@ public final class ZulPreviewServerService implements Disposable {
     /**
      * Binds the pane of {@code request} to {@code server}, which serves {@code key}, in the same hold of
      * the lock that found or registered it: once the lock is released, an unused server can be stopped.
-     * Then stops every server {@code key} supersedes and every server no pane uses that is not lingering.
+     * When the pane has closed, an unused {@code server} lingers instead (see {@link #release}). Then
+     * stops every server {@code key} supersedes and every server no pane uses that is not lingering, so
+     * an older prepare of an open pane stops the server it got at once.
      */
     private Claim claim(PreviewRequest request, ServerKey key, ManagedPreviewServer server) {
         rebind(request.pane(), new Binding(Optional.of(server), request.generation()));
+        if (isClosed(request.pane())) {
+            lingerIfUnused(server);
+        }
         List<Integer> stoppedPorts = stopServersSupersededBy(key);
         stoppedPorts.addAll(stopUnusedServers());
         return new Claim(server, stoppedPorts);

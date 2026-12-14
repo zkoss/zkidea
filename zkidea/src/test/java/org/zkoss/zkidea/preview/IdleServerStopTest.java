@@ -143,9 +143,13 @@ class IdleServerStopTest {
         verify(newer, times(1)).destroy();
     }
 
-    /** T6: the tab closed while its launcher was still starting. */
+    /**
+     * T6: the tab closed while its launcher was still starting. That server lingers like one whose last
+     * pane closed: arrowing through files in the single-click preview tab closes each pane before its
+     * launcher is up, and the next pane should get that launcher instead of starting another.
+     */
     @Test
-    void aStartThatEndsAfterThePaneClosedLeavesNoServerRunning() {
+    void aStartThatEndsAfterThePaneClosedStopsItsServerAfterTheGracePeriod() {
         ManagedPreviewServer started = aliveServer().get();
 
         service.serverFor(new PreviewRequest(pane, 1), docroot, NO_OUTPUT_ROOT, () -> {
@@ -153,9 +157,47 @@ class IdleServerStopTest {
             return started;
         });
 
+        verify(started, never()).destroy();
+        assertEquals(List.of(ZulPreviewServerService.IDLE_SERVER_GRACE), scheduledDelays);
+        runScheduledTasks();
         verify(started, times(1)).destroy();
         assertNotSame(started, service.serverFor(new PreviewRequest(otherPane, 1), docroot, NO_OUTPUT_ROOT,
                 aliveServer()), "a stopped server must be forgotten, not handed to the next pane");
+    }
+
+    /** T6. */
+    @Test
+    void aPaneThatOpensWithinTheGracePeriodGetsTheServerAClosedPanesStartLeft() {
+        ManagedPreviewServer started = aliveServer().get();
+        service.serverFor(new PreviewRequest(pane, 1), docroot, NO_OUTPUT_ROOT, () -> {
+            service.release(pane);
+            return started;
+        });
+
+        ManagedPreviewServer next = service.serverFor(new PreviewRequest(otherPane, 1), docroot, NO_OUTPUT_ROOT,
+                noStart());
+        runScheduledTasks();
+
+        assertSame(started, next);
+        verify(started, never()).destroy();
+    }
+
+    /**
+     * T6: a re-prepare of a pane that closed meanwhile finds the server already lingering since the close;
+     * it neither stops that server at once nor starts a second timer.
+     */
+    @Test
+    void aRePrepareOfAPaneThatClosedMeanwhileLeavesTheLingeringServerToItsTimer() {
+        ManagedPreviewServer server = service.serverFor(new PreviewRequest(pane, 1), docroot, NO_OUTPUT_ROOT,
+                aliveServer());
+        service.release(pane);
+
+        assertSame(server, service.serverFor(new PreviewRequest(pane, 2), docroot, NO_OUTPUT_ROOT, noStart()));
+
+        verify(server, never()).destroy();
+        assertEquals(1, scheduledTasks.size(), "the close's timer is the only one");
+        runScheduledTasks();
+        verify(server, times(1)).destroy();
     }
 
     /** T6: a prepare of a closed pane that finds a running server must not keep that server alive. */
