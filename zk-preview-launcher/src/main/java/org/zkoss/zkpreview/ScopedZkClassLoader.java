@@ -47,10 +47,10 @@ import java.util.function.Function;
  * through this loader (the thread context loader during bootstrap). One from a project directory --
  * a compiled output or resource root -- would otherwise reach ZK unfiltered and run the classes it
  * names, so ZK gets its filtered copy ({@link ClasspathZkXml}) instead. Two kinds of file are not handed out from a project
- * directory at all: logback's configuration files, whose appenders logback creates when ZK first
- * logs, and {@code META-INF/services} files, whose providers a {@code ServiceLoader} creates (the
- * JDK's own XML factory lookup, which ZK's parser makes while it starts, included). A jar's copy of
- * any of these files passes unchanged.
+ * directory at all: the configuration files of logback, log4j2 and log4j 1.x, whose appenders and
+ * other named classes the logging library loads when ZK first logs, and {@code META-INF/services}
+ * files, whose providers a {@code ServiceLoader} creates (the JDK's own XML factory lookup, which
+ * ZK's parser makes while it starts, included). A jar's copy of any of these files passes unchanged.
  */
 public final class ScopedZkClassLoader extends URLClassLoader {
 
@@ -73,6 +73,21 @@ public final class ScopedZkClassLoader extends URLClassLoader {
      */
     private static final Set<String> LOGBACK_CONFIGURATION_FILES = Set.of(
             "logback-test.scmo", "logback.scmo", "logback-test.xml", "logback.groovy", "logback.xml");
+
+    /**
+     * The log4j files, other than log4j2's configuration files, that name classes log4j loads: log4j2's
+     * provider file and plugin cache, and log4j 1.x's configuration files. Checked on log4j 2.19.0
+     * and 1.2.17 only.
+     */
+    private static final Set<String> LOG4J_FILES = Set.of(
+            "META-INF/log4j-provider.properties",
+            "META-INF/org/apache/logging/log4j/core/config/plugins/Log4j2Plugins.dat",
+            "log4j.xml", "log4j.properties");
+
+    private static final String LOG4J2_FILE_PREFIX = "log4j2";
+
+    private static final List<String> LOG4J2_FILE_EXTENSIONS =
+            List.of(".properties", ".yaml", ".yml", ".json", ".jsn", ".xml");
 
     private static final String SERVICES_PREFIX = "META-INF/services/";
 
@@ -146,10 +161,22 @@ public final class ScopedZkClassLoader extends URLClassLoader {
 
     /** How a project directory's copy of {@code name} is handed out, if it is not handed out as is. */
     private static Optional<Function<URL, Optional<URL>>> projectFileFilter(String name) {
-        if (name.startsWith(SERVICES_PREFIX) || LOGBACK_CONFIGURATION_FILES.contains(name)) {
+        if (name.startsWith(SERVICES_PREFIX) || LOGBACK_CONFIGURATION_FILES.contains(name)
+                || LOG4J_FILES.contains(name) || isLog4j2File(name)) {
             return Optional.of(HIDDEN);
         }
         return Optional.ofNullable(PROJECT_FILE_FILTERS.get(name));
+    }
+
+    /**
+     * Whether log4j2 may configure itself from {@code name}: a root-level {@code log4j2*} file of a
+     * configuration format. By prefix, since log4j2 also looks up names with a class loader's hash
+     * after {@code log4j2} or {@code log4j2-test}, and its {@code log4j2.component.properties} and
+     * {@code log4j2.system.properties} can name the classes it loads. Checked on log4j 2.19.0 only.
+     */
+    private static boolean isLog4j2File(String name) {
+        return name.startsWith(LOG4J2_FILE_PREFIX) && name.indexOf('/') < 0
+                && LOG4J2_FILE_EXTENSIONS.stream().anyMatch(name::endsWith);
     }
 
     private List<URL> previewCopies(Enumeration<URL> found, Function<URL, Optional<URL>> filter) {
