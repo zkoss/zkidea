@@ -4,6 +4,7 @@ import javax.servlet.ServletConfig;
 import javax.servlet.ServletContextEvent;
 import javax.servlet.ServletRequest;
 import javax.servlet.ServletResponse;
+import javax.servlet.http.HttpSessionEvent;
 
 import org.zkoss.zkpreview.AbstractRenderEngine;
 import org.zkoss.zkpreview.ControllerPolicy;
@@ -55,6 +56,16 @@ public class JavaxRenderEngine extends AbstractRenderEngine {
     @Override
     protected Object newServletContextEvent(MockServletContextCore ctx) {
         return new ServletContextEvent((MockServletContext) ctx);
+    }
+
+    @Override
+    protected Class<?> httpSessionEventClass() {
+        return HttpSessionEvent.class;
+    }
+
+    @Override
+    protected Object newHttpSessionEvent(MockHttpServletRequestCore req) {
+        return new HttpSessionEvent(((MockHttpServletRequest) req).getSession());
     }
 
     @Override
