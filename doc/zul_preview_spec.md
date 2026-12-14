@@ -155,7 +155,8 @@ explanatory message with a "Report on GitHub" link (see FR-19).
   only the signature moved (FR-25, L-8).
 - **FR-12 (teardown)** Closing a tab disposes that editor's resources (browser, listeners,
   refresh queue) via `Disposer` parenting and tells the service that its pane closed; the shared
-  server keeps running while another open pane uses it, and is stopped otherwise (L-8). Closing the
+  server keeps running while another open pane uses it, and is stopped 30 s later otherwise, unless
+  a pane uses it again by then (L-8). Closing the
   project (`ZulPreviewServerService.dispose()`) kills **every** spawned process — no orphan JVMs.
 - **FR-13 (bundling)** The launcher jar is bundled in the plugin **distribution** at
   `<plugin>/lib/zk-preview-launcher.jar` (`prepareSandbox`/`buildPlugin`) and located at runtime
@@ -619,9 +620,14 @@ resolved and is kept here only so the ID does not get reused.
 
 ### 4.3 Behavior / lifecycle
 - **L-8 Idle JVMs.** A helper JVM stays alive while at least one open preview pane uses it, and is
-  stopped as soon as none does (#144): its last pane closed, moved to another key, or ended its
+  stopped as soon as none does (#144) because its last pane moved to another key or ended its
   newest prepare without a server (no ZK jars, a target that did not resolve, or launchers whose
-  files changed during every start). There is no grace period, so reopening a tab starts a new JVM.
+  files changed during every start). When its last pane closes, it is stopped 30 s later
+  (`IDLE_SERVER_GRACE`, D113) unless a pane resolving to its key uses it by then: IntelliJ closes and
+  recreates the editor when a tab is dragged to another split or window, replaced as the
+  single-click preview tab, or evicted by the tab limit, and each such move would otherwise restart
+  the JVM. Another pane's activity does not stop it early; a new key that supersedes it (below) and
+  closing the project do. Reopening a tab after the 30 s starts a new JVM.
   The service records which server a pane uses in the same hold of its lock that finds or registers
   that server, so a server is never stopped as unused between being handed to a pane and being
   shown (a new key from another pane can still supersede it, as below); the outcome of an older
