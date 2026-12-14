@@ -1217,8 +1217,9 @@ class ProjectZkXmlTest {
     /**
      * log4j 1.x configures itself from {@code log4j.xml}, else {@code log4j.properties}, when ZK
      * first logs, and creates the appenders it names. Each case's file is the project's only one.
-     * Only log4j 1.x's own classpath has it, so these run on that one: ZK 10.1.0-jakarta-Eval with
-     * log4j 1.2.17 through slf4j-log4j12 1.7.25 ({@code src/test/resources/poms/log4j1-classpath.xml}).
+     * The javax variant has log4j 1.x only when it resolves from the local zk9support project, so
+     * these run on a fixed classpath instead: ZK 10.1.0-jakarta-Eval with log4j 1.2.17 through
+     * slf4j-log4j12 1.7.25 ({@code src/test/resources/poms/log4j1-classpath.xml}).
      */
     static Stream<Object[]> log4j1Files() {
         return Stream.of(
