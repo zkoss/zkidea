@@ -424,6 +424,16 @@ a survey of ZK's `ConfigParser`, `Devices` and every library-property reader (ZK
     classpath add-on, ZK's own included. Measured with `ProjectZkXmlTest` T13: on 10.1.0-jakarta the
     `NullPointerException` failed the bootstrap; on 9.6.0.2, which has the same method (`javap`),
     the page then failed on the project's undefined component.
+    A `<zscript>` whose `language` attribute is present but empty is dropped the same way:
+    `DefinitionLoaders.parseLang` throws on it (a blank or absent one passes, so both are kept),
+    and it parses `<zscript>` before `<component>`, so the add-on's components would be lost.
+    `ProjectZkXmlTest` T13 checks that the components still render. These are the only shapes
+    checked in a `lang-addon.xml`: `<addon-name>`, `<component-name>`, each kept
+    `<library-property>` (FR-26's shape check) and the zscript `language`. Other kept elements in a
+    shape ZK's parser throws on, such as a `<stylesheet>` with neither `href` nor content or a
+    `<javascript-module>` without `name` or `version`, are passed through as in a real ZK app, where
+    `DefinitionLoaders` logs the error and loses the rest of that add-on; FR-28's drop rule covers
+    only the checked shapes here.
     A component's `<component-apply>` composer is resolved at render time through the isolation
     hooks' `UiFactory`, so while isolation is on it does not run either. `metainfo/zk/lang.xml` is not filtered.
   - After bootstrap the engine checks that ZK registered the hooks' `PreviewUiFactory` and refuses
@@ -528,8 +538,9 @@ a survey of ZK's `ConfigParser`, `Devices` and every library-property reader (ZK
     renders a page that holds only `<div/>`.
   - A kept `<zscript>` runs when a page whose own zscript runs renders, like `use=`, and is
     accepted on the same terms (§6): such a page can already run any code. ZK keeps it as the
-    language's init script and runs it when a page creates its zscript interpreter
-    (`PageImpl.getInterpreter`), not at bootstrap and not on a page without zscript. Measured on
+    init script of its zscript language (Java unless its `language` attribute names another) and
+    runs it when a page creates its interpreter for that language (`PageImpl.getInterpreter`),
+    not at bootstrap and not on a page without zscript in that language. Measured on
     9.6.6 and 10.1.0-jakarta-Eval: it ran neither after bootstrap nor on a page with only EL and a
     binding, once on a page with a `<zscript>` block, and not again when the first page was rendered
     once more. `ProjectZkXmlTest` T13 checks this with the probe in a project directory; a one-off

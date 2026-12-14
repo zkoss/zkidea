@@ -643,6 +643,27 @@ class ProjectZkXmlTest {
     }
 
     /**
+     * ZK's {@code DefinitionLoaders.parseLang} throws on a {@code <zscript>} with an empty
+     * {@code language} before it reads the add-on's components, so the whole add-on would be lost.
+     * The launcher drops that zscript and keeps the rest of the file.
+     */
+    @ParameterizedTest(name = "T13 a lang-addon zscript with an empty language is dropped, the rest still applies [{0}]")
+    @MethodSource("variants")
+    void projectLangAddonZscriptWithAnEmptyLanguageIsDropped(Variants.Named variant, @TempDir Path temp)
+            throws Exception {
+        ZkClasspathResolver.Resolution res = resolve(variant);
+        Path docroot = temp.resolve("docroot");
+        write(docroot.resolve("page.zul"), PROBEBOX_PAGE);
+        Path classes = temp.resolve("classes");
+        write(classes.resolve(CLASSPATH_LANG_ADDON), probeLangAddon(
+                "<zscript language=\"\">String unused;</zscript>" + probeboxDefinition("")));
+
+        RenderResult r = render(plus(res, classes), docroot, new ForbiddenLoadTracker(CANARY_PREFIX));
+
+        assertRendered(r, PROBEBOX_MARK, "the probebox definition did not apply");
+    }
+
+    /**
      * A documented residual (spec section 2.9): a kept component may redefine a stock one with a project
      * {@code <component-class>}, so a page that names no project class can still ask for one. The case
      * pins when ZK asks for the class; the tracker refuses it, so it does not show what would run.
@@ -703,13 +724,15 @@ class ProjectZkXmlTest {
         assertFalse(controlRender.getHtml().contains(GROUPBOX_3D_MARK),
                 () -> "control: the marker must depend on the property: " + controlRender.getHtml());
         assertRendered(r, GROUPBOX_3D_MARK, "the lang-addon library property was not applied");
+        assertRendered(r, PROBEBOX_MARK, "with the property, the probebox definition did not apply");
     }
 
     /**
      * A kept lang-addon {@code <zscript>} runs when ZK creates a page's zscript interpreter
      * ({@code PageImpl.getInterpreter}), so only on a page whose own zscript runs: not at bootstrap
-     * and not on a page with only EL and bindings. The same probe packaged in a jar, which reaches ZK
-     * unfiltered, ran at the same moments on both variants before {@code <zscript>} was kept.
+     * and not on a page with only EL and bindings. A one-off manual run, which this test does not
+     * repeat, gave the same moments on both variants with the probe packaged in a jar (which
+     * reaches ZK unfiltered) before {@code <zscript>} was kept.
      */
     @ParameterizedTest(name = "T13 a lang-addon zscript runs only on a page with zscript [{0}]")
     @MethodSource("variants")

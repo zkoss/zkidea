@@ -142,6 +142,35 @@ class ProjectLangAddonOverlayTest {
         assertEquals("true", text(filtered, "/language-addon/zscript/@each-time"));
     }
 
+    /**
+     * ZK's {@code DefinitionLoaders.parseLang} throws on an empty {@code language} attribute, and it
+     * parses zscript before components, so the add-on's components would be lost. The rest of the
+     * file is kept.
+     */
+    @Test
+    void zscriptWithAnEmptyLanguageIsDroppedWithAWarning() throws Exception {
+        ProjectZkXmlOverlay.FilteredClasspathFile filtered = filter("<language-addon>" + IDENTITY
+                + "<zscript language=\"\">com.example.Boot.run();</zscript>"
+                + "<component><component-name>probebox</component-name><extends>div</extends></component>"
+                + "</language-addon>");
+
+        String xml = filtered.xml().orElseThrow(() -> new AssertionError("the rest of the file must be kept"));
+        assertEquals(List.of("addon-name", "depends", "language-name", "component"), topLevelNames(xml), xml);
+        assertWarningNamesTheFile(filtered, "zscript");
+    }
+
+    /**
+     * ZK throws only on an empty {@code language}: without one it uses Java, and a blank one passes
+     * its parser, so the preview keeps both as a real ZK app would.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"<zscript>run();</zscript>", "<zscript language=\" \">run();</zscript>"})
+    void zscriptWithoutAnEmptyLanguageIsKept(String zscript) throws Exception {
+        String filtered = filteredXml("<language-addon>" + IDENTITY + zscript + "</language-addon>");
+
+        assertEquals("run();", text(filtered, "/language-addon/zscript"));
+    }
+
     /** ZK only looks the named language definition up; it names no class. */
     @Test
     void componentExtendsLanguageIsKept() throws Exception {
