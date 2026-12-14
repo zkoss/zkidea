@@ -1,14 +1,20 @@
 package org.zkoss.zkidea.preview;
 
 import com.intellij.openapi.project.Project;
+import com.intellij.util.messages.MessageBus;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
+import java.io.File;
 import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.attribute.FileTime;
+import java.time.Instant;
 import java.util.List;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutionException;
@@ -21,6 +27,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Supplier;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.fail;
@@ -38,11 +45,24 @@ import static org.mockito.Mockito.when;
  */
 class SupersededServerTest {
 
-    private static final String CLASSPATH = "classpath-signature";
+    private static final List<File> CLASSPATH = List.of();
     /** How long a test thread waits for another before the test fails; no test sleeps. */
     private static final long WAIT_SECONDS = 5;
 
-    private final ZulPreviewServerService service = new ZulPreviewServerService(mock(Project.class));
+    /**
+     * A classpath directory's mtime before and after a build added a child. Set explicitly: whether adding
+     * a child moves a directory's own size or ms mtime depends on the file system (ext4 keeps a 4096 size,
+     * NTFS reports 0), and CI runs on Linux and Windows.
+     */
+    private static final FileTime BEFORE_THE_BUILD = FileTime.from(Instant.parse("2026-01-01T00:00:00Z"));
+    private static final FileTime AFTER_THE_BUILD = FileTime.from(Instant.parse("2026-01-02T00:00:00Z"));
+    private static final int OLD_PORT = 40001;
+    private static final int NEW_PORT = 40002;
+
+    /** The ports announced on {@link PreviewServerStoppedListener#TOPIC}, in order. */
+    private final List<Integer> announcedPorts = new CopyOnWriteArrayList<>();
+    private final List<Integer> announcedUnderTheLock = new CopyOnWriteArrayList<>();
+    private final ZulPreviewServerService service = new ZulPreviewServerService(projectRecordingStops());
 
     @TempDir
     Path docroot;
@@ -115,12 +135,219 @@ class SupersededServerTest {
     @Test
     void aServerForTheSameDocrootWithAnotherClasspathIsLeftRunning() throws IOException {
         writeZkXml(docroot, "<zk/>");
-        ManagedPreviewServer otherClasspath = service.serverFor(docroot, "other-classpath", aliveServer());
+        List<File> otherClasspath = List.of(new File("/other.jar"));
+        ManagedPreviewServer otherClasspathServer = service.serverFor(docroot, otherClasspath, aliveServer());
 
         writeZkXml(docroot, "<zk><desktop-config/></zk>");
         service.serverFor(docroot, CLASSPATH, aliveServer());
 
-        verify(otherClasspath, never()).destroy();
+        verify(otherClasspathServer, never()).destroy();
+    }
+
+    /** #120: a classpath {@code metainfo/zk/zk.xml}, like {@code WEB-INF/zk.xml}, is read once at launcher start. */
+    @Test
+    void aChangedClasspathConfigFileStartsANewServerAndStopsTheOldOne(@TempDir Path classes) throws IOException {
+        List<File> classpath = List.of(classes.toFile());
+        writeClasspathZkXml(classes, "<zk><config-name>a</config-name></zk>");
+        ManagedPreviewServer old = service.serverFor(docroot, classpath, aliveServer());
+
+        writeClasspathZkXml(classes, "<zk><config-name>changed</config-name></zk>");
+        ManagedPreviewServer replacement = aliveServer().get();
+        ManagedPreviewServer first = service.serverFor(docroot, classpath, () -> replacement);
+
+        assertSame(replacement, first, "the edited classpath zk.xml must get a new launcher");
+        verify(old, times(1)).destroy();
+        verify(replacement, never()).destroy();
+    }
+
+    /** A re-prepare after a build that changed no configuration file must keep the running launcher. */
+    @Test
+    void anUnchangedClasspathConfigFileKeepsTheRunningServer(@TempDir Path classes) throws IOException {
+        List<File> classpath = List.of(classes.toFile());
+        writeClasspathZkXml(classes, "<zk><config-name>a</config-name></zk>");
+        ManagedPreviewServer running = service.serverFor(docroot, classpath, aliveServer());
+
+        writeClasspathZkXml(classes, "<zk><config-name>a</config-name></zk>");
+        AtomicInteger starts = new AtomicInteger();
+        ManagedPreviewServer again = service.serverFor(docroot, classpath, () -> {
+            starts.incrementAndGet();
+            return aliveServer().get();
+        });
+
+        assertSame(running, again);
+        assertEquals(0, starts.get(), "a running server for the key must be reused without starting another");
+        verify(running, never()).destroy();
+    }
+
+    /**
+     * Adding {@code metainfo/} to an output root can change the root's own mtime, so the classpath
+     * signature moves along with the configuration files; the launcher of the old key must still stop.
+     */
+    @Test
+    void aConfigFileInANewFolderOfAClasspathDirectoryStopsTheOldServer(@TempDir Path classes) throws IOException {
+        List<File> classpath = List.of(classes.toFile());
+        Files.setLastModifiedTime(classes, BEFORE_THE_BUILD);
+        ManagedPreviewServer old = service.serverFor(docroot, classpath, aliveServer());
+
+        writeClasspathZkXml(classes, "<zk><config-name>a</config-name></zk>");
+        Files.setLastModifiedTime(classes, AFTER_THE_BUILD);
+        ManagedPreviewServer replacement = aliveServer().get();
+        ManagedPreviewServer first = service.serverFor(docroot, classpath, () -> replacement);
+
+        assertSame(replacement, first, "the new classpath zk.xml must get a new launcher");
+        verify(old, times(1)).destroy();
+    }
+
+    /** A rebuilt output root or a jar replaced in place moves only the classpath stamps. */
+    @Test
+    void aJarReplacedInPlaceStopsTheOldServer(@TempDir Path lib) throws IOException {
+        Path jar = Files.writeString(lib.resolve("zul.jar"), "a");
+        List<File> classpath = List.of(jar.toFile());
+        ManagedPreviewServer old = service.serverFor(docroot, classpath, aliveServer());
+
+        Files.writeString(jar, "replaced");
+        ManagedPreviewServer replacement = aliveServer().get();
+        ManagedPreviewServer first = service.serverFor(docroot, classpath, () -> replacement);
+
+        assertSame(replacement, first, "a replaced jar must get a new launcher");
+        verify(old, times(1)).destroy();
+    }
+
+    /**
+     * The first build creates the output root, so the classpath gains an entry. Its launcher is left
+     * running: a page in an excluded folder of the same docroot resolves another classpath, and two
+     * such panes would otherwise stop each other's launcher on every build.
+     */
+    @Test
+    void aClasspathThatGainsAnOutputRootLeavesTheOldServerRunning(@TempDir Path classes) throws IOException {
+        ManagedPreviewServer beforeTheFirstBuild = service.serverFor(docroot, CLASSPATH, aliveServer());
+
+        service.serverFor(docroot, List.of(classes.toFile()), aliveServer());
+
+        verify(beforeTheFirstBuild, never()).destroy();
+    }
+
+    /**
+     * Finding A of the #120 review: panes that show the stopped launcher get no other prepare (a jar
+     * replaced in place, a third tab), so the service must tell them, naming the launcher by its port,
+     * and not while it holds the lock {@link ZulPreviewServerService#dispose()} takes on the EDT.
+     */
+    @Test
+    void aStoppedServerIsAnnouncedByItsPortOutsideTheServiceLock() throws IOException {
+        writeZkXml(docroot, "<zk/>");
+        service.serverFor(docroot, CLASSPATH, aliveServerOn(OLD_PORT));
+
+        writeZkXml(docroot, "<zk><desktop-config/></zk>");
+        service.serverFor(docroot, CLASSPATH, aliveServerOn(NEW_PORT));
+
+        assertEquals(List.of(OLD_PORT), announcedPorts);
+        assertEquals(List.of(), announcedUnderTheLock);
+    }
+
+    /** A launcher that never reported a port is shown by no pane, so there is nothing to announce. */
+    @Test
+    void aStoppedServerWithoutAPortIsNotAnnounced() throws IOException {
+        writeZkXml(docroot, "<zk/>");
+        service.serverFor(docroot, CLASSPATH, aliveServer());
+
+        writeZkXml(docroot, "<zk><desktop-config/></zk>");
+        service.serverFor(docroot, CLASSPATH, aliveServerOn(NEW_PORT));
+
+        assertEquals(List.of(), announcedPorts);
+    }
+
+    @Test
+    void aStoppedServerThatFailedToStartIsNotAnnounced() throws IOException {
+        writeZkXml(docroot, "<zk/>");
+        service.serverFor(docroot, CLASSPATH,
+                () -> aliveServerWith(CompletableFuture.failedFuture(new IllegalStateException("no port"))));
+
+        writeZkXml(docroot, "<zk><desktop-config/></zk>");
+        service.serverFor(docroot, CLASSPATH, aliveServerOn(NEW_PORT));
+
+        assertEquals(List.of(), announcedPorts);
+    }
+
+    @Test
+    void aReusedServerAnnouncesNothing() throws IOException {
+        writeZkXml(docroot, "<zk/>");
+        service.serverFor(docroot, CLASSPATH, aliveServerOn(OLD_PORT));
+
+        service.serverFor(docroot, CLASSPATH, aliveServerOn(NEW_PORT));
+
+        assertEquals(List.of(), announcedPorts);
+    }
+
+    /** {@link ZulPreviewServerService#dispose()} takes the service lock on the EDT. */
+    @Test
+    void noClasspathEntryIsReadUnderTheServiceLock(@TempDir Path classes) {
+        List<String> readsUnderTheLock = new CopyOnWriteArrayList<>();
+        File recordingClasses = new File(classes.toString()) {
+            @Override
+            public boolean isDirectory() {
+                recordIfLocked("isDirectory");
+                return super.isDirectory();
+            }
+
+            @Override
+            public long length() {
+                recordIfLocked("length");
+                return super.length();
+            }
+
+            @Override
+            public long lastModified() {
+                recordIfLocked("lastModified");
+                return super.lastModified();
+            }
+
+            private void recordIfLocked(String read) {
+                if (Thread.holdsLock(service)) {
+                    readsUnderTheLock.add(read);
+                }
+            }
+        };
+
+        service.serverFor(docroot, List.of(recordingClasses), aliveServer());
+
+        assertEquals(List.of(), readsUnderTheLock);
+    }
+
+    /**
+     * A pane that read the classpath before a build changed it, and then started slowly, must not stop
+     * the server another pane registered after the build.
+     */
+    @Test
+    void aStartBeganBeforeAClasspathChangeCannotStopTheNewerServer(@TempDir Path classes) throws Exception {
+        List<File> classpath = List.of(classes.toFile());
+        Files.setLastModifiedTime(classes, BEFORE_THE_BUILD);
+        CountDownLatch starting = new CountDownLatch(1);
+        CountDownLatch finishStart = new CountDownLatch(1);
+        ManagedPreviewServer slowCandidate = aliveServer().get();
+        ExecutorService threads = Executors.newFixedThreadPool(2);
+        try {
+            Future<ManagedPreviewServer> slow = threads.submit(() -> service.serverFor(docroot, classpath, () -> {
+                starting.countDown();
+                await(finishStart);
+                return slowCandidate;
+            }));
+            assertTrue(starting.await(WAIT_SECONDS, TimeUnit.SECONDS), "the slow start never began");
+            Files.createDirectory(classes.resolve("built"));
+            Files.setLastModifiedTime(classes, AFTER_THE_BUILD);
+            ManagedPreviewServer newer = aliveServer().get();
+            ManagedPreviewServer fast = awaitDone(threads.submit(() -> service.serverFor(docroot, classpath,
+                    () -> newer)), "a start for the rebuilt classpath waited for the slow one");
+            finishStart.countDown();
+
+            assertSame(newer, fast);
+            assertSame(newer, awaitDone(slow, "the slow serverFor did not return"),
+                    "the slow pane must join the server of the rebuilt classpath");
+            verify(newer, never()).destroy();
+            verify(slowCandidate, times(1)).destroy();
+        } finally {
+            finishStart.countDown();
+            threads.shutdownNow();
+        }
     }
 
     /** A pane whose prepare finishes after the project closed must not leave a JVM nobody will stop. */
@@ -225,6 +452,111 @@ class SupersededServerTest {
         }
     }
 
+    /**
+     * A build that rewrites a classpath {@code metainfo/zk/zk.xml} while a launcher starts: the launcher
+     * may have read either content, so it must not be kept for the new one, where the re-prepare after
+     * the build would find it and only reload the page.
+     */
+    @Test
+    void aLauncherWhoseClasspathConfigFileChangedWhileItStartedIsNotKept(@TempDir Path classes) throws IOException {
+        List<File> classpath = List.of(classes.toFile());
+        writeClasspathZkXml(classes, "<zk><config-name>a</config-name></zk>");
+        StartRecorder start = new StartRecorder(
+                () -> writeClasspathZkXml(classes, "<zk><config-name>changed</config-name></zk>"));
+
+        ManagedPreviewServer first = service.serverFor(docroot, classpath, start);
+        ManagedPreviewServer next = service.serverFor(docroot, classpath, start);
+
+        assertNotSame(start.firstStarted(), next, "the launcher started before the change must not be reused");
+        verify(start.firstStarted(), times(1)).destroy();
+        assertSame(first, next);
+        assertEquals(2, start.count());
+    }
+
+    /** The same for a jar replaced in place while the launcher starts: only the classpath stamps move. */
+    @Test
+    void aLauncherWhoseJarWasReplacedWhileItStartedIsNotKept(@TempDir Path lib) throws IOException {
+        Path jar = Files.writeString(lib.resolve("zul.jar"), "a");
+        List<File> classpath = List.of(jar.toFile());
+        StartRecorder start = new StartRecorder(() -> Files.writeString(jar, "replaced"));
+
+        ManagedPreviewServer first = service.serverFor(docroot, classpath, start);
+        ManagedPreviewServer next = service.serverFor(docroot, classpath, start);
+
+        assertNotSame(start.firstStarted(), next,
+                "the launcher started before the jar was replaced must not be reused");
+        verify(start.firstStarted(), times(1)).destroy();
+        assertSame(first, next);
+        assertEquals(2, start.count());
+    }
+
+    /** Files that change during every start must not keep the pane starting launchers for ever. */
+    @Test
+    void filesThatChangeDuringEveryStartEndInAFailureAndLeaveNoLauncher() throws IOException {
+        writeZkXml(docroot, "<zk/>");
+        AtomicInteger saves = new AtomicInteger();
+        StartRecorder start = new StartRecorder(
+                () -> writeZkXml(docroot, "<zk><!-- save " + saves.incrementAndGet() + " --></zk>"));
+        start.changeOnEveryStart();
+
+        ManagedPreviewServer server = service.serverFor(docroot, CLASSPATH, start);
+
+        assertTrue(server.portFuture().isCompletedExceptionally(), "the pane must get a failure, not a stale server");
+        assertEquals(ZulPreviewServerService.START_ATTEMPTS, start.count());
+        start.started().forEach(candidate -> verify(candidate, times(1)).destroy());
+    }
+
+    /** A start that changes the launcher's files before it returns, as a build during the fork would. */
+    private static final class StartRecorder implements Supplier<ManagedPreviewServer> {
+
+        private final FileChange change;
+        private final List<ManagedPreviewServer> started = new CopyOnWriteArrayList<>();
+        private boolean changeOnEveryStart;
+
+        StartRecorder(FileChange change) {
+            this.change = change;
+        }
+
+        void changeOnEveryStart() {
+            changeOnEveryStart = true;
+        }
+
+        @Override
+        public ManagedPreviewServer get() {
+            ManagedPreviewServer server = aliveServer().get();
+            if (started.isEmpty() || changeOnEveryStart) {
+                applyChange();
+            }
+            started.add(server);
+            return server;
+        }
+
+        private void applyChange() {
+            try {
+                change.apply();
+            } catch (IOException e) {
+                throw new UncheckedIOException("could not change the launcher's files during a start", e);
+            }
+        }
+
+        ManagedPreviewServer firstStarted() {
+            return started.get(0);
+        }
+
+        List<ManagedPreviewServer> started() {
+            return started;
+        }
+
+        int count() {
+            return started.size();
+        }
+    }
+
+    @FunctionalInterface
+    private interface FileChange {
+        void apply() throws IOException;
+    }
+
     /** Waits for another test thread; a timeout lets the caller go on, and its assertions then fail. */
     private static void await(CountDownLatch latch) {
         try {
@@ -244,12 +576,43 @@ class SupersededServerTest {
         }
     }
 
-    private static Supplier<ManagedPreviewServer> aliveServer() {
-        return () -> {
-            ManagedPreviewServer server = mock(ManagedPreviewServer.class);
-            when(server.isAlive()).thenReturn(true);
-            return server;
+    /** A project whose message bus records every announced stop, and whether the service lock was held. */
+    private Project projectRecordingStops() {
+        PreviewServerStoppedListener recorder = port -> {
+            announcedPorts.add(port);
+            if (Thread.holdsLock(service)) {
+                announcedUnderTheLock.add(port);
+            }
         };
+        MessageBus bus = mock(MessageBus.class);
+        when(bus.syncPublisher(PreviewServerStoppedListener.TOPIC)).thenReturn(recorder);
+        Project project = mock(Project.class);
+        when(project.getMessageBus()).thenReturn(bus);
+        return project;
+    }
+
+    /** A launcher still starting: it has not reported a port. */
+    private static Supplier<ManagedPreviewServer> aliveServer() {
+        return () -> aliveServerWith(new CompletableFuture<>());
+    }
+
+    private static Supplier<ManagedPreviewServer> aliveServerOn(int port) {
+        return () -> aliveServerWith(CompletableFuture.completedFuture(port));
+    }
+
+    private static ManagedPreviewServer aliveServerWith(CompletableFuture<Integer> port) {
+        ManagedPreviewServer server = mock(ManagedPreviewServer.class);
+        when(server.isAlive()).thenReturn(true);
+        when(server.portFuture()).thenReturn(port);
+        return server;
+    }
+
+    /** Rewrites the file in place: {@code metainfo/zk} already exists after the first call, so the classes
+     * root itself, which the classpath signature hashes, is left as it was. */
+    private static void writeClasspathZkXml(Path classes, String content) throws IOException {
+        Path zkXml = classes.resolve("metainfo/zk/zk.xml");
+        Files.createDirectories(zkXml.getParent());
+        Files.writeString(zkXml, content, StandardCharsets.UTF_8);
     }
 
     private static void writeZkXml(Path docroot, String content) throws IOException {

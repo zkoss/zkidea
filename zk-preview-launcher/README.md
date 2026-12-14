@@ -76,11 +76,9 @@ value may be empty or start with a dash.
 |---|---|---|
 | `0` | `--help` / `-h` | the usage text on stdout |
 | `2` | a usage error, as above | the usage text, then a last line `error: <reason>`, on stderr; nothing on stdout |
-| `1` | any other startup failure, such as no ZK core jar or an unreadable `--classpath-file` | a stack trace on stderr |
+| `1` | any other startup failure, such as no ZK core jar, an unreadable `--classpath-file` or a `--port` already in use | a stack trace, then a last line `error: <reason>`, on stderr, where the reason is the failure's class and the first line of its message |
 
-No error case prints `PREVIEW_PORT=`. One startup failure does not exit: when `--port` is already
-taken, the `BindException` is printed but a non-daemon thread started before the bind keeps the
-process alive, so time out waiting for the port line rather than waiting for an exit. The reason is the **last** stderr line so that a caller
+No error case prints `PREVIEW_PORT=`. The reason is the **last** stderr line so that a caller
 keeping only the tail of stderr, as the IntelliJ plugin does, still sees it.
 
 **Endpoints:**

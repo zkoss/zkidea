@@ -17,12 +17,17 @@ import java.util.jar.JarOutputStream;
 import static org.junit.jupiter.api.Assertions.*;
 
 /**
- * #116: what {@link ScopedZkClassLoader} hands ZK for {@code metainfo/zk/zk.xml}, without starting
- * ZK. {@code ProjectZkXmlTest} T12 covers the same through a real render.
+ * #116, #118: what {@link ScopedZkClassLoader} hands ZK for {@code metainfo/zk/zk.xml},
+ * {@code config.xml} and {@code lang-addon.xml}, without starting ZK. {@code ProjectZkXmlTest} T12
+ * and T13 cover the same through a real render.
  */
 class ScopedZkClassLoaderZkXmlTest {
 
     private static final String ZK_XML = "metainfo/zk/zk.xml";
+
+    private static final String CONFIG_XML = "metainfo/zk/config.xml";
+
+    private static final String LANG_ADDON = "metainfo/zk/lang-addon.xml";
 
     private static final String LISTENER = "<listener><listener-class>org.example.Listener</listener-class></listener>";
 
@@ -75,15 +80,61 @@ class ScopedZkClassLoaderZkXmlTest {
         }
     }
 
+    /** {@code lang.xml} is out of #118's scope: it passes unchanged, like every other resource. */
     @Test
     void otherResourcesAreUntouched(@TempDir Path temp) throws Exception {
         Path classes = directoryWithZkXml(temp.resolve("classes"), NAMED_WITH_LISTENER);
-        Path configXml = classes.resolve("metainfo/zk/config.xml");
-        Files.writeString(configXml, "<config>" + LISTENER + "</config>");
+        Path langXml = classes.resolve("metainfo/zk/lang.xml");
+        Files.writeString(langXml, "<language><language-name>probe</language-name></language>");
 
         try (ScopedZkClassLoader loader = loader(classes)) {
-            assertEquals(configXml.toUri().toURL().toExternalForm(),
-                    loader.getResource("metainfo/zk/config.xml").toExternalForm());
+            assertEquals(langXml.toUri().toURL().toExternalForm(),
+                    loader.getResource("metainfo/zk/lang.xml").toExternalForm());
+        }
+    }
+
+    /** #118: a directory's {@code config.xml} gets the {@code zk.xml} filter; a jar's passes. */
+    @Test
+    void directoryConfigXmlIsReplacedByItsFilteredCopyAndJarConfigXmlPasses(@TempDir Path temp) throws Exception {
+        String configXml = "<config><config-name>probe</config-name>" + LISTENER + "</config>";
+        Path jar = jarWith(temp.resolve("dep.jar"), CONFIG_XML, configXml);
+        Path classes = directoryWith(temp.resolve("classes"), CONFIG_XML, configXml);
+
+        try (ScopedZkClassLoader loader = loader(jar, classes)) {
+            List<URL> found = Collections.list(loader.getResources(CONFIG_XML));
+
+            assertEquals(2, found.size(), () -> "" + found);
+            assertEquals("jar:" + jar.toUri().toURL() + "!/" + CONFIG_XML, found.get(0).toExternalForm());
+            String filtered = read(found.get(1));
+            assertTrue(filtered.contains("<config-name>probe</config-name>"), filtered);
+            assertFalse(filtered.contains("listener"), filtered);
+        }
+        try (ScopedZkClassLoader directoryOnly = loader(classes)) {
+            assertFalse(read(directoryOnly.getResource(CONFIG_XML)).contains("listener"));
+        }
+    }
+
+    /** #118: a directory's {@code lang-addon.xml} keeps its components, not its message loader. */
+    @Test
+    void directoryLangAddonIsReplacedByItsFilteredCopyAndJarLangAddonPasses(@TempDir Path temp) throws Exception {
+        String langAddon = "<language-addon><addon-name>probe</addon-name><language-name>xul/html</language-name>"
+                + "<message-loader-class>org.example.Loader</message-loader-class>"
+                + "<component><component-name>probebox</component-name><extends>div</extends></component>"
+                + "</language-addon>";
+        Path jar = jarWith(temp.resolve("dep.jar"), LANG_ADDON, langAddon);
+        Path classes = directoryWith(temp.resolve("classes"), LANG_ADDON, langAddon);
+
+        try (ScopedZkClassLoader loader = loader(jar, classes)) {
+            List<URL> found = Collections.list(loader.getResources(LANG_ADDON));
+
+            assertEquals(2, found.size(), () -> "" + found);
+            assertEquals("jar:" + jar.toUri().toURL() + "!/" + LANG_ADDON, found.get(0).toExternalForm());
+            String filtered = read(found.get(1));
+            assertTrue(filtered.contains("<component-name>probebox</component-name>"), filtered);
+            assertFalse(filtered.contains("message-loader-class"), filtered);
+        }
+        try (ScopedZkClassLoader directoryOnly = loader(classes)) {
+            assertFalse(read(directoryOnly.getResource(LANG_ADDON)).contains("message-loader-class"));
         }
     }
 
@@ -103,15 +154,23 @@ class ScopedZkClassLoaderZkXmlTest {
     }
 
     private static Path directoryWithZkXml(Path classes, String content) throws Exception {
-        Path file = classes.resolve(ZK_XML);
+        return directoryWith(classes, ZK_XML, content);
+    }
+
+    private static Path directoryWith(Path classes, String resource, String content) throws Exception {
+        Path file = classes.resolve(resource);
         Files.createDirectories(file.getParent());
         Files.writeString(file, content, StandardCharsets.UTF_8);
         return classes;
     }
 
     private static Path jarWithZkXml(Path jar, String content) throws Exception {
+        return jarWith(jar, ZK_XML, content);
+    }
+
+    private static Path jarWith(Path jar, String resource, String content) throws Exception {
         try (JarOutputStream out = new JarOutputStream(Files.newOutputStream(jar))) {
-            out.putNextEntry(new JarEntry(ZK_XML));
+            out.putNextEntry(new JarEntry(resource));
             out.write(content.getBytes(StandardCharsets.UTF_8));
             out.closeEntry();
         }

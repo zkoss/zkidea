@@ -59,6 +59,15 @@ learn a new test or verification lesson, add it to the matching section.
   - A probe `metainfo/zk/zk.xml` on the classpath needs `<config-name>` and `<depends>zul</depends>`,
     and the file must come after `zul`; otherwise ZK's theme setup fails with a null `ThemeResolver`.
     A directory probe without a `<config-name>` is now dropped by the launcher instead.
+  - A directory probe `metainfo/zk/config.xml` gets the same filter, and a directory
+    `metainfo/zk/lang-addon.xml` keeps only its identity, components, client resources, look-only
+    library properties and `<zscript>` (#118).
+    A probe message loader therefore never loads; package such a probe in a jar to reach ZK unfiltered.
+    The isolated render of a canary composer applied by a definition passes whether or not the filter
+    works, so pair it with a controllers-on control in which the tracker records the composer
+    (`ProjectZkXmlTest.projectLangAddonComponentComposerIsNotLoaded`). On the red run the message loader's
+    `ClassNotFoundException` aborts the whole add-on, so the page fails on the unknown component too;
+    assert the tracker in the same `assertAll` so the failure names the canary class.
 - **Failure paths need the canary tracker.** A test that expects a render failure must pass
   `new ForbiddenLoadTracker(List.of("org.zkoss.zkpreview.testcanary."))`, as `StructuredFailureTest`
   does. With a null tracker, the canary class loads from the parent classloader and
@@ -119,6 +128,16 @@ learn a new test or verification lesson, add it to the matching section.
   loaded in this JVM. Fixture code that reads directories under `src/test/testData` must refresh them after
   loading every child (`ZkSchemaLibraries.allowAccess` does this). When a test fails only on fixture files
   you just added to an existing directory, suspect the VFS before the code.
+- **Adding a child to a classpath directory changes that directory's own size and mtime.**
+  `ZkClasspathFilter.signature` hashes each launcher-classpath entry's path, size and mtime, so a
+  server-key test that creates `classes/metainfo/zk/zk.xml` in an empty `classes` directory changes the
+  key through the signature, and passes for the wrong reason before any fingerprint code exists (#120).
+  Create the folders first, then take the "before" key, then write the file
+  (`PreviewServerKeyTest.createConfigDirectory`).
+- **To prove a file is not read under a lock, hand the code a recording `File`.** Where an API takes
+  `List<File>`, pass a `File` subclass whose `length()`, `lastModified()` and `isDirectory()` record
+  `Thread.holdsLock(lock)`; no threads or timing are needed
+  (`SupersededServerTest.noClasspathEntryIsReadUnderTheServiceLock`, #120).
 - **A same-length rewrite within one second is invisible to the VFS.** A fixture test that rewrote `lang.xml`
   with a same-length version string saw no change event, so the cached value was never dropped. Change the
   file length or force a refresh in the test. Also, do not cache a result that failed because of I/O (for

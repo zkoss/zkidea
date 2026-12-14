@@ -336,6 +336,19 @@ class ProjectZkXmlOverlayTest {
         assertEquals("/css/a.css", text(filtered, "/zk/desktop-config/theme-uri"));
     }
 
+    /** #118: a {@code config.xml} gets the same filter; ZK ignores its root's name. */
+    @Test
+    void classpathConfigXmlGetsTheSameFilter() throws Exception {
+        String filtered = ProjectZkXmlOverlay.filterClasspathFile("/project/target/classes/metainfo/zk/config.xml",
+                ("<config><config-name>probe</config-name>"
+                        + "<listener><listener-class>org.example.Listener</listener-class></listener>"
+                        + "<version><version-class>org.example.Version</version-class></version>"
+                        + "<device-config><device-type>ajax</device-type><embed>e</embed></device-config>"
+                        + "</config>").getBytes(StandardCharsets.UTF_8)).xml().orElseThrow();
+
+        assertEquals(List.of("config-name", "device-config"), topLevelNames(filtered), filtered);
+    }
+
     @Test
     void webInfFileStillDropsConfigNameAndDepends() throws Exception {
         String filtered = filteredXml("<zk><config-name>probe</config-name><depends>zul</depends></zk>");
@@ -354,7 +367,7 @@ class ProjectZkXmlOverlayTest {
             "<zk><config-name><b>probe</b></config-name></zk>",
             "<zk xmlns:x=\"urn:example\"><x:config-name>probe</x:config-name></zk>"})
     void classpathFileWithoutAConfigNameIsDroppedWithAWarning(String project) {
-        ProjectZkXmlOverlay.FilteredClasspathZkXml filtered = filterClasspath(project);
+        ProjectZkXmlOverlay.FilteredClasspathFile filtered = filterClasspath(project);
 
         assertTrue(filtered.xml().isEmpty(), () -> "expected the file to be dropped: " + filtered.xml());
         assertWarningNamesTheClasspathFile(filtered, "config-name");
@@ -362,7 +375,7 @@ class ProjectZkXmlOverlayTest {
 
     @Test
     void unparseableClasspathFileIsDroppedWithAWarning() {
-        ProjectZkXmlOverlay.FilteredClasspathZkXml filtered =
+        ProjectZkXmlOverlay.FilteredClasspathFile filtered =
                 filterClasspath("<zk><config-name>probe</config-name><desktop-config></zk>");
 
         assertTrue(filtered.xml().isEmpty(), () -> "expected the file to be dropped: " + filtered.xml());
@@ -371,7 +384,7 @@ class ProjectZkXmlOverlayTest {
 
     @Test
     void xml11ClasspathFileIsDroppedWithAWarning() {
-        ProjectZkXmlOverlay.FilteredClasspathZkXml filtered =
+        ProjectZkXmlOverlay.FilteredClasspathFile filtered =
                 filterClasspath("<?xml version=\"1.1\"?><zk><config-name>probe</config-name></zk>");
 
         assertTrue(filtered.xml().isEmpty(), () -> "expected the file to be dropped: " + filtered.xml());
@@ -380,7 +393,7 @@ class ProjectZkXmlOverlayTest {
 
     @Test
     void settingZkWouldRejectInAClasspathFileIsReportedUnderThatFile() throws Exception {
-        ProjectZkXmlOverlay.FilteredClasspathZkXml filtered = filterClasspath("<zk><config-name>probe</config-name>"
+        ProjectZkXmlOverlay.FilteredClasspathFile filtered = filterClasspath("<zk><config-name>probe</config-name>"
                 + "<device-config><embed>no device type</embed></device-config></zk>");
 
         assertEquals(List.of("config-name"), topLevelNames(filtered.xml().orElseThrow()));
@@ -416,7 +429,7 @@ class ProjectZkXmlOverlayTest {
         assertEquals("x", text(classpath, "/zk/device-config/embed"));
     }
 
-    private static void assertWarningNamesTheClasspathFile(ProjectZkXmlOverlay.FilteredClasspathZkXml filtered,
+    private static void assertWarningNamesTheClasspathFile(ProjectZkXmlOverlay.FilteredClasspathFile filtered,
             String problem) {
         String warning = filtered.warning().orElseThrow(() -> new AssertionError("expected a warning"));
         assertTrue(warning.contains(CLASSPATH_SOURCE), warning);
@@ -424,7 +437,7 @@ class ProjectZkXmlOverlayTest {
         assertFalse(warning.contains("WEB-INF"), warning);
     }
 
-    private static ProjectZkXmlOverlay.FilteredClasspathZkXml filterClasspath(String project) {
+    private static ProjectZkXmlOverlay.FilteredClasspathFile filterClasspath(String project) {
         return ProjectZkXmlOverlay.filterClasspathFile(CLASSPATH_SOURCE, project.getBytes(StandardCharsets.UTF_8));
     }
 

@@ -17,6 +17,13 @@ normal ZUL text editor, the right pane shows the **actual HTML that ZK's own eng
 the page's first paint**, refreshed on save. The render runs in a separate helper JVM that drives
 the *project's own ZK jars* and never instantiates the project's ViewModels or Composers.
 
+**Guiding principle.** The preview exists to show how a page renders at the lowest cost to the
+user. Anything the helper JVM would load or run that does not serve that goal, or works against it,
+is excluded as far as possible: this is why controllers do not run by default. Some UI logic lives
+in controllers, so the launcher can run them on request (`--isolation off`, with a per-render
+budget; see `ControllerPolicy`). Technical decisions about what the preview loads, keeps or keeps
+running follow this principle.
+
 ---
 
 ## 2. Functional specification
@@ -107,7 +114,7 @@ explanatory message with a "Report on GitHub" link (see FR-19).
   docroot — i.e. the page's real production URL.
 
 ### 2.4 Helper-JVM lifecycle
-- **FR-10 (spawn)** For each distinct `(docroot, classpath-signature)` pair a single
+- **FR-10 (spawn)** For each distinct server key (FR-11) a single
   `zk-preview-launcher.jar` process is spawned via `GeneralCommandLine` +
   `KillableProcessHandler`:
   `java -jar zk-preview-launcher.jar --classpath-file <file> --webapp <docroot> --port 0 --parent-pid <pid> --report-*`.
@@ -129,10 +136,23 @@ explanatory message with a "Report on GitHub" link (see FR-19).
   launcher's target instead of gating was considered and rejected: it only moves the cliff, since a
   project on a JDK 8 SDK (still common for ZK 9.x) would break identically.
   — `resolveJavaExecutable` / `canRunLauncherJar`
-- **FR-11 (sharing)** One helper JVM per `(docroot, classpath-signature)` pair, shared by every
-  open preview tab that resolves to the same pair; kept alive for the whole project session.
-  Classpath `signature()` = SHA-256 over each jar's path+size+mtime, so a dependency change forces
-  a new server.
+- **FR-11 (sharing)** One helper JVM per server key, shared by every open preview tab that resolves
+  to the same key; kept alive for the whole project session (L-8). The key
+  (`ZulPreviewServerService.ServerKey`) has three parts:
+  - the docroot;
+  - the launcher classpath: its entries, and the `signature()`, SHA-256 over each entry's
+    path+size+mtime, so a dependency change forces a new server;
+  - a fingerprint of the configuration files ZK reads once, at launcher start: the docroot's
+    `WEB-INF/zk.xml` (#81) and `metainfo/zk/zk.xml`, `config.xml` and `lang-addon.xml` under each
+    directory of the launcher classpath (#120). It hashes each file's path and content, or that the
+    file is absent. A jar's copies are not in it; a changed jar moves the signature instead.
+
+  The classpath is read before the service lock is taken (`serverFor`), because `dispose()` takes
+  that lock on the EDT; only the fingerprint is read inside it. The key is read again once the
+  launcher process is forked; a launcher whose key changed in between is destroyed before any pane
+  gets it, and the service starts again; after three starts in all the pane shows an error. A new key with the same docroot and
+  the same classpath entries stops the running launcher of the old key, whether the fingerprint or
+  only the signature moved (FR-25, L-8).
 - **FR-12 (teardown)** Closing a tab disposes only that editor's resources (browser, listeners,
   refresh queue) via `Disposer` parenting; the shared server keeps running. Closing the project
   (`ZulPreviewServerService.dispose()`) kills **every** spawned process — no orphan JVMs.
@@ -154,7 +174,10 @@ explanatory message with a "Report on GitHub" link (see FR-19).
   The command line is parsed strictly by `CommandLine`, one table of flags that also generates the
   `--help` text: an unknown flag, a missing value, a malformed value or a missing required flag
   exits `2` with the usage and a last stderr line `error: <reason>`, before `PREVIEW_PORT=` is
-  printed. The full contract is in `zk-preview-launcher/README.md` ("CLI contract").
+  printed. Any other startup failure, a `--port` already in use included, exits `1` with a stack
+  trace and the same last `error: <reason>` line, the reason being the failure's class and the first
+  line of its message (a ZK `UiException` with a locator spans several lines); `Main` calls `System.exit` because the non-daemon
+  threads the ZK EE evaluation jars start while booting would otherwise keep the JVM alive (#139). The full contract is in `zk-preview-launcher/README.md` ("CLI contract").
   The rendered page's canvas is white: `PreviewHttpServer.withCanvasBackground` inserts
   `<style>html{background:#fff}</style>` as the first child of `<head>`. Why: ZK's layout output sets no
   background on the root elements (top-level rules are only `html{line-height:normal;…}` and
@@ -247,9 +270,9 @@ explanatory message with a "Report on GitHub" link (see FR-19).
 ### 2.6 Refresh
 - **FR-19** A `MergingUpdateQueue`-debounced (300 ms) `BulkFileListener` reloads the browser on VFS
   **content-change** events, i.e. after the file is **saved to disk**. Unsaved in-editor edits do
-  not refresh. The reload is `CefBrowser.reload()`, **not** `loadURL(previewUrl)` — the URL is fixed
-  for the editor's lifetime, so the latter was a same-URL navigation, which Chromium may answer from
-  its own cache (see FR-19a).
+  not refresh. The reload is `CefBrowser.reload()`, **not** `loadURL(previewUrl)` — the URL changes
+  only when the preview moves to a new launcher (FR-25), so between such moves the latter was a
+  same-URL navigation, which Chromium may answer from its own cache (see FR-19a).
 - **FR-19a (a refresh must show the current file — three caches, all defeated)** "Refresh on save
   only" makes any stale layer *permanent*: nothing later arrives to correct the pane, so every cache
   between the file on disk and the painted pixels has to be disarmed. Each of the three below
@@ -372,18 +395,79 @@ a survey of ZK's `ConfigParser`, `Devices` and every library-property reader (ZK
     with the project, and a project file ZK's parser rejects is logged and skipped without taking
     the hooks along.
   - A classpath `metainfo/zk/zk.xml` from a project directory (a compiled-output or resource root,
-    FR-7) gets the FR-26 filter too (#116). ZK finds these files through the thread context class
+    FR-7) gets the FR-26 filter too (#116), and so does a project directory's
+    `metainfo/zk/config.xml` (#118). ZK finds these files through the thread context class
     loader, `ScopedZkClassLoader`, which hands ZK a filtered temp copy (`ClasspathZkXml`) in place
     of each one with a `file:` URL (checked with `javap` on ZK 8.0.5 and 9.6.0: `ClassLocator`
     enumerates through the context loader's `getResources`). One inside a jar, ZK's own included,
-    passes unchanged.
+    passes unchanged. `config.xml` shares the `zk.xml` format: ZK 10's
+    `ConfigParser.parseConfigXml` ignores the root's name and reads each kept element with the
+    sub-parser `zk.xml` uses (`Devices.add`, `parseSystemConfig`, `parseClientConfig`,
+    `parseLibProperty`); it never reads `<desktop-config>` there, so that one is kept but inert.
+  - A project directory's `metainfo/zk/lang-addon.xml` gets its own allow-list (#118,
+    `ProjectLangAddonOverlay`), through the same loader: its `<addon-name>`, `<language-name>`,
+    `<depends>`, each `<component>` with its whole subtree, `<component-extends-language>` (it only
+    names a language definition ZK looks up), `<javascript>`, `<javascript-module>`,
+    `<stylesheet>`, `<zscript>` (it runs only on a page whose own zscript runs; see the residual
+    risks below), and each `<library-property>` FR-26 keeps from a `zk.xml`: the same keys and the
+    same shape check, through the same code (`ProjectZkXmlOverlay.keptLibraryProperty`). ZK reads
+    it with the parser it uses for `zk.xml` (`DefinitionLoaders.parseLang` calls
+    `ConfigParser.parseLibProperty`; checked with `javap` on 9.6.6 and 10.1.0-jakarta-Eval), and a
+    malformed one would throw there and cost the rest of the add-on, its components included.
+    Everything else is dropped: `<message-loader-class>` (instantiated while ZK loads the add-on),
+    `<version>` (its `version-class` is initialised), any other `<library-property>`,
+    `<system-property>`, the template, `renderer-class`, `dynamic-tag` and `strict`
+    elements, and the file's processing instructions (a `<?taglib?>`). A file without a non-empty
+    `<addon-name>` is left out with a `[zk-preview]` stderr line, like a classpath `zk.xml` without
+    `<config-name>`; FR-28's parse rules apply. A `<component>` without a non-empty
+    `<component-name>` is dropped the same way and the rest of the file kept: in an add-on without
+    `<depends>`, ZK's `ClassLocator.checkCompDenpendency` reads every component's name while it
+    orders the add-ons, outside any try in `DefinitionLoaders.load0`, so the null name aborts every
+    classpath add-on, ZK's own included. Measured with `ProjectZkXmlTest` T13: on 10.1.0-jakarta the
+    `NullPointerException` failed the bootstrap; on 9.6.0.2, which has the same method (`javap`),
+    the page then failed on the project's undefined component.
+    A `<zscript>` whose `language` attribute is present but empty is dropped the same way:
+    `DefinitionLoaders.parseLang` throws on it (a blank or absent one passes, so both are kept),
+    and it parses `<zscript>` before `<component>`, so the add-on's components would be lost.
+    `ProjectZkXmlTest` T13 checks that the components still render. These are the only shapes
+    checked in a `lang-addon.xml`: `<addon-name>`, `<component-name>`, each kept
+    `<library-property>` (FR-26's shape check) and the zscript `language`. Other kept elements in a
+    shape ZK's parser throws on, such as a `<stylesheet>` with neither `href` nor content or a
+    `<javascript-module>` without `name` or `version`, are passed through as in a real ZK app, where
+    `DefinitionLoaders` logs the error and loses the rest of that add-on; FR-28's drop rule covers
+    only the checked shapes here.
+    A component's `<component-apply>` composer is resolved at render time through the isolation
+    hooks' `UiFactory`, so while isolation is on it does not run either. `metainfo/zk/lang.xml` is not filtered.
   - After bootstrap the engine checks that ZK registered the hooks' `PreviewUiFactory` and refuses
-    to start otherwise. A `metainfo/zk/zk.xml` inside a dependency jar or a
-    `metainfo/zk/config.xml` is still applied unfiltered, and a library property set there
-    outranks the system property, so it can move the config path; the check turns that into a
-    failed launch instead of a render without isolation.
+    to start otherwise. A `metainfo/zk/zk.xml` or `metainfo/zk/config.xml` inside a dependency
+    jar is still applied unfiltered, and a library property set there outranks the system
+    property, so it can move the config path; the check turns that into a failed launch instead of
+    a render without isolation.
+  - **Read once, followed by the open pane (#81, #120).** ZK reads `WEB-INF/zk.xml` and the
+    project directories' classpath files once, when the launcher starts, so an edit shows only in a
+    new launcher. The pane follows every file in the server key's fingerprint (FR-11), existing or
+    not: a write, create, delete, rename, move or copy of the file or of a directory above it
+    prepares the preview again. So does every build the IDE runs (Build Project, Build Module,
+    Rebuild, and the build before a run, debug or test configuration; `ProjectTaskListener.finished`,
+    whatever its outcome), because a build need not refresh the VFS under its output roots. A goal
+    run from the Maven tool window probably sends no such event (not checked). A pane that has not
+    prepared yet (never shown, #73) ignores builds. A re-prepare with unchanged files and classpath
+    entries reuses the running launcher and reloads the page, after a build too: a page that named
+    a class the build has only now compiled then renders (inferred: `ScopedZkClassLoader` keeps no
+    record of a class it did not find). A changed file or classpath entry gives a new key and a new
+    launcher, whose page the pane loads, and stops the launcher of the old key (FR-11, L-8).
+  - **Which copy applies.** A project usually holds two copies of such a file: the source in a
+    resource root and the built copy in the output root. ZK keeps one file per `<config-name>`
+    (per `<addon-name>` for `lang-addon.xml`): the one its class loader lists last
+    (`ClassLocator.getDependentXMLResources`). The resource roots come after the output roots on
+    the launcher classpath (FR-7), so a saved source copy applies at once, before any build.
+    Measured for `zk.xml` and `config.xml` on ZK 9.6.0.2 and 10.1.0-jakarta (`ProjectZkXmlTest`
+    T12) and with the packaged launcher on a copy of `manual-test-springboot` given a
+    `metainfo/zk/zk.xml`; for `lang-addon.xml` inferred,
+    since `DefinitionLoaders` reads it through the same method.
 - **FR-26 (allow-list)** Kept, everything else dropped, in `WEB-INF/zk.xml` and in a project
-  directory's classpath `metainfo/zk/zk.xml` alike:
+  directory's classpath `metainfo/zk/zk.xml` and `metainfo/zk/config.xml` alike (a
+  `lang-addon.xml` has its own list, FR-25, and keeps library properties by this one):
   - **Elements:** `desktop-config/theme-uri`, `desktop-config/disable-theme-uri`,
     `device-config/device-type` + `embed`, `client-config/data-handler`,
     `system-config/label-location`.
@@ -408,7 +492,8 @@ a survey of ZK's `ConfigParser`, `Devices` and every library-property reader (ZK
     `org.zkoss.util.resource.LabelLoader.class`, `org.zkoss.bind.appConverters`), as do every
     `*-class` element, `<listener>`, `<error-page>` (its `exception-type`), `<device-class>`,
     `<xel-config>`, `<zscript-config>` and `<language-config>` (a lang-addon can load component,
-    renderer and message-loader classes and carries its own unfiltered properties). Any of them
+    renderer and message-loader classes and carries its own library properties; a project
+    directory's classpath `lang-addon.xml` is filtered since #118, FR-25). Any of them
     would run project code behind the isolation hooks. That is why the list is an allow-list: a
     deny-list misses keys, and `<FQCN>.mold` alone has no fixed set.
   - *It would bypass the filter.* `<system-property>` reaches every library property, because
@@ -435,6 +520,36 @@ a survey of ZK's `ConfigParser`, `Devices` and every library-property reader (ZK
   into the page. The isolation guarantee covers the JVM only, so this does not break it, but that
   script runs in the preview pane like any page script. A `theme-uri` may use `~./` and EL; both
   read data (CSS from the classpath), not code.
+- **Residual risks of the kept `lang-addon.xml` part (#118).**
+  - A kept `<javascript package>` or a component's `widget-class` makes the pane fetch the
+    project's `.wpd` for that package, and a `.wpd`'s `<function>` can call Java (the route FR-27
+    cites for `org.zkoss.web.util.resource.dir`).
+  - A kept `<component-class>` is loaded while ZK loads the add-on. ZK 10 loads it without
+    initialising it (`Classes.forNameByThread(name, false)`, ZK-5257); ZK 9.6 calls the
+    one-argument `forNameByThread`, which is `Class.forName(name, true, loader)`, so there the
+    class's static initialiser runs at bootstrap (checked with `javap` on 9.6.0.2, 9.6.6 and 9.6.7;
+    10.0.0 and 10.1.0-jakarta-Eval pass `false`). Rendering a page that uses the component runs
+    its code anyway, as for `use=` (§6).
+  - A kept `<component>` can name an existing component, so project code runs at render on a page
+    that names no project class. It can set a class-name property on a stock component (an
+    `itemRenderer` on `listbox`, a `rowRenderer` on `grid`, which ZK instantiates with
+    `Classes.newInstanceByThread` when it applies the property), or redefine a stock component with
+    a project `<component-class>`. Like `use=`, this runs at render time, not at bootstrap, and is
+    accepted on the same terms (§6). `ProjectZkXmlTest` T13 redefines `div` with a canary class: on
+    9.6.0.2 and 10.1.0-jakarta, ZK asks for the class while it loads the add-on and again when it
+    renders a page that holds only `<div/>`.
+  - A kept `<zscript>` runs when a page whose own zscript runs renders, like `use=`, and is
+    accepted on the same terms (§6): such a page can already run any code. ZK keeps it as the
+    init script of its zscript language (Java unless its `language` attribute names another) and
+    runs it when a page creates its interpreter for that language (`PageImpl.getInterpreter`),
+    not at bootstrap and not on a page without zscript in that language. Measured on
+    9.6.6 and 10.1.0-jakarta-Eval: it ran neither after bootstrap nor on a page with only EL and a
+    binding, once on a page with a `<zscript>` block, and not again when the first page was rendered
+    once more. `ProjectZkXmlTest` T13 checks this with the probe in a project directory; a one-off
+    run with the same probe in a jar, which reaches ZK unfiltered, gave the same result before the
+    filter kept `<zscript>`. Inferred from ZK's source, not measured: it runs once per rendered page whose zscript
+    runs, and an `each-time="true"` one each time that page's interpreter runs a script
+    (`GenericInterpreter`).
 
 ---
 
@@ -502,16 +617,31 @@ resolved and is kept here only so the ID does not get reused.
 
 ### 4.3 Behavior / lifecycle
 - **L-8 Idle JVMs.** One helper JVM per distinct `(docroot, classpath)` pair stays alive until the
-  project closes (no idle timeout). The exception is a saved `WEB-INF/zk.xml`: the launcher that
-  read the old file is stopped when a preview asks for one that reads the new file.
+  project closes (no idle timeout). The exception is a new key for the same docroot and the same
+  classpath entries (FR-11): a changed configuration file (FR-25), or an entry changed on disk -- a
+  build that adds or removes a direct child of an output root (the first `metainfo/` folder, a
+  Rebuild that recreates the root) changes the root's own size and mtime, and a jar can be replaced
+  in place. The launcher of the old key is stopped when a preview asks for the new one. Its port
+  then goes out on `PreviewServerStoppedListener.TOPIC`, and every open pane showing that launcher
+  prepares again: a jar replaced in place, or a tab opened after the change, would otherwise leave
+  other panes on a page whose server is gone.
+  A classpath that gained or lost an entry keeps the old launcher until the project closes: the
+  first build, which creates the output root, or a dependency change. Stopping on the docroot alone
+  would cover those too, but a `.zul` in an excluded folder of the docroot resolves the project's
+  classpath, not its module's, so two such panes would stop each other's launcher on every build
+  (measured: `getModuleForFile` is null for a file in an excluded folder, in a 2023.3 fixture; the
+  docroot then comes from the same `WEB-INF`/`webapp` scan, unbounded).
 - **L-15 Compiled classes are loaded once per helper JVM.** The `ScopedZkClassLoader` lives as long
   as the process, and the classpath `signature()` hashes each *entry's* own size/mtime — editing a
   `.class` in place does not change its parent directory's mtime, so a rebuild usually neither
   reloads the class nor forces a new helper JVM. A preview open across a rebuild keeps rendering
   with the classes as of its first render; restarting the IDE (or changing a dependency, which does
-  move the signature) picks them up. Deliberately not fixed by hashing the output tree: L-8 keeps
-  every distinct-signature JVM alive until the project closes, so a signature that moved on every
-  rebuild would accumulate idle JVMs.
+  move the signature) picks them up. Deliberately not fixed by hashing the output tree: a key that
+  moved on every build would start a new launcher, with its JVM spawn and ZK bootstrap, after every
+  build, the build before each run included. The `metainfo/zk` configuration files are the exception:
+  their content is in the server key (FR-11), and a change stops the old launcher (FR-25), so a
+  rebuild that changes one also reloads the project's classes. So does a rebuild that moves an
+  output root's own size or mtime (L-8).
 - **L-9 Refresh on save only.** Unsaved edits don't update the preview (300 ms debounce after the
   VFS write).
 - **L-10 Raw error body — *shipped*.** v1 showed the raw HTTP-500 JSON; 1.0.0 renders the
@@ -519,20 +649,25 @@ resolved and is kept here only so the ID does not get reused.
 - **L-11 First-run cost.** The first preview for a pair pays JVM spawn + ZK bootstrap latency
   before the port is reported.
 
-- **L-16 `WEB-INF/zk.xml` edits (#81).**
-  - A save during a pane's first start is missed: the pane learns which `zk.xml` to watch from its
+- **L-16 Configuration file edits (#81, #120).**
+  - A save during a pane's first start is missed: the pane learns which files to watch from its
     first result, so it follows only the next save.
   - After a save, the old launcher is stopped before the new one has reported a port. If the new
     one fails to start, the pane shows the failure and no launcher serves that docroot until the
-    next save or reopen.
+    next save, build or reopen.
   - The project's own classpath `metainfo/zk/zk.xml` (a Spring Boot project's resources, for one)
-    is filtered like `WEB-INF/zk.xml` since #116 (FR-25, FR-26). A `metainfo/zk/zk.xml` inside a
-    dependency jar, and any `metainfo/zk/config.xml` or `metainfo/zk/lang-addon.xml`, are still
-    applied unfiltered. One that sets `org.zkoss.zk.config.path` stops the launcher (FR-25).
-  - Only a saved `WEB-INF/zk.xml` restarts the launcher. ZK reads a classpath `metainfo/zk/zk.xml`
-    once, when the launcher starts, and an edit to it (after a build) does not start a new one;
-    closing the preview tab does not either, since the launcher outlives its tabs. The edit shows
-    after the project is closed and reopened.
+    is filtered like `WEB-INF/zk.xml` since #116 (FR-25, FR-26), and its `metainfo/zk/config.xml`
+    and `metainfo/zk/lang-addon.xml` since #118 (FR-25). The same files inside a dependency jar,
+    and a project directory's `metainfo/zk/lang.xml`, are still applied unfiltered. One that sets
+    `org.zkoss.zk.config.path` stops the launcher (FR-25).
+  - A build outside the IDE's Build menu (`mvn package` in a terminal) sends no build event, and
+    an open pane sees its output only through a VFS event, which an excluded or unloaded output
+    root may never produce. The change then shows at the pane's next re-prepare: a save of a followed file, a
+    build from the IDE, or closing and reopening the `.zul` file. The key reads the files from
+    disk, not from the VFS, so that re-prepare sees the new content. A saved source copy in a
+    resource root needs no build (FR-25).
+  - Deleting the source copy from a resource root leaves the built copy in the output root, which
+    then applies until a build removes it.
   - On ZK older than 8.0.2, `<library-property>` accepts only `<value>`: a kept `<list>` form makes
     ZK skip that property and the project's later settings. The isolation hooks should be unaffected,
     since those versions also read the config path in a separate step; that comes from their
@@ -599,7 +734,7 @@ Open items left behind by shipped bug fixes — the defect itself is fixed, thes
 | **`README.md` documents no way to install a locally built plugin** — it covers `runIde`, `publishPlugin` and Marketplace installs only. That gap is what produced the single-jar report above. Fix: a short "install a local build" step naming the `.zip` and warning that `build/libs/*.jar` is a build intermediate. | `README.md` | Documentation. |
 | **`@Tag("addons")` is not acted on by Gradle.** The tag is on `AddonRenderMatrixTest`, but no `addonTest` task exists and the default `test` task excludes nothing, so the matrix runs on every build. The render is cheap (bootstrap 240–390 ms, under 1 s per row); the cost is 11 `mvn dependency:build-classpath` invocations — ~15 s warm, minutes cold, with little sharing across five distinct ZK cores. | `zk-preview-launcher/build.gradle` | Default build is minutes slower than it needs to be, and offline/credential-less machines pay resolution timeouts to reach a skip. |
 | **`setAttribute(name, null)` stores a null instead of removing the entry**, deviating from the servlet spec. This is the same latent shape as the fixed zkcharts NPE (`MockServletContextCore` rejected a null value and killed the launcher before it bound a port). No add-on in §8 trips it. | `MockHttpSessionCore`, `MockHttpServletRequestCore` | Latent; cheap two-line fix behind a mock-boundary unit test. |
-| **A non-daemon `Timer-0` thread survives `RenderEngine.close()` on every ZK 10.x classpath.** Not an add-on effect — plain ZK 10.1.0-jakarta with no add-on leaves the same thread, ZK 9.6.x leaves none. Harmless in production: `Main` blocks on a latch and is killed by process destroy, never asked to exit on its own. Matters only for the "independently callable / embedded" use the factory advertises (cf. R2-MIN9). | ZK core, observed via `RenderEngineFactory` | None in the shipped path. |
+| **A non-daemon `Timer-0` thread survives `RenderEngine.close()` on every ZK 10.x classpath.** Not an add-on effect — plain ZK 10.1.0-jakarta with no add-on leaves the same thread, ZK 9.6.x leaves none. Harmless in production: `Main` blocks on a latch and is killed by process destroy, and a startup failure leaves through `System.exit` (#139). Matters only for the "independently callable / embedded" use the factory advertises (cf. R2-MIN9). | ZK core, observed via `RenderEngineFactory` | None in the shipped path. |
 
 ### Deferred by decision
 - **Helper stderr never reaches `idea.log`.** The launcher now logs `/zkau/web/*` failures to
@@ -623,8 +758,11 @@ Open items left behind by shipped bug fixes — the defect itself is fixed, thes
   in the IDE"). Placeholder rendering (FR-16) is the intended ceiling.
   Note the story is about *application lifecycle code*, not about bytecode in general: since FR-7
   hands over the compiled output, code the page itself invokes — `<zscript>`, a `use="user.X"`
-  component, a custom EL function, a class named by the project's `metainfo/zk/config.xml` — does
-  execute in the helper JVM. `<zscript>` always could execute arbitrary code (R2-MIN7); what
+  component, a custom EL function — does execute in the helper JVM. Since #118 the bootstrap
+  classes a project directory's `metainfo/zk/config.xml` or `lang-addon.xml` names (a listener, a
+  message loader) do not (FR-25); a kept `<component-class>` is still loaded at bootstrap, and on
+  ZK 9.6 initialised there, and a kept lang-addon `<zscript>` runs on a page whose own zscript runs
+  (§2.9, residual risks). `<zscript>` always could execute arbitrary code (R2-MIN7); what
   changed is which classes it can reach.
 - **`ForbiddenLoadTracker` is a no-op in production** — by design. `Main` calls the 2-arg
   `RenderEngineFactory.create` (tracker `null`); the real guarantee is the `UiFactory` no-op hook,
@@ -635,8 +773,10 @@ Open items left behind by shipped bug fixes — the defect itself is fixed, thes
 - **The render classpath entry is the whole resource root, not just `web/`** — cannot be narrowed.
   ZK's `ClassWebResource` resolves `~./foo.zul` to the classpath resource `/web/foo.zul`, so the
   entry must be the directory that *contains* `web/`. Narrowing it would break `~./` resolution.
-  The residual — a user's `metainfo/zk/config.xml` is scanned, and since FR-7 the classes it names
-  are now reachable, so a configured listener does run at the helper JVM's ZK bootstrap.
+  The residual — the root's `metainfo/zk/config.xml` and `lang-addon.xml` are scanned. Since #118
+  ZK reads only their filtered copies (FR-25), so a configured listener or message loader no
+  longer runs at the helper JVM's ZK bootstrap; the root's `metainfo/zk/lang.xml` is still read
+  as written.
 - **jakarta/javax duplication is reduced, not eliminated.** The drift-prone *logic* lives once
   (Bridge over `mockcore/*Core` for the mocks, Template Method via `AbstractRenderEngine` for the
   engines; verified 0 semantic divergence). The remaining `@Override` interface shells cannot be
