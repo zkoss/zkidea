@@ -88,11 +88,6 @@ def listenerFixtureClassesDir = layout.buildDirectory.dir('listener-fixture-clas
 
 test {
     useJUnitPlatform()
-    // An engine built from the ZK EE evaluation jars (manual-test's 10.1.0-jakarta-Eval, the jakarta
-    // variant most tests use) keeps its ScopedZkClassLoader reachable after close: those jars start a
-    // licence-quota Timer and a shutdown hook that nothing stops (#142). A heap dump taken mid-run held
-    // 129 such loaders, and the suite left 432m live after a full GC on Gradle's default 512m.
-    maxHeapSize = '1g'
     // Integration-style tests spawn mvn subprocesses / start real HTTP servers;
     // give them room on slower CI machines.
     systemProperty 'zkpreview.repoRoot', rootProject.projectDir.absolutePath

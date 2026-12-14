@@ -32,18 +32,21 @@ public final class ZkClasspathResolver {
     private ZkClasspathResolver() {
     }
 
-    private static volatile Resolution cachedJakarta;
+    /**
+     * The non-evaluation build of the ZK EE release manual-test/pom.xml pins (10.1.0-jakarta-Eval). The
+     * evaluation jars start a licence-quota {@code Timer} and a shutdown hook per engine that nothing
+     * stops, so a closed evaluation engine keeps its class loader reachable: on it, a late full GC
+     * on the default 512m test heap still left 432m live (#142). Resolving this build needs the ZK EE
+     * repository's credentials; without them, tests on it skip.
+     */
+    public static final String JAKARTA_ZK_VERSION = "10.1.0-jakarta";
+
     private static volatile Resolution cachedJavax;
     private static final java.util.Map<String, Resolution> cachedManualTestVersions = new java.util.HashMap<>();
 
-    /** Jakarta variant (ZK 10.1.0-jakarta): resolved against the in-repo manual-test/pom.xml. Memoized per JVM. */
-    public static synchronized Resolution resolveJakarta() {
-        if (cachedJakarta != null) return cachedJakarta;
-        File pom = new File(repoRoot(), "manual-test/pom.xml");
-        if (!pom.isFile()) {
-            return cachedJakarta = skip("manual-test/pom.xml not found at " + pom.getAbsolutePath());
-        }
-        return cachedJakarta = runMvnBuildClasspath(pom, false);
+    /** Jakarta variant: manual-test/pom.xml on {@link #JAKARTA_ZK_VERSION}. Memoized per JVM. */
+    public static Resolution resolveJakarta() {
+        return resolveManualTest(JAKARTA_ZK_VERSION);
     }
 
     /**
