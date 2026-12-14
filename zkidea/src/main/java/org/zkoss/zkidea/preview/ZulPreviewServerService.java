@@ -120,9 +120,10 @@ public final class ZulPreviewServerService implements Disposable {
      */
     private final Map<PreviewPane, Binding> bindings = new WeakHashMap<>();
     /**
-     * The servers of {@link #serversByKey} that no pane uses since their last pane closed, each with the
-     * timer that may stop it ({@link #IDLE_SERVER_GRACE}); guarded by {@code this}. A server leaves as
-     * soon as a pane uses it again or it is stopped, so a timer that is no longer here does nothing.
+     * The servers of {@link #serversByKey} that no pane uses since their last pane closed, or that a
+     * prepare got after its pane closed (see {@link #release}), each with the timer that may stop it
+     * ({@link #IDLE_SERVER_GRACE}); guarded by {@code this}. A server leaves as soon as a pane uses it
+     * again or it is stopped, so a timer that is no longer here does nothing.
      */
     private final Map<ManagedPreviewServer, LingerTimer> lingering = new HashMap<>();
     /** Set by {@link #dispose()}; guarded by {@code this}, like {@link #serversByKey}. */
@@ -218,7 +219,7 @@ public final class ZulPreviewServerService implements Disposable {
      * uses it, unless the pane has closed or a newer prepare of it got its server first. Any other
      * server of the same docroot and classpath entries is then stopped and forgotten (#81, #120): it
      * read other files, or a classpath whose entries have since changed on disk. So is every server
-     * no pane uses any more, except one lingering after its last pane closed (#144, see {@link #release}).
+     * no pane uses any more, except one lingering because its pane closed (#144, see {@link #release}).
      *
      * <p>Not every change reaches the open panes: a jar replaced in place sends them no event, and a
      * newly opened tab can be the first to see the new key. So once the lock is released, the port of
@@ -465,8 +466,8 @@ public final class ZulPreviewServerService implements Disposable {
     }
 
     /**
-     * Stops and forgets every server no pane uses (#144), except one lingering after its last pane
-     * closed; returns the ports those had reported. A lingering server a pane uses again stops lingering.
+     * Stops and forgets every server no pane uses (#144), except one lingering because its pane closed
+     * (see {@link #release}); returns the ports those had reported. A lingering server a pane uses again stops lingering.
      */
     private List<Integer> stopUnusedServers() {
         Set<ManagedPreviewServer> used = usedServers();
