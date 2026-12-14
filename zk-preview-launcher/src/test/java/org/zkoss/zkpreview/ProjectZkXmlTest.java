@@ -109,7 +109,8 @@ class ProjectZkXmlTest {
     private static final String PROBE_LANGUAGE_NAMESPACE = "http://zkpreview.example/probe";
 
     /** Uses {@code <probebox>} from the probe language, which only a project {@code lang.xml} defines. */
-    private static final String PROBE_LANGUAGE_PAGE = "<zk xmlns:p=\"" + PROBE_LANGUAGE_NAMESPACE + "\"><p:probebox/></zk>\n";
+    private static final String PROBE_LANGUAGE_PAGE =
+            "<zk xmlns:p=\"" + PROBE_LANGUAGE_NAMESPACE + "\"><p:probebox/></zk>\n";
 
     /** The system property a project {@code lang.xml} would set. */
     private static final String LANG_XML_PROPERTY_KEY = "zkpreview.probe.langXmlSystemProperty";

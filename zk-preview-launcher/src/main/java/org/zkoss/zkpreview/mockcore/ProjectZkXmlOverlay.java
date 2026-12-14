@@ -345,7 +345,7 @@ final class ProjectZkXmlOverlay {
         return el.getPrefix() == null;
     }
 
-    private static List<Element> children(Element parent, String localName) {
+    static List<Element> children(Element parent, String localName) {
         return children(parent).stream().filter(c -> localName.equals(c.getLocalName())).toList();
     }
 
@@ -359,7 +359,7 @@ final class ProjectZkXmlOverlay {
      * The element's own text and CDATA, trimmed, as ZK's idom {@code getText(true)} reads it; text
      * inside nested elements is not part of it.
      */
-    private static String text(Element el) {
+    static String text(Element el) {
         StringBuilder sb = new StringBuilder();
         for (Node n = el.getFirstChild(); n != null; n = n.getNextSibling()) {
             if (n instanceof Text) {

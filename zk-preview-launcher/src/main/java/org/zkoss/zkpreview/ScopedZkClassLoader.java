@@ -7,6 +7,7 @@ import javax.management.MBeanServer;
 import javax.management.ObjectName;
 import java.io.IOException;
 import java.lang.management.ManagementFactory;
+import java.io.UncheckedIOException;
 import java.net.URL;
 import java.net.URLClassLoader;
 import java.util.ArrayList;
@@ -15,6 +16,7 @@ import java.util.Enumeration;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Function;
 
@@ -41,11 +43,15 @@ import java.util.function.Function;
  * burst of concurrent {@code /zkau/web/*} fetches a single page produces still loads
  * distinct classes in parallel.
  *
- * <p><b>Classpath configuration files (#116, #118).</b> ZK reads every {@code metainfo/zk/zk.xml},
- * {@code config.xml} and {@code lang-addon.xml} through this loader (the thread context loader during
- * bootstrap). One from a project directory -- a compiled output or resource root -- would otherwise
- * reach ZK unfiltered and run the classes it names, so ZK gets its filtered copy
- * ({@link ClasspathZkXml}) instead. {@code metainfo/zk/lang.xml} is not filtered.
+ * <p><b>Classpath configuration files (#116, #118, #143).</b> ZK reads every
+ * {@code metainfo/zk/zk.xml}, {@code config.xml}, {@code lang-addon.xml} and {@code lang.xml}
+ * through this loader (the thread context loader during bootstrap). One from a project directory --
+ * a compiled output or resource root -- would otherwise reach ZK unfiltered and run the classes it
+ * names, so ZK gets its filtered copy ({@link ClasspathZkXml}) instead. Two kinds of file are not handed out from a project
+ * directory at all: logback's configuration files, whose appenders logback creates when ZK first
+ * logs, and {@code META-INF/services} files, whose providers a {@code ServiceLoader} creates (the
+ * JDK's own XML factory lookup, which ZK's parser makes while it starts, included). A jar's copy of
+ * any of these files passes unchanged.
  */
 public final class ScopedZkClassLoader extends URLClassLoader {
 
@@ -57,7 +63,21 @@ public final class ScopedZkClassLoader extends URLClassLoader {
     private static final Map<String, Function<URL, Optional<URL>>> PROJECT_FILE_FILTERS = Map.of(
             "metainfo/zk/zk.xml", ClasspathZkXml::filteredCopy,
             "metainfo/zk/config.xml", ClasspathZkXml::filteredCopy,
-            "metainfo/zk/lang-addon.xml", ClasspathZkXml::filteredLangAddonCopy);
+            "metainfo/zk/lang-addon.xml", ClasspathZkXml::filteredLangAddonCopy,
+            "metainfo/zk/lang.xml", ClasspathZkXml::filteredLangCopy);
+
+    /**
+     * The files logback 1.2 to 1.5 configures itself from: {@code logback.groovy} in early 1.2
+     * releases (1.2.3, 1.2.4; not 1.2.11, 1.2.12), the {@code .scmo} ones in later 1.4 releases
+     * (1.4.11, 1.4.14, 1.5.21; not 1.3.0, 1.4.7), read from the jars' class files. Without them
+     * logback uses its default console configuration.
+     */
+    private static final Set<String> LOGBACK_CONFIGURATION_FILES = Set.of(
+            "logback-test.scmo", "logback.scmo", "logback-test.xml", "logback.groovy", "logback.xml");
+
+    private static final String SERVICES_PREFIX = "META-INF/services/";
+
+    private static final Function<URL, Optional<URL>> HIDDEN = projectFile -> Optional.empty();
 
     private static final String DIRECTORY_PROTOCOL = "file";
 
@@ -99,31 +119,47 @@ public final class ScopedZkClassLoader extends URLClassLoader {
     @Override
     public Enumeration<URL> findResources(String name) throws IOException {
         Enumeration<URL> found = super.findResources(name);
-        Function<URL, Optional<URL>> filter = PROJECT_FILE_FILTERS.get(name);
-        if (filter == null) {
+        Optional<Function<URL, Optional<URL>>> filter = projectFileFilter(name);
+        if (filter.isEmpty()) {
             return found;
         }
-        List<URL> forZk = new ArrayList<>();
-        for (URL url : Collections.list(found)) {
-            previewCopy(url, filter).ifPresent(forZk::add);
-        }
-        return Collections.enumeration(forZk);
+        return Collections.enumeration(previewCopies(found, filter.get()));
     }
 
+    /** The first of {@link #findResources}, so a jar's copy passes even behind a hidden directory copy. */
     @Override
     public URL findResource(String name) {
-        URL url = super.findResource(name);
-        Function<URL, Optional<URL>> filter = PROJECT_FILE_FILTERS.get(name);
-        if (url == null || filter == null) {
-            return url;
+        Optional<Function<URL, Optional<URL>>> filter = projectFileFilter(name);
+        if (filter.isEmpty()) {
+            return super.findResource(name);
         }
-        return previewCopy(url, filter).orElse(null);
+        try {
+            return previewCopies(super.findResources(name), filter.get()).stream().findFirst().orElse(null);
+        } catch (IOException e) {
+            throw new UncheckedIOException("could not look up the classpath resource " + name, e);
+        }
+    }
+
+    /** How a project directory's copy of {@code name} is handed out, if it is not handed out as is. */
+    private static Optional<Function<URL, Optional<URL>>> projectFileFilter(String name) {
+        if (name.startsWith(SERVICES_PREFIX) || LOGBACK_CONFIGURATION_FILES.contains(name)) {
+            return Optional.of(HIDDEN);
+        }
+        return Optional.ofNullable(PROJECT_FILE_FILTERS.get(name));
+    }
+
+    private List<URL> previewCopies(Enumeration<URL> found, Function<URL, Optional<URL>> filter) {
+        List<URL> copies = new ArrayList<>();
+        for (URL url : Collections.list(found)) {
+            previewCopy(url, filter).ifPresent(copies::add);
+        }
+        return copies;
     }
 
     /**
-     * What ZK reads for one classpath configuration file. A jar's passes unchanged: ZK's own jars
-     * set their theme provider, factories and components there. A project directory's is filtered,
-     * once per file.
+     * What the preview JVM reads for one such file. A jar's passes unchanged: ZK's own jars set
+     * their theme provider, factories and components there. A project directory's is filtered or
+     * hidden, once per file.
      */
     private Optional<URL> previewCopy(URL url, Function<URL, Optional<URL>> filter) {
         if (!DIRECTORY_PROTOCOL.equals(url.getProtocol())) {

@@ -68,6 +68,12 @@ learn a new test or verification lesson, add it to the matching section.
     (`ProjectZkXmlTest.projectLangAddonComponentComposerIsNotLoaded`). On the red run the message loader's
     `ClassNotFoundException` aborts the whole add-on, so the page fails on the unknown component too;
     assert the tracker in the same `assertAll` so the failure names the canary class.
+  - A directory probe `metainfo/zk/lang.xml` gets ZK's stock renderer and loses its other classes,
+    and a directory logback configuration or `META-INF/services` file is hidden (#143). On the red
+    run a class a project `lang.xml` or services file names aborts ZK's bootstrap, so the engine
+    throws before any assertion; render through `assertDoesNotThrow` with a message that lists the
+    tracker's attempts (`ProjectZkXmlTest.renderReportingAskedClasses`). A logback probe needs a
+    logback classpath (`ZkClasspathResolver.resolveLogback()`); the jakarta variant resolves log4j2.
 - **Failure paths need the canary tracker.** A test that expects a render failure must pass
   `new ForbiddenLoadTracker(List.of("org.zkoss.zkpreview.testcanary."))`, as `StructuredFailureTest`
   does. With a null tracker, the canary class loads from the parent classloader and

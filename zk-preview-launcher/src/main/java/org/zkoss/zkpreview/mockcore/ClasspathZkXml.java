@@ -8,11 +8,11 @@ import java.util.function.BiFunction;
 import java.util.function.Function;
 
 /**
- * The copies of a project's classpath {@code metainfo/zk/zk.xml} (#116), {@code config.xml} and
- * {@code lang-addon.xml} (#118) that ZK reads in the preview. ZK loads these files through the class
- * loader, not the servlet context, so the filter that {@code WEB-INF/zk.xml} gets in
- * {@link MockServletContextCore} never sees them; the scoped class loader hands ZK these copies
- * instead.
+ * The copies of a project's classpath {@code metainfo/zk/zk.xml} (#116), {@code config.xml},
+ * {@code lang-addon.xml} (#118) and {@code lang.xml} (#143) that ZK reads in the preview. ZK loads
+ * these files through the class loader, not the servlet context, so the filter that
+ * {@code WEB-INF/zk.xml} gets in {@link MockServletContextCore} never sees them; the scoped class
+ * loader hands ZK these copies instead.
  */
 public final class ClasspathZkXml {
 
@@ -32,6 +32,11 @@ public final class ClasspathZkXml {
     /** As {@link #filteredCopy(URL)}, for a {@code lang-addon.xml} ({@link ProjectLangAddonOverlay}). */
     public static Optional<URL> filteredLangAddonCopy(URL projectFile) {
         return filteredCopy(projectFile, ProjectLangAddonOverlay::filter, MockServletContextCore::writeTempFile);
+    }
+
+    /** As {@link #filteredCopy(URL)}, for a {@code lang.xml} ({@link ProjectLangXmlOverlay}). */
+    public static Optional<URL> filteredLangCopy(URL projectFile) {
+        return filteredCopy(projectFile, ProjectLangXmlOverlay::filter, MockServletContextCore::writeTempFile);
     }
 
     /** {@code projectFile} reduced by {@code filter}, written with {@code writer}. */
