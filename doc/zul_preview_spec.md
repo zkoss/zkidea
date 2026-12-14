@@ -405,9 +405,14 @@ a survey of ZK's `ConfigParser`, `Devices` and every library-property reader (ZK
   - A project directory's `metainfo/zk/lang-addon.xml` gets its own allow-list (#118,
     `ProjectLangAddonOverlay`), through the same loader: its `<addon-name>`, `<language-name>`,
     `<depends>`, each `<component>` with its whole subtree, `<component-extends-language>` (it only
-    names a language definition ZK looks up), `<javascript>`, `<javascript-module>` and
-    `<stylesheet>`. Everything else is dropped: `<message-loader-class>` (instantiated while ZK
-    loads the add-on), `<version>` (its `version-class` is initialised), `<library-property>`,
+    names a language definition ZK looks up), `<javascript>`, `<javascript-module>`,
+    `<stylesheet>`, and each `<library-property>` FR-26 keeps from a `zk.xml`: the same keys and the
+    same shape check, through the same code (`ProjectZkXmlOverlay.keptLibraryProperty`). ZK reads
+    it with the parser it uses for `zk.xml` (`DefinitionLoaders.parseLang` calls
+    `ConfigParser.parseLibProperty`; checked with `javap` on 9.6.6 and 10.1.0-jakarta-Eval), and a
+    malformed one would throw there and cost the rest of the add-on, its components included.
+    Everything else is dropped: `<message-loader-class>` (instantiated while ZK loads the add-on),
+    `<version>` (its `version-class` is initialised), any other `<library-property>`,
     `<system-property>`, `<zscript>`, the template, `renderer-class`, `dynamic-tag` and `strict`
     elements, and the file's processing instructions (a `<?taglib?>`). A file without a non-empty
     `<addon-name>` is left out with a `[zk-preview]` stderr line, like a classpath `zk.xml` without
@@ -449,7 +454,7 @@ a survey of ZK's `ConfigParser`, `Devices` and every library-property reader (ZK
     since `DefinitionLoaders` reads it through the same method.
 - **FR-26 (allow-list)** Kept, everything else dropped, in `WEB-INF/zk.xml` and in a project
   directory's classpath `metainfo/zk/zk.xml` and `metainfo/zk/config.xml` alike (a
-  `lang-addon.xml` has its own list, FR-25):
+  `lang-addon.xml` has its own list, FR-25, and keeps library properties by this one):
   - **Elements:** `desktop-config/theme-uri`, `desktop-config/disable-theme-uri`,
     `device-config/device-type` + `embed`, `client-config/data-handler`,
     `system-config/label-location`.
@@ -474,8 +479,8 @@ a survey of ZK's `ConfigParser`, `Devices` and every library-property reader (ZK
     `org.zkoss.util.resource.LabelLoader.class`, `org.zkoss.bind.appConverters`), as do every
     `*-class` element, `<listener>`, `<error-page>` (its `exception-type`), `<device-class>`,
     `<xel-config>`, `<zscript-config>` and `<language-config>` (a lang-addon can load component,
-    renderer and message-loader classes and carries its own properties; a project directory's
-    classpath `lang-addon.xml` is filtered since #118, FR-25). Any of them
+    renderer and message-loader classes and carries its own library properties; a project
+    directory's classpath `lang-addon.xml` is filtered since #118, FR-25). Any of them
     would run project code behind the isolation hooks. That is why the list is an allow-list: a
     deny-list misses keys, and `<FQCN>.mold` alone has no fixed set.
   - *It would bypass the filter.* `<system-property>` reaches every library property, because

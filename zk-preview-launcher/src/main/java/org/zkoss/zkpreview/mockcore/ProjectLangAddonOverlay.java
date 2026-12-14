@@ -9,15 +9,16 @@ import java.util.Set;
 /**
  * Builds the copy of a project's classpath {@code metainfo/zk/lang-addon.xml} that ZK reads in the
  * preview (#118): the add-on's component definitions and client resources, so pages that use those
- * components still render, and nothing else. Pure: no I/O, so {@link ClasspathZkXml} owns reading
- * and writing.
+ * components still render, and its look-only library properties, under the rule {@code zk.xml} uses
+ * ({@link ProjectZkXmlOverlay#keptLibraryProperty}); nothing else. Pure: no I/O, so
+ * {@link ClasspathZkXml} owns reading and writing.
  *
  * <p>An allow-list, as for {@code zk.xml} ({@link ProjectZkXmlOverlay}): ZK's
  * {@code DefinitionLoaders} instantiates a {@code <message-loader-class>} while it loads the add-on,
- * initialises a {@code <version-class>}, applies {@code <library-property>} and
- * {@code <system-property>} to the whole JVM, and runs {@code <zscript>} on every page; template,
- * renderer and dynamic-tag elements name classes too. {@code doc/zul_preview_spec.md} section 2.9
- * lists what is kept and why. The file is parsed and written under the same rules as
+ * initialises a {@code <version-class>}, applies {@code <library-property>} (some keys name
+ * classes) and {@code <system-property>} to the whole JVM, and runs {@code <zscript>} on every page;
+ * template, renderer and dynamic-tag elements name classes too. {@code doc/zul_preview_spec.md}
+ * section 2.9 lists what is kept and why. The file is parsed and written under the same rules as
  * {@code zk.xml}: no DOCTYPE, the JDK's own XML factories, XML 1.0 only, fail closed. Being a fresh
  * document, the copy carries none of the project file's processing instructions (ZK reads a
  * {@code <?taglib?>} there).
@@ -64,6 +65,9 @@ final class ProjectLangAddonOverlay {
             if (isNamelessComponent(el)) {
                 problems.add(" has a <component> without a <component-name>, which ZK requires,"
                         + " so the preview ignores that component");
+            } else if (ProjectZkXmlOverlay.LIBRARY_PROPERTY.equals(el.getLocalName())) {
+                ProjectZkXmlOverlay.keptLibraryProperty(el, out, problems)
+                        .ifPresent(out.getDocumentElement()::appendChild);
             } else if (KEPT_ELEMENTS.contains(el.getLocalName())) {
                 out.getDocumentElement().appendChild(ProjectZkXmlOverlay.copy(el, out, any -> true));
             }

@@ -20,8 +20,9 @@ import static org.junit.jupiter.api.Assertions.*;
 
 /**
  * #118: the pure filter over a project's classpath {@code metainfo/zk/lang-addon.xml}. Component
- * definitions and client resources survive whole; everything that names a class or changes the JVM
- * is dropped. {@code ProjectZkXmlTest} T13 covers the same through a real render.
+ * definitions and client resources survive whole, and look-only library properties as in
+ * {@code zk.xml}; everything else that names a class or changes the JVM is dropped.
+ * {@code ProjectZkXmlTest} T13 covers the same through a real render.
  */
 class ProjectLangAddonOverlayTest {
 
@@ -83,6 +84,49 @@ class ProjectLangAddonOverlayTest {
 
         assertEquals(List.of("addon-name", "depends", "language-name"), topLevelNames(filtered), filtered);
         assertFalse(filtered.contains("com.example"), filtered);
+    }
+
+    /** The rule {@code zk.xml} uses ({@code ProjectZkXmlOverlayTest}): look-only keys only. */
+    @Test
+    void lookOnlyLibraryPropertiesAreKept() throws Exception {
+        String filtered = filteredXml("<language-addon>" + IDENTITY
+                + library("org.zkoss.theme.preferred", "iceblue")
+                + library("org.zkoss.zul.Groupbox.mold", "3d")
+                + library("org.zkoss.ui.script.ScriptErrorListener.class", "com.example.Listener")
+                + library("org.zkoss.util.label.web.location", "file:/etc/labels.properties")
+                + "</language-addon>");
+
+        assertEquals(List.of("org.zkoss.theme.preferred", "org.zkoss.zul.Groupbox.mold"),
+                texts(filtered, "/language-addon/library-property/name"), filtered);
+        assertFalse(filtered.contains("com.example"), filtered);
+        assertFalse(filtered.contains("/etc/"), filtered);
+    }
+
+    /** ZK reads only the property's name and value, so a nested element must not reach it. */
+    @Test
+    void keptLibraryPropertyLosesNestedElements() throws Exception {
+        String filtered = filteredXml("<language-addon>" + IDENTITY
+                + "<library-property><name>org.zkoss.theme.preferred</name>"
+                + "<value>iceblue<x>com.example.Hidden</x></value></library-property></language-addon>");
+
+        assertEquals("iceblue", text(filtered, "/language-addon/library-property/value"));
+        assertFalse(filtered.contains("com.example"), filtered);
+    }
+
+    /**
+     * ZK's {@code ConfigParser.parseLibProperty} throws on such a property, and ZK then drops the
+     * rest of the add-on, its components included.
+     */
+    @Test
+    void malformedLibraryPropertyIsDroppedWithAWarning() throws Exception {
+        ProjectZkXmlOverlay.FilteredClasspathFile filtered = filter("<language-addon>" + IDENTITY
+                + "<library-property><name>org.zkoss.theme.preferred</name></library-property>"
+                + "<component><component-name>probebox</component-name><extends>div</extends></component>"
+                + "</language-addon>");
+
+        String xml = filtered.xml().orElseThrow(() -> new AssertionError("the rest of the file must be kept"));
+        assertEquals(List.of("addon-name", "depends", "language-name", "component"), topLevelNames(xml), xml);
+        assertWarningNamesTheFile(filtered, "library-property");
     }
 
     /** ZK only looks the named language definition up; it names no class. */
@@ -209,6 +253,19 @@ class ProjectLangAddonOverlayTest {
         NodeList nodes = select(xml, xpath);
         assertEquals(1, nodes.getLength(), () -> "expected exactly one " + xpath + " in:\n" + xml);
         return nodes.item(0).getTextContent().trim();
+    }
+
+    private static List<String> texts(String xml, String xpath) throws Exception {
+        NodeList nodes = select(xml, xpath);
+        List<String> texts = new ArrayList<>();
+        for (int i = 0; i < nodes.getLength(); i++) {
+            texts.add(nodes.item(i).getTextContent().trim());
+        }
+        return texts;
+    }
+
+    private static String library(String name, String value) {
+        return "<library-property><name>" + name + "</name><value>" + value + "</value></library-property>";
     }
 
     private static List<String> topLevelNames(String xml) throws Exception {

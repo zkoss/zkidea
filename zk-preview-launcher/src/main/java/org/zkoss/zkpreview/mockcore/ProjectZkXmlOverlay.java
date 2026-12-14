@@ -57,7 +57,7 @@ import java.util.regex.Pattern;
 final class ProjectZkXmlOverlay {
 
     private static final String LABEL_LOCATION_KEY = "org.zkoss.util.label.web.location";
-    private static final String LIBRARY_PROPERTY = "library-property";
+    static final String LIBRARY_PROPERTY = "library-property";
     private static final String DEVICE_TYPE = "device-type";
 
     /** Top-level element -> the children the preview keeps from it. */
@@ -197,8 +197,7 @@ final class ProjectZkXmlOverlay {
     private static Optional<Element> keptCopy(Element el, Document out, Problems problems) {
         String name = el.getLocalName();
         if (LIBRARY_PROPERTY.equals(name)) {
-            return accepted(el, problems) && isAllowedLibraryProperty(el) ? Optional.of(copy(el, out))
-                    : Optional.empty();
+            return keptLibraryProperty(el, out, problems);
         }
         Set<String> allowed = ALLOWED_ELEMENTS.get(name);
         if (allowed == null) {
@@ -211,6 +210,16 @@ final class ProjectZkXmlOverlay {
             }
         }
         return hasSetting(kept) && accepted(kept, problems) ? Optional.of(kept) : Optional.empty();
+    }
+
+    /**
+     * The copy of a project {@code <library-property>} the preview keeps: one in a shape ZK
+     * accepts, with a look-only key. A project {@code lang-addon.xml} applies the same rule
+     * ({@link ProjectLangAddonOverlay}).
+     */
+    static Optional<Element> keptLibraryProperty(Element el, Document out, Problems problems) {
+        return accepted(el, problems) && isAllowedLibraryProperty(el) ? Optional.of(copy(el, out))
+                : Optional.empty();
     }
 
     private static boolean isKeptChild(Element child, Problems problems) {

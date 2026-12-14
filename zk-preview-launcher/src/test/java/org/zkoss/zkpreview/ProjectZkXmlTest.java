@@ -78,6 +78,9 @@ class ProjectZkXmlTest {
     /** The sclass the probebox definition sets, so it renders only if the definition applied. */
     private static final String PROBEBOX_MARK = "PROBEBOXDEFINITIONMARK";
 
+    /** How a groupbox renders with {@code org.zkoss.zul.Groupbox.mold=3d}; measured for T10's {@code mold} case. */
+    private static final String GROUPBOX_3D_MARK = ",'3d']";
+
     static Stream<Variants.Named> variants() {
         return Variants.both();
     }
@@ -656,6 +659,33 @@ class ProjectZkXmlTest {
                 () -> assertFalse(r.isSuccess(), "the tracker refuses the class, so the render must fail"));
     }
 
+    /**
+     * A look-only library property is kept, as in {@code zk.xml}; the marker is the T10 {@code mold}
+     * one, and the control renders the same add-on without the property.
+     */
+    @ParameterizedTest(name = "T13 a lang-addon look-only library property changes the rendered page [{0}]")
+    @MethodSource("variants")
+    void projectLangAddonLookOnlyLibraryPropertyApplies(Variants.Named variant, @TempDir Path temp)
+            throws Exception {
+        ZkClasspathResolver.Resolution res = resolve(variant);
+        String page = "<zk><groupbox><caption label=\"G\"/></groupbox><probebox/></zk>\n";
+        Path withProperty = temp.resolve("with");
+        Path control = temp.resolve("control");
+        write(withProperty.resolve("docroot/page.zul"), page);
+        write(control.resolve("docroot/page.zul"), page);
+        write(withProperty.resolve("classes").resolve(CLASSPATH_LANG_ADDON),
+                probeLangAddon(library("org.zkoss.zul.Groupbox.mold", "3d") + probeboxDefinition("")));
+        write(control.resolve("classes").resolve(CLASSPATH_LANG_ADDON), probeLangAddon(probeboxDefinition("")));
+
+        RenderResult r = render(plus(res, withProperty.resolve("classes")), withProperty.resolve("docroot"), null);
+        RenderResult controlRender = render(plus(res, control.resolve("classes")), control.resolve("docroot"), null);
+
+        assertRendered(controlRender, PROBEBOX_MARK, "control: the probebox definition did not apply");
+        assertFalse(controlRender.getHtml().contains(GROUPBOX_3D_MARK),
+                () -> "control: the marker must depend on the property: " + controlRender.getHtml());
+        assertRendered(r, GROUPBOX_3D_MARK, "the lang-addon library property was not applied");
+    }
+
     /** The shape the plugin hands over (FR-7): both roots hold both files, under the same names. */
     @ParameterizedTest(name = "T13 the same config.xml and lang-addon.xml in both roots are filtered in both [{0}]")
     @MethodSource("variants")
@@ -742,7 +772,7 @@ class ProjectZkXmlTest {
     static Stream<Object[]> categoryCases() {
         List<Object[]> cases = List.of(
                 new Object[]{"mold", library("org.zkoss.zul.Groupbox.mold", "3d"),
-                        "<zk><groupbox><caption label=\"G\"/></groupbox></zk>", ",'3d']", true},
+                        "<zk><groupbox><caption label=\"G\"/></groupbox></zk>", GROUPBOX_3D_MARK, true},
                 new Object[]{"css.flex", library("org.zkoss.zul.css.flex", "false"),
                         // Not inside an hbox: an EE hbox renders cssflex:false on its own.
                         "<zk><div hflex=\"1\">A</div></zk>", "cssflex:false", true},
