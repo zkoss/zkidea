@@ -63,7 +63,7 @@ class ProjectLangAddonOverlayTest {
         assertEquals("~./css/probe.css", text(filtered, "/language-addon/stylesheet/@href"));
     }
 
-    /** Each one names a class ZK loads or instantiates, changes the whole JVM, or runs code on every page. */
+    /** Each one names a class ZK loads or instantiates, or changes the whole JVM. */
     @Test
     void classNamingAndJvmWideElementsAreDropped() throws Exception {
         String filtered = filteredXml("<language-addon>" + IDENTITY
@@ -71,7 +71,6 @@ class ProjectLangAddonOverlayTest {
                 + "<version><version-class>com.example.Version</version-class><version-uid>1</version-uid></version>"
                 + "<library-property><name>org.zkoss.zk.config.path</name><value>/x.xml</value></library-property>"
                 + "<system-property><name>org.zkoss.zk.config.path</name><value>/x.xml</value></system-property>"
-                + "<zscript>com.example.Boot.run();</zscript>"
                 + "<macro-template><macro-class>com.example.Macro</macro-class></macro-template>"
                 + "<native-template><native-class>com.example.Native</native-class></native-template>"
                 + "<shadow-template><shadow-class>com.example.Shadow</shadow-class></shadow-template>"
@@ -127,6 +126,20 @@ class ProjectLangAddonOverlayTest {
         String xml = filtered.xml().orElseThrow(() -> new AssertionError("the rest of the file must be kept"));
         assertEquals(List.of("addon-name", "depends", "language-name", "component"), topLevelNames(xml), xml);
         assertWarningNamesTheFile(filtered, "library-property");
+    }
+
+    /**
+     * ZK runs it when a page creates its zscript interpreter, so only on a page whose own zscript
+     * runs ({@code ProjectZkXmlTest} T13); its attributes ({@code each-time}) are kept.
+     */
+    @Test
+    void zscriptIsKept() throws Exception {
+        String filtered = filteredXml("<language-addon>" + IDENTITY
+                + "<zscript language=\"Java\" each-time=\"true\">com.example.Boot.run();</zscript>"
+                + "</language-addon>");
+
+        assertEquals("com.example.Boot.run();", text(filtered, "/language-addon/zscript"));
+        assertEquals("true", text(filtered, "/language-addon/zscript/@each-time"));
     }
 
     /** ZK only looks the named language definition up; it names no class. */

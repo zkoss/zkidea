@@ -81,6 +81,25 @@ class ProjectZkXmlTest {
     /** How a groupbox renders with {@code org.zkoss.zul.Groupbox.mold=3d}; measured for T10's {@code mold} case. */
     private static final String GROUPBOX_3D_MARK = ",'3d']";
 
+    /** The system property a lang-addon {@code <zscript>} appends to each time it runs. */
+    private static final String ZSCRIPT_PROBE_KEY = "zkpreview.probe.langAddonZscriptRuns";
+
+    private static final String ZSCRIPT_PROBE = "<zscript>System.setProperty(\"" + ZSCRIPT_PROBE_KEY
+            + "\", System.getProperty(\"" + ZSCRIPT_PROBE_KEY + "\", \"\") + \"x\");</zscript>";
+
+    /** EL and a binding, but no zscript: neither creates a zscript interpreter. */
+    private static final String NO_ZSCRIPT_PAGE = "<zk>\n"
+            + "    <window viewModel=\"@id('vm') @init('org.zkoss.zkpreview.testcanary.CanaryViewModel')\">\n"
+            + "        <label value=\"@load(vm.greeting)\"/>\n"
+            + "        <label value=\"${1 + 1}\"/>\n"
+            + "    </window>\n"
+            + "</zk>\n";
+
+    private static final String PAGE_ZSCRIPT_MARK = "PAGEZSCRIPTMARK";
+
+    private static final String ZSCRIPT_PAGE = "<zk><zscript>String mark = \"" + PAGE_ZSCRIPT_MARK + "\";</zscript>"
+            + "<label value=\"${mark}\"/></zk>\n";
+
     static Stream<Variants.Named> variants() {
         return Variants.both();
     }
@@ -684,6 +703,50 @@ class ProjectZkXmlTest {
         assertFalse(controlRender.getHtml().contains(GROUPBOX_3D_MARK),
                 () -> "control: the marker must depend on the property: " + controlRender.getHtml());
         assertRendered(r, GROUPBOX_3D_MARK, "the lang-addon library property was not applied");
+    }
+
+    /**
+     * A kept lang-addon {@code <zscript>} runs when ZK creates a page's zscript interpreter
+     * ({@code PageImpl.getInterpreter}), so only on a page whose own zscript runs: not at bootstrap
+     * and not on a page with only EL and bindings. The same probe packaged in a jar, which reaches ZK
+     * unfiltered, ran at the same moments on both variants before {@code <zscript>} was kept.
+     */
+    @ParameterizedTest(name = "T13 a lang-addon zscript runs only on a page with zscript [{0}]")
+    @MethodSource("variants")
+    void projectLangAddonZscriptRunsOnlyOnAPageWithZscript(Variants.Named variant, @TempDir Path temp)
+            throws Exception {
+        ZkClasspathResolver.Resolution res = resolve(variant);
+        Path classes = temp.resolve("classes");
+        write(classes.resolve(CLASSPATH_LANG_ADDON), probeLangAddon(ZSCRIPT_PROBE));
+
+        List<String> runs = langAddonZscriptRunsPerMoment(plus(res, classes), temp.resolve("docroot"));
+
+        assertEquals(List.of("", "", "x", "x"), runs,
+                "runs after bootstrap, a page without zscript, a page with zscript, the first page again");
+    }
+
+    /**
+     * How often the {@link #ZSCRIPT_PROBE} has run, read after each moment on one engine: bootstrap,
+     * a page without zscript, a page with a {@code <zscript>} block, and the first page again.
+     */
+    private static List<String> langAddonZscriptRunsPerMoment(List<File> classpath, Path docroot) throws Exception {
+        write(docroot.resolve("plain.zul"), NO_ZSCRIPT_PAGE);
+        write(docroot.resolve("zscript.zul"), ZSCRIPT_PAGE);
+        System.clearProperty(ZSCRIPT_PROBE_KEY);
+        List<String> runs = new ArrayList<>();
+        try (RenderEngine engine = RenderEngineFactory.create(classpath, docroot,
+                new ForbiddenLoadTracker(CANARY_PREFIX))) {
+            runs.add(System.getProperty(ZSCRIPT_PROBE_KEY, ""));
+            assertRendered(engine.renderZul("/plain.zul"), PLACEHOLDER, "the page without zscript did not render");
+            runs.add(System.getProperty(ZSCRIPT_PROBE_KEY, ""));
+            assertRendered(engine.renderZul("/zscript.zul"), PAGE_ZSCRIPT_MARK, "the page's own zscript did not run");
+            runs.add(System.getProperty(ZSCRIPT_PROBE_KEY, ""));
+            assertRendered(engine.renderZul("/plain.zul"), PLACEHOLDER, "the page without zscript did not render");
+            runs.add(System.getProperty(ZSCRIPT_PROBE_KEY, ""));
+        } finally {
+            System.clearProperty(ZSCRIPT_PROBE_KEY);
+        }
+        return runs;
     }
 
     /** The shape the plugin hands over (FR-7): both roots hold both files, under the same names. */

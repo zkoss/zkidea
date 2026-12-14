@@ -406,14 +406,15 @@ a survey of ZK's `ConfigParser`, `Devices` and every library-property reader (ZK
     `ProjectLangAddonOverlay`), through the same loader: its `<addon-name>`, `<language-name>`,
     `<depends>`, each `<component>` with its whole subtree, `<component-extends-language>` (it only
     names a language definition ZK looks up), `<javascript>`, `<javascript-module>`,
-    `<stylesheet>`, and each `<library-property>` FR-26 keeps from a `zk.xml`: the same keys and the
+    `<stylesheet>`, `<zscript>` (it runs only on a page whose own zscript runs; see the residual
+    risks below), and each `<library-property>` FR-26 keeps from a `zk.xml`: the same keys and the
     same shape check, through the same code (`ProjectZkXmlOverlay.keptLibraryProperty`). ZK reads
     it with the parser it uses for `zk.xml` (`DefinitionLoaders.parseLang` calls
     `ConfigParser.parseLibProperty`; checked with `javap` on 9.6.6 and 10.1.0-jakarta-Eval), and a
     malformed one would throw there and cost the rest of the add-on, its components included.
     Everything else is dropped: `<message-loader-class>` (instantiated while ZK loads the add-on),
     `<version>` (its `version-class` is initialised), any other `<library-property>`,
-    `<system-property>`, `<zscript>`, the template, `renderer-class`, `dynamic-tag` and `strict`
+    `<system-property>`, the template, `renderer-class`, `dynamic-tag` and `strict`
     elements, and the file's processing instructions (a `<?taglib?>`). A file without a non-empty
     `<addon-name>` is left out with a `[zk-preview]` stderr line, like a classpath `zk.xml` without
     `<config-name>`; FR-28's parse rules apply. A `<component>` without a non-empty
@@ -525,6 +526,17 @@ a survey of ZK's `ConfigParser`, `Devices` and every library-property reader (ZK
     accepted on the same terms (§6). `ProjectZkXmlTest` T13 redefines `div` with a canary class: on
     9.6.0.2 and 10.1.0-jakarta, ZK asks for the class while it loads the add-on and again when it
     renders a page that holds only `<div/>`.
+  - A kept `<zscript>` runs when a page whose own zscript runs renders, like `use=`, and is
+    accepted on the same terms (§6): such a page can already run any code. ZK keeps it as the
+    language's init script and runs it when a page creates its zscript interpreter
+    (`PageImpl.getInterpreter`), not at bootstrap and not on a page without zscript. Measured on
+    9.6.6 and 10.1.0-jakarta-Eval: it ran neither after bootstrap nor on a page with only EL and a
+    binding, once on a page with a `<zscript>` block, and not again when the first page was rendered
+    once more. `ProjectZkXmlTest` T13 checks this with the probe in a project directory; a one-off
+    run with the same probe in a jar, which reaches ZK unfiltered, gave the same result before the
+    filter kept `<zscript>`. Inferred from ZK's source, not measured: it runs once per rendered page whose zscript
+    runs, and an `each-time="true"` one each time that page's interpreter runs a script
+    (`GenericInterpreter`).
 
 ---
 
@@ -736,7 +748,8 @@ Open items left behind by shipped bug fixes — the defect itself is fixed, thes
   component, a custom EL function — does execute in the helper JVM. Since #118 the bootstrap
   classes a project directory's `metainfo/zk/config.xml` or `lang-addon.xml` names (a listener, a
   message loader) do not (FR-25); a kept `<component-class>` is still loaded at bootstrap, and on
-  ZK 9.6 initialised there (§2.9, residual risks). `<zscript>` always could execute arbitrary code (R2-MIN7); what
+  ZK 9.6 initialised there, and a kept lang-addon `<zscript>` runs on a page whose own zscript runs
+  (§2.9, residual risks). `<zscript>` always could execute arbitrary code (R2-MIN7); what
   changed is which classes it can reach.
 - **`ForbiddenLoadTracker` is a no-op in production** — by design. `Main` calls the 2-arg
   `RenderEngineFactory.create` (tracker `null`); the real guarantee is the `UiFactory` no-op hook,

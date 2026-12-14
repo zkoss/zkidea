@@ -60,8 +60,8 @@ learn a new test or verification lesson, add it to the matching section.
     and the file must come after `zul`; otherwise ZK's theme setup fails with a null `ThemeResolver`.
     A directory probe without a `<config-name>` is now dropped by the launcher instead.
   - A directory probe `metainfo/zk/config.xml` gets the same filter, and a directory
-    `metainfo/zk/lang-addon.xml` keeps only its identity, components, client resources and look-only
-    library properties (#118).
+    `metainfo/zk/lang-addon.xml` keeps only its identity, components, client resources, look-only
+    library properties and `<zscript>` (#118).
     A probe message loader therefore never loads; package such a probe in a jar to reach ZK unfiltered.
     The isolated render of a canary composer applied by a definition passes whether or not the filter
     works, so pair it with a controllers-on control in which the tracker records the composer

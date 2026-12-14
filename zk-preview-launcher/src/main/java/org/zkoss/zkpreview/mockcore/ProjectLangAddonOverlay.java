@@ -9,19 +9,18 @@ import java.util.Set;
 /**
  * Builds the copy of a project's classpath {@code metainfo/zk/lang-addon.xml} that ZK reads in the
  * preview (#118): the add-on's component definitions and client resources, so pages that use those
- * components still render, and its look-only library properties, under the rule {@code zk.xml} uses
- * ({@link ProjectZkXmlOverlay#keptLibraryProperty}); nothing else. Pure: no I/O, so
- * {@link ClasspathZkXml} owns reading and writing.
+ * components still render, its look-only library properties, under the rule {@code zk.xml} uses
+ * ({@link ProjectZkXmlOverlay#keptLibraryProperty}), and its {@code <zscript>}; nothing else. Pure:
+ * no I/O, so {@link ClasspathZkXml} owns reading and writing.
  *
  * <p>An allow-list, as for {@code zk.xml} ({@link ProjectZkXmlOverlay}): ZK's
  * {@code DefinitionLoaders} instantiates a {@code <message-loader-class>} while it loads the add-on,
- * initialises a {@code <version-class>}, applies {@code <library-property>} (some keys name
- * classes) and {@code <system-property>} to the whole JVM, and runs {@code <zscript>} on every page;
- * template, renderer and dynamic-tag elements name classes too. {@code doc/zul_preview_spec.md}
- * section 2.9 lists what is kept and why. The file is parsed and written under the same rules as
- * {@code zk.xml}: no DOCTYPE, the JDK's own XML factories, XML 1.0 only, fail closed. Being a fresh
- * document, the copy carries none of the project file's processing instructions (ZK reads a
- * {@code <?taglib?>} there).
+ * initialises a {@code <version-class>}, and applies {@code <library-property>} (some keys name
+ * classes) and {@code <system-property>} to the whole JVM; template, renderer and dynamic-tag
+ * elements name classes too. {@code doc/zul_preview_spec.md} section 2.9 lists what is kept and
+ * why. The file is parsed and written under the same rules as {@code zk.xml}: no DOCTYPE, the JDK's
+ * own XML factories, XML 1.0 only, fail closed. Being a fresh document, the copy carries none of
+ * the project file's processing instructions (ZK reads a {@code <?taglib?>} there).
  */
 final class ProjectLangAddonOverlay {
 
@@ -32,10 +31,14 @@ final class ProjectLangAddonOverlay {
     /**
      * Top-level elements the preview keeps, each with its whole subtree: ZK reads a component
      * definition's nested elements ({@code <property>}, {@code <mold>}, {@code <annotation>}).
-     * {@code <component-extends-language>} only names a language definition ZK looks up.
+     * {@code <component-extends-language>} only names a language definition ZK looks up. ZK runs a
+     * {@code <zscript>} when a page creates its zscript interpreter
+     * ({@code PageImpl.getInterpreter}), so only on a page whose own zscript runs, never at
+     * bootstrap.
      */
     static final Set<String> KEPT_ELEMENTS = Set.of(ADDON_NAME, "language-name", "depends", COMPONENT,
-            "component-extends-language", "javascript", "javascript-module", "stylesheet");
+            "component-extends-language", "javascript", "javascript-module", "stylesheet",
+            "zscript");
 
     private static final String ROOT = "language-addon";
 
