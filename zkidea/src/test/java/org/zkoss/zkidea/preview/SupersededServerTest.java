@@ -4,6 +4,7 @@ import com.intellij.openapi.project.Project;
 import com.intellij.util.messages.MessageBus;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.zkoss.zkidea.preview.ZulPreviewServerService.PreviewRequest;
 
 import java.io.File;
 import java.io.IOException;
@@ -72,12 +73,12 @@ class SupersededServerTest {
     @Test
     void aChangedZkXmlStartsANewServerAndStopsTheOldOne() throws IOException {
         writeZkXml(docroot, "<zk/>");
-        ManagedPreviewServer old = service.serverFor(docroot, CLASSPATH, aliveServer());
+        ManagedPreviewServer old = service.serverFor(aNewPane(), docroot, CLASSPATH, aliveServer());
 
         writeZkXml(docroot, "<zk><desktop-config/></zk>");
         ManagedPreviewServer replacement = aliveServer().get();
-        ManagedPreviewServer first = service.serverFor(docroot, CLASSPATH, () -> replacement);
-        ManagedPreviewServer second = service.serverFor(docroot, CLASSPATH, aliveServer());
+        ManagedPreviewServer first = service.serverFor(aNewPane(), docroot, CLASSPATH, () -> replacement);
+        ManagedPreviewServer second = service.serverFor(aNewPane(), docroot, CLASSPATH, aliveServer());
 
         assertSame(replacement, first);
         assertSame(replacement, second, "a second pane on the docroot joins the new server");
@@ -88,11 +89,11 @@ class SupersededServerTest {
     @Test
     void anUnchangedZkXmlKeepsTheRunningServer() throws IOException {
         writeZkXml(docroot, "<zk/>");
-        ManagedPreviewServer running = service.serverFor(docroot, CLASSPATH, aliveServer());
+        ManagedPreviewServer running = service.serverFor(aNewPane(), docroot, CLASSPATH, aliveServer());
 
         writeZkXml(docroot, "<zk/>");
         AtomicInteger starts = new AtomicInteger();
-        ManagedPreviewServer again = service.serverFor(docroot, CLASSPATH, () -> {
+        ManagedPreviewServer again = service.serverFor(aNewPane(), docroot, CLASSPATH, () -> {
             starts.incrementAndGet();
             return aliveServer().get();
         });
@@ -105,11 +106,12 @@ class SupersededServerTest {
     @Test
     void aDeadServerForTheKeyIsReplacedByANewOne() throws IOException {
         writeZkXml(docroot, "<zk/>");
-        ManagedPreviewServer dead = service.serverFor(docroot, CLASSPATH, () -> mock(ManagedPreviewServer.class));
+        ManagedPreviewServer dead = service.serverFor(aNewPane(), docroot, CLASSPATH,
+                () -> mock(ManagedPreviewServer.class));
 
         ManagedPreviewServer replacement = aliveServer().get();
-        ManagedPreviewServer first = service.serverFor(docroot, CLASSPATH, () -> replacement);
-        ManagedPreviewServer second = service.serverFor(docroot, CLASSPATH, aliveServer());
+        ManagedPreviewServer first = service.serverFor(aNewPane(), docroot, CLASSPATH, () -> replacement);
+        ManagedPreviewServer second = service.serverFor(aNewPane(), docroot, CLASSPATH, aliveServer());
 
         assertSame(replacement, first, "a dead launcher must be started again");
         assertSame(replacement, second);
@@ -121,27 +123,35 @@ class SupersededServerTest {
     void anotherDocrootsServerIsLeftRunning() throws IOException {
         writeZkXml(docroot, "<zk/>");
         writeZkXml(otherDocroot, "<zk/>");
-        service.serverFor(docroot, CLASSPATH, aliveServer());
-        ManagedPreviewServer other = service.serverFor(otherDocroot, CLASSPATH, aliveServer());
+        service.serverFor(aNewPane(), docroot, CLASSPATH, aliveServer());
+        ManagedPreviewServer other = service.serverFor(aNewPane(), otherDocroot, CLASSPATH, aliveServer());
 
         writeZkXml(docroot, "<zk><desktop-config/></zk>");
-        service.serverFor(docroot, CLASSPATH, aliveServer());
+        service.serverFor(aNewPane(), docroot, CLASSPATH, aliveServer());
 
         verify(other, never()).destroy();
-        assertSame(other, service.serverFor(otherDocroot, CLASSPATH, aliveServer()));
+        assertSame(other, service.serverFor(aNewPane(), otherDocroot, CLASSPATH, aliveServer()));
     }
 
-    /** A classpath change keeps the old launcher until the project closes; only a new zk.xml stops one. */
+    /**
+     * Two open panes on one docroot with two classpaths both keep their launcher: a new zk.xml stops
+     * only the launcher of the same classpath entries, and the other one is still in use (#144).
+     */
     @Test
     void aServerForTheSameDocrootWithAnotherClasspathIsLeftRunning() throws IOException {
         writeZkXml(docroot, "<zk/>");
         List<File> otherClasspath = List.of(new File("/other.jar"));
-        ManagedPreviewServer otherClasspathServer = service.serverFor(docroot, otherClasspath, aliveServer());
+        PreviewRequest otherClasspathPane = aNewPane();
+        PreviewRequest pane = aNewPane();
+        ManagedPreviewServer otherClasspathServer =
+                service.serverFor(otherClasspathPane, docroot, otherClasspath, aliveServer());
+        service.serverFor(pane, docroot, CLASSPATH, aliveServer());
 
         writeZkXml(docroot, "<zk><desktop-config/></zk>");
-        service.serverFor(docroot, CLASSPATH, aliveServer());
+        ManagedPreviewServer newZkXmlServer = service.serverFor(pane, docroot, CLASSPATH, aliveServer());
 
         verify(otherClasspathServer, never()).destroy();
+        verify(newZkXmlServer, never()).destroy();
     }
 
     /** #120: a classpath {@code metainfo/zk/zk.xml}, like {@code WEB-INF/zk.xml}, is read once at launcher start. */
@@ -149,11 +159,11 @@ class SupersededServerTest {
     void aChangedClasspathConfigFileStartsANewServerAndStopsTheOldOne(@TempDir Path classes) throws IOException {
         List<File> classpath = List.of(classes.toFile());
         writeClasspathZkXml(classes, "<zk><config-name>a</config-name></zk>");
-        ManagedPreviewServer old = service.serverFor(docroot, classpath, aliveServer());
+        ManagedPreviewServer old = service.serverFor(aNewPane(), docroot, classpath, aliveServer());
 
         writeClasspathZkXml(classes, "<zk><config-name>changed</config-name></zk>");
         ManagedPreviewServer replacement = aliveServer().get();
-        ManagedPreviewServer first = service.serverFor(docroot, classpath, () -> replacement);
+        ManagedPreviewServer first = service.serverFor(aNewPane(), docroot, classpath, () -> replacement);
 
         assertSame(replacement, first, "the edited classpath zk.xml must get a new launcher");
         verify(old, times(1)).destroy();
@@ -165,11 +175,11 @@ class SupersededServerTest {
     void anUnchangedClasspathConfigFileKeepsTheRunningServer(@TempDir Path classes) throws IOException {
         List<File> classpath = List.of(classes.toFile());
         writeClasspathZkXml(classes, "<zk><config-name>a</config-name></zk>");
-        ManagedPreviewServer running = service.serverFor(docroot, classpath, aliveServer());
+        ManagedPreviewServer running = service.serverFor(aNewPane(), docroot, classpath, aliveServer());
 
         writeClasspathZkXml(classes, "<zk><config-name>a</config-name></zk>");
         AtomicInteger starts = new AtomicInteger();
-        ManagedPreviewServer again = service.serverFor(docroot, classpath, () -> {
+        ManagedPreviewServer again = service.serverFor(aNewPane(), docroot, classpath, () -> {
             starts.incrementAndGet();
             return aliveServer().get();
         });
@@ -187,12 +197,12 @@ class SupersededServerTest {
     void aConfigFileInANewFolderOfAClasspathDirectoryStopsTheOldServer(@TempDir Path classes) throws IOException {
         List<File> classpath = List.of(classes.toFile());
         Files.setLastModifiedTime(classes, BEFORE_THE_BUILD);
-        ManagedPreviewServer old = service.serverFor(docroot, classpath, aliveServer());
+        ManagedPreviewServer old = service.serverFor(aNewPane(), docroot, classpath, aliveServer());
 
         writeClasspathZkXml(classes, "<zk><config-name>a</config-name></zk>");
         Files.setLastModifiedTime(classes, AFTER_THE_BUILD);
         ManagedPreviewServer replacement = aliveServer().get();
-        ManagedPreviewServer first = service.serverFor(docroot, classpath, () -> replacement);
+        ManagedPreviewServer first = service.serverFor(aNewPane(), docroot, classpath, () -> replacement);
 
         assertSame(replacement, first, "the new classpath zk.xml must get a new launcher");
         verify(old, times(1)).destroy();
@@ -203,28 +213,31 @@ class SupersededServerTest {
     void aJarReplacedInPlaceStopsTheOldServer(@TempDir Path lib) throws IOException {
         Path jar = Files.writeString(lib.resolve("zul.jar"), "a");
         List<File> classpath = List.of(jar.toFile());
-        ManagedPreviewServer old = service.serverFor(docroot, classpath, aliveServer());
+        ManagedPreviewServer old = service.serverFor(aNewPane(), docroot, classpath, aliveServer());
 
         Files.writeString(jar, "replaced");
         ManagedPreviewServer replacement = aliveServer().get();
-        ManagedPreviewServer first = service.serverFor(docroot, classpath, () -> replacement);
+        ManagedPreviewServer first = service.serverFor(aNewPane(), docroot, classpath, () -> replacement);
 
         assertSame(replacement, first, "a replaced jar must get a new launcher");
         verify(old, times(1)).destroy();
     }
 
     /**
-     * The first build creates the output root, so the classpath gains an entry. Its launcher is left
-     * running: a page in an excluded folder of the same docroot resolves another classpath, and two
-     * such panes would otherwise stop each other's launcher on every build.
+     * A page in an excluded folder of the docroot resolves the project's classpath, not its module's,
+     * so two open panes on one docroot can differ by an entry such as the output root. A classpath
+     * change alone does not stop a launcher, or such panes would stop each other's launcher on every
+     * build; each launcher stays while its pane uses it (#144).
      */
     @Test
-    void aClasspathThatGainsAnOutputRootLeavesTheOldServerRunning(@TempDir Path classes) throws IOException {
-        ManagedPreviewServer beforeTheFirstBuild = service.serverFor(docroot, CLASSPATH, aliveServer());
+    void panesOnOneDocrootWhoseClasspathsDifferByAnEntryKeepTheirServers(@TempDir Path classes) throws IOException {
+        ManagedPreviewServer withoutClasses = service.serverFor(aNewPane(), docroot, CLASSPATH, aliveServer());
 
-        service.serverFor(docroot, List.of(classes.toFile()), aliveServer());
+        ManagedPreviewServer withClasses = service.serverFor(aNewPane(), docroot, List.of(classes.toFile()),
+                aliveServer());
 
-        verify(beforeTheFirstBuild, never()).destroy();
+        verify(withoutClasses, never()).destroy();
+        verify(withClasses, never()).destroy();
     }
 
     /**
@@ -235,10 +248,10 @@ class SupersededServerTest {
     @Test
     void aStoppedServerIsAnnouncedByItsPortOutsideTheServiceLock() throws IOException {
         writeZkXml(docroot, "<zk/>");
-        service.serverFor(docroot, CLASSPATH, aliveServerOn(OLD_PORT));
+        service.serverFor(aNewPane(), docroot, CLASSPATH, aliveServerOn(OLD_PORT));
 
         writeZkXml(docroot, "<zk><desktop-config/></zk>");
-        service.serverFor(docroot, CLASSPATH, aliveServerOn(NEW_PORT));
+        service.serverFor(aNewPane(), docroot, CLASSPATH, aliveServerOn(NEW_PORT));
 
         assertEquals(List.of(OLD_PORT), announcedPorts);
         assertEquals(List.of(), announcedUnderTheLock);
@@ -248,10 +261,10 @@ class SupersededServerTest {
     @Test
     void aStoppedServerWithoutAPortIsNotAnnounced() throws IOException {
         writeZkXml(docroot, "<zk/>");
-        service.serverFor(docroot, CLASSPATH, aliveServer());
+        service.serverFor(aNewPane(), docroot, CLASSPATH, aliveServer());
 
         writeZkXml(docroot, "<zk><desktop-config/></zk>");
-        service.serverFor(docroot, CLASSPATH, aliveServerOn(NEW_PORT));
+        service.serverFor(aNewPane(), docroot, CLASSPATH, aliveServerOn(NEW_PORT));
 
         assertEquals(List.of(), announcedPorts);
     }
@@ -259,11 +272,11 @@ class SupersededServerTest {
     @Test
     void aStoppedServerThatFailedToStartIsNotAnnounced() throws IOException {
         writeZkXml(docroot, "<zk/>");
-        service.serverFor(docroot, CLASSPATH,
+        service.serverFor(aNewPane(), docroot, CLASSPATH,
                 () -> aliveServerWith(CompletableFuture.failedFuture(new IllegalStateException("no port"))));
 
         writeZkXml(docroot, "<zk><desktop-config/></zk>");
-        service.serverFor(docroot, CLASSPATH, aliveServerOn(NEW_PORT));
+        service.serverFor(aNewPane(), docroot, CLASSPATH, aliveServerOn(NEW_PORT));
 
         assertEquals(List.of(), announcedPorts);
     }
@@ -271,9 +284,9 @@ class SupersededServerTest {
     @Test
     void aReusedServerAnnouncesNothing() throws IOException {
         writeZkXml(docroot, "<zk/>");
-        service.serverFor(docroot, CLASSPATH, aliveServerOn(OLD_PORT));
+        service.serverFor(aNewPane(), docroot, CLASSPATH, aliveServerOn(OLD_PORT));
 
-        service.serverFor(docroot, CLASSPATH, aliveServerOn(NEW_PORT));
+        service.serverFor(aNewPane(), docroot, CLASSPATH, aliveServerOn(NEW_PORT));
 
         assertEquals(List.of(), announcedPorts);
     }
@@ -308,7 +321,7 @@ class SupersededServerTest {
             }
         };
 
-        service.serverFor(docroot, List.of(recordingClasses), aliveServer());
+        service.serverFor(aNewPane(), docroot, List.of(recordingClasses), aliveServer());
 
         assertEquals(List.of(), readsUnderTheLock);
     }
@@ -324,19 +337,21 @@ class SupersededServerTest {
         CountDownLatch starting = new CountDownLatch(1);
         CountDownLatch finishStart = new CountDownLatch(1);
         ManagedPreviewServer slowCandidate = aliveServer().get();
+        Supplier<ManagedPreviewServer> slowStart = () -> {
+            starting.countDown();
+            await(finishStart);
+            return slowCandidate;
+        };
         ExecutorService threads = Executors.newFixedThreadPool(2);
         try {
-            Future<ManagedPreviewServer> slow = threads.submit(() -> service.serverFor(docroot, classpath, () -> {
-                starting.countDown();
-                await(finishStart);
-                return slowCandidate;
-            }));
+            Future<ManagedPreviewServer> slow =
+                    threads.submit(() -> service.serverFor(aNewPane(), docroot, classpath, slowStart));
             assertTrue(starting.await(WAIT_SECONDS, TimeUnit.SECONDS), "the slow start never began");
             Files.createDirectory(classes.resolve("built"));
             Files.setLastModifiedTime(classes, AFTER_THE_BUILD);
             ManagedPreviewServer newer = aliveServer().get();
-            ManagedPreviewServer fast = awaitDone(threads.submit(() -> service.serverFor(docroot, classpath,
-                    () -> newer)), "a start for the rebuilt classpath waited for the slow one");
+            ManagedPreviewServer fast = awaitDone(threads.submit(() -> service.serverFor(aNewPane(), docroot,
+                    classpath, () -> newer)), "a start for the rebuilt classpath waited for the slow one");
             finishStart.countDown();
 
             assertSame(newer, fast);
@@ -356,7 +371,7 @@ class SupersededServerTest {
         service.dispose();
         AtomicInteger starts = new AtomicInteger();
 
-        ManagedPreviewServer server = service.serverFor(docroot, CLASSPATH, () -> {
+        ManagedPreviewServer server = service.serverFor(aNewPane(), docroot, CLASSPATH, () -> {
             starts.incrementAndGet();
             return aliveServer().get();
         });
@@ -371,13 +386,15 @@ class SupersededServerTest {
         CountDownLatch starting = new CountDownLatch(1);
         CountDownLatch finishStart = new CountDownLatch(1);
         ManagedPreviewServer candidate = aliveServer().get();
+        Supplier<ManagedPreviewServer> slowStart = () -> {
+            starting.countDown();
+            await(finishStart);
+            return candidate;
+        };
         ExecutorService threads = Executors.newFixedThreadPool(2);
         try {
-            Future<ManagedPreviewServer> preparing = threads.submit(() -> service.serverFor(docroot, CLASSPATH, () -> {
-                starting.countDown();
-                await(finishStart);
-                return candidate;
-            }));
+            Future<ManagedPreviewServer> preparing =
+                    threads.submit(() -> service.serverFor(aNewPane(), docroot, CLASSPATH, slowStart));
             assertTrue(starting.await(WAIT_SECONDS, TimeUnit.SECONDS), "the start never began");
 
             awaitDone(threads.submit(service::dispose), "dispose() waited for the launcher start in flight");
@@ -405,8 +422,10 @@ class SupersededServerTest {
         };
         ExecutorService threads = Executors.newFixedThreadPool(2);
         try {
-            Future<ManagedPreviewServer> first = threads.submit(() -> service.serverFor(docroot, CLASSPATH, start));
-            Future<ManagedPreviewServer> second = threads.submit(() -> service.serverFor(docroot, CLASSPATH, start));
+            Future<ManagedPreviewServer> first =
+                    threads.submit(() -> service.serverFor(aNewPane(), docroot, CLASSPATH, start));
+            Future<ManagedPreviewServer> second =
+                    threads.submit(() -> service.serverFor(aNewPane(), docroot, CLASSPATH, start));
             assertTrue(bothStarting.await(WAIT_SECONDS, TimeUnit.SECONDS),
                     "both starts must run at once, outside the service lock");
             ManagedPreviewServer kept = awaitDone(first, "the first serverFor did not return");
@@ -427,17 +446,19 @@ class SupersededServerTest {
         CountDownLatch starting = new CountDownLatch(1);
         CountDownLatch finishStart = new CountDownLatch(1);
         ManagedPreviewServer slowCandidate = aliveServer().get();
+        Supplier<ManagedPreviewServer> slowStart = () -> {
+            starting.countDown();
+            await(finishStart);
+            return slowCandidate;
+        };
         ExecutorService threads = Executors.newFixedThreadPool(2);
         try {
-            Future<ManagedPreviewServer> slow = threads.submit(() -> service.serverFor(docroot, CLASSPATH, () -> {
-                starting.countDown();
-                await(finishStart);
-                return slowCandidate;
-            }));
+            Future<ManagedPreviewServer> slow =
+                    threads.submit(() -> service.serverFor(aNewPane(), docroot, CLASSPATH, slowStart));
             assertTrue(starting.await(WAIT_SECONDS, TimeUnit.SECONDS), "the slow start never began");
             writeZkXml(docroot, "<zk><desktop-config/></zk>");
             ManagedPreviewServer newer = aliveServer().get();
-            ManagedPreviewServer fast = awaitDone(threads.submit(() -> service.serverFor(docroot, CLASSPATH,
+            ManagedPreviewServer fast = awaitDone(threads.submit(() -> service.serverFor(aNewPane(), docroot, CLASSPATH,
                     () -> newer)), "a start for the newer zk.xml waited for the slow one");
             finishStart.countDown();
 
@@ -464,8 +485,8 @@ class SupersededServerTest {
         StartRecorder start = new StartRecorder(
                 () -> writeClasspathZkXml(classes, "<zk><config-name>changed</config-name></zk>"));
 
-        ManagedPreviewServer first = service.serverFor(docroot, classpath, start);
-        ManagedPreviewServer next = service.serverFor(docroot, classpath, start);
+        ManagedPreviewServer first = service.serverFor(aNewPane(), docroot, classpath, start);
+        ManagedPreviewServer next = service.serverFor(aNewPane(), docroot, classpath, start);
 
         assertNotSame(start.firstStarted(), next, "the launcher started before the change must not be reused");
         verify(start.firstStarted(), times(1)).destroy();
@@ -480,8 +501,8 @@ class SupersededServerTest {
         List<File> classpath = List.of(jar.toFile());
         StartRecorder start = new StartRecorder(() -> Files.writeString(jar, "replaced"));
 
-        ManagedPreviewServer first = service.serverFor(docroot, classpath, start);
-        ManagedPreviewServer next = service.serverFor(docroot, classpath, start);
+        ManagedPreviewServer first = service.serverFor(aNewPane(), docroot, classpath, start);
+        ManagedPreviewServer next = service.serverFor(aNewPane(), docroot, classpath, start);
 
         assertNotSame(start.firstStarted(), next,
                 "the launcher started before the jar was replaced must not be reused");
@@ -499,7 +520,7 @@ class SupersededServerTest {
                 () -> writeZkXml(docroot, "<zk><!-- save " + saves.incrementAndGet() + " --></zk>"));
         start.changeOnEveryStart();
 
-        ManagedPreviewServer server = service.serverFor(docroot, CLASSPATH, start);
+        ManagedPreviewServer server = service.serverFor(aNewPane(), docroot, CLASSPATH, start);
 
         assertTrue(server.portFuture().isCompletedExceptionally(), "the pane must get a failure, not a stale server");
         assertEquals(ZulPreviewServerService.START_ATTEMPTS, start.count());
@@ -589,6 +610,11 @@ class SupersededServerTest {
         Project project = mock(Project.class);
         when(project.getMessageBus()).thenReturn(bus);
         return project;
+    }
+
+    /** The first prepare of a pane that stays open for the rest of the test. */
+    private static PreviewRequest aNewPane() {
+        return new PreviewRequest(new PreviewPane(), 1);
     }
 
     /** A launcher still starting: it has not reported a port. */

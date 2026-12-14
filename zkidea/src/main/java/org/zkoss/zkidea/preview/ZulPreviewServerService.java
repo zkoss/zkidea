@@ -116,7 +116,8 @@ public final class ZulPreviewServerService implements Disposable {
      * background thread can block write actions and freeze the UI, which is why the
      * platform steers this exact case to {@code ReadAction.nonBlocking(...).submit(...)}.
      */
-    public void preparePreview(@NotNull VirtualFile zulFile, @NotNull Consumer<PreviewResult> onReady) {
+    public void preparePreview(@NotNull VirtualFile zulFile, @NotNull PreviewRequest request,
+                               @NotNull Consumer<PreviewResult> onReady) {
         // Resolve the target AND ensure its helper JVM entirely off the EDT (U1): constructing the
         // process (KillableProcessHandler's fork/exec) is synchronous and must not freeze the IDE on
         // the feature's most common path -- opening the first .zul in a module. onTargetResolved runs
@@ -125,7 +126,7 @@ public final class ZulPreviewServerService implements Disposable {
                 ReadAction.nonBlocking(() -> resolveTarget(zulFile))
                         .expireWith(this)
                         .submit(AppExecutorUtil.getAppExecutorService()),
-                target -> onTargetResolved(target, onReady),
+                target -> onTargetResolved(target, request, onReady),
                 ex -> deliverResult(PreviewResult.error(failureDetail(ex)), onReady));
     }
 
@@ -148,7 +149,7 @@ public final class ZulPreviewServerService implements Disposable {
         resolution.onSuccess(onResolved::accept).onError(onFailed::accept);
     }
 
-    private void onTargetResolved(PreviewTarget target, Consumer<PreviewResult> onReady) {
+    private void onTargetResolved(PreviewTarget target, PreviewRequest request, Consumer<PreviewResult> onReady) {
         // Runs on the background executor (U1). Every early return marshals onReady to the EDT.
         // Every outcome carries the render-target environment: the "no ZK"/"stale classpath" cards
         // offer a GitHub report too, and the build tool + resolved jar list are exactly what makes
@@ -163,7 +164,7 @@ public final class ZulPreviewServerService implements Disposable {
             default:
                 break;
         }
-        ManagedPreviewServer server = serverFor(target.docroot, target.launcherClasspath,
+        ManagedPreviewServer server = serverFor(request, target.docroot, target.launcherClasspath,
                 () -> startServer(target));
         deliver(server, target, onReady);
     }
@@ -200,10 +201,23 @@ public final class ZulPreviewServerService implements Disposable {
      * prepare still running when the project closed would otherwise leave a launcher JVM that
      * nobody stops.
      */
-    ManagedPreviewServer serverFor(Path docroot, List<File> launcherClasspath, Supplier<ManagedPreviewServer> start) {
+    ManagedPreviewServer serverFor(PreviewRequest request, Path docroot, List<File> launcherClasspath,
+                                   Supplier<ManagedPreviewServer> start) {
         Claim claim = claimServer(docroot, launcherClasspath, start);
         announceStopped(claim.stoppedPorts());
         return claim.server();
+    }
+
+    /** One prepare of {@code pane}; a later prepare of the same pane has a higher {@code generation}. */
+    record PreviewRequest(PreviewPane pane, int generation) {
+    }
+
+    /** {@code pane} has closed. */
+    void release(PreviewPane pane) {
+    }
+
+    /** The prepare {@code request} found nothing to render. */
+    void releaseServerOf(PreviewRequest request) {
     }
 
     /** {@link #serverFor} up to the announcement of the stopped servers. */

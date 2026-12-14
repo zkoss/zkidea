@@ -33,6 +33,7 @@ import com.intellij.util.ui.update.MergingUpdateQueue;
 import com.intellij.util.ui.update.Update;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
+import org.zkoss.zkidea.preview.ZulPreviewServerService.PreviewRequest;
 
 import javax.swing.BorderFactory;
 import javax.swing.JComponent;
@@ -101,6 +102,8 @@ final class ZulPreviewFileEditor extends UserDataHolderBase implements FileEdito
      * re-prepare this pane; empty until a target resolves. Kept across a re-prepare whose target did
      * not resolve, so the next change tries again. */
     private volatile List<String> configFiles = List.of();
+    /** This pane to the server service, which stops a launcher once no open pane uses it (#144). */
+    private final PreviewPane pane = new PreviewPane();
     /** Counts prepare requests (EDT only); an outcome from an older request than the newest is dropped. */
     private int prepareGeneration;
     private volatile boolean disposed;
@@ -181,7 +184,8 @@ final class ZulPreviewFileEditor extends UserDataHolderBase implements FileEdito
      */
     private void startPreview() {
         int generation = ++prepareGeneration;
-        ZulPreviewServerService.getInstance(project).preparePreview(file, result -> {
+        PreviewRequest request = new PreviewRequest(pane, generation);
+        ZulPreviewServerService.getInstance(project).preparePreview(file, request, result -> {
             if (!disposed && generation == prepareGeneration) {
                 showResult(result);
             }

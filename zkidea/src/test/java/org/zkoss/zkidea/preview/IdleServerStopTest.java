@@ -1,0 +1,272 @@
+package org.zkoss.zkidea.preview;
+
+import com.intellij.openapi.project.Project;
+import com.intellij.util.messages.MessageBus;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import org.zkoss.zkidea.preview.ZulPreviewServerService.PreviewRequest;
+
+import java.io.File;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.List;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.function.Supplier;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotSame;
+import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+/**
+ * #144: a launcher is stopped as soon as no open preview pane uses it, not only when a new key for
+ * the same docroot and classpath entries supersedes it ({@link SupersededServerTest}). A classpath
+ * that gains or loses an entry -- the first build creates the output root, a dependency changes --
+ * used to leave the old launcher idle until the project closed. The servers are Mockito stand-ins,
+ * so no process is spawned and no test sleeps; a race is played out by a start that calls the
+ * service again before it returns, which it can because starts run outside the service lock.
+ */
+class IdleServerStopTest {
+
+    private static final List<File> NO_OUTPUT_ROOT = List.of();
+    private static final int OLD_PORT = 40001;
+    private static final int NEW_PORT = 40002;
+
+    private final List<Integer> announcedPorts = new CopyOnWriteArrayList<>();
+    private final List<Integer> announcedUnderTheLock = new CopyOnWriteArrayList<>();
+    private final ZulPreviewServerService service = new ZulPreviewServerService(projectRecordingStops());
+    private final PreviewPane pane = new PreviewPane();
+    private final PreviewPane otherPane = new PreviewPane();
+
+    @TempDir
+    Path docroot;
+
+    /** T1: the first build adds the output root to the pane's classpath. */
+    @Test
+    void aPaneThatMovesToAClasspathWithTheOutputRootStopsTheServerItLeft(@TempDir Path classes) {
+        ManagedPreviewServer beforeTheBuild = service.serverFor(new PreviewRequest(pane, 1), docroot,
+                NO_OUTPUT_ROOT, aliveServer());
+
+        ManagedPreviewServer afterTheBuild = service.serverFor(new PreviewRequest(pane, 2), docroot,
+                List.of(classes.toFile()), aliveServer());
+
+        verify(beforeTheBuild, times(1)).destroy();
+        verify(afterTheBuild, never()).destroy();
+    }
+
+    /** T2: a dependency change adds a jar. */
+    @Test
+    void aPaneThatMovesToAClasspathWithAnotherJarStopsTheServerItLeft(@TempDir Path lib) throws IOException {
+        File zul = jar(lib, "zul.jar");
+        ManagedPreviewServer before = service.serverFor(new PreviewRequest(pane, 1), docroot, List.of(zul),
+                aliveServer());
+
+        ManagedPreviewServer after = service.serverFor(new PreviewRequest(pane, 2), docroot,
+                List.of(zul, jar(lib, "zkbind.jar")), aliveServer());
+
+        verify(before, times(1)).destroy();
+        verify(after, never()).destroy();
+    }
+
+    /** T3: a page in an excluded folder of the docroot resolves another classpath than its neighbours. */
+    @Test
+    void twoPanesOnOneDocrootWithDifferentClasspathsKeepBothServers(@TempDir Path classes) {
+        List<File> withOutputRoot = List.of(classes.toFile());
+        ManagedPreviewServer first = service.serverFor(new PreviewRequest(pane, 1), docroot, NO_OUTPUT_ROOT,
+                aliveServer());
+        ManagedPreviewServer second = service.serverFor(new PreviewRequest(otherPane, 1), docroot, withOutputRoot,
+                aliveServer());
+
+        ManagedPreviewServer again = service.serverFor(new PreviewRequest(pane, 2), docroot, NO_OUTPUT_ROOT,
+                aliveServer());
+
+        assertSame(first, again, "a re-prepare with the same key keeps the pane's server");
+        verify(first, never()).destroy();
+        verify(second, never()).destroy();
+    }
+
+    /** T4. */
+    @Test
+    void aServerSharedByTwoPanesKeepsRunningWhenOneMovesAway(@TempDir Path classes) {
+        ManagedPreviewServer shared = service.serverFor(new PreviewRequest(pane, 1), docroot, NO_OUTPUT_ROOT,
+                aliveServer());
+        service.serverFor(new PreviewRequest(otherPane, 1), docroot, NO_OUTPUT_ROOT, aliveServer());
+
+        service.serverFor(new PreviewRequest(pane, 2), docroot, List.of(classes.toFile()), aliveServer());
+
+        verify(shared, never()).destroy();
+    }
+
+    /**
+     * T5: two quick prepares of one pane, the older finishing last. The pane shows only the newer
+     * outcome, so the older one's server is not used and must not take the newer one's place.
+     */
+    @Test
+    void anOlderPrepareThatFinishesLastDoesNotTakeThePaneBack(@TempDir Path classes) {
+        ManagedPreviewServer newer = aliveServer().get();
+        ManagedPreviewServer older = aliveServer().get();
+
+        service.serverFor(new PreviewRequest(pane, 1), docroot, NO_OUTPUT_ROOT, () -> {
+            service.serverFor(new PreviewRequest(pane, 2), docroot, List.of(classes.toFile()), () -> newer);
+            return older;
+        });
+
+        verify(older, times(1)).destroy();
+        verify(newer, never()).destroy();
+        service.release(pane);
+        verify(newer, times(1)).destroy();
+    }
+
+    /** T6: the tab closed while its launcher was still starting. */
+    @Test
+    void aStartThatEndsAfterThePaneClosedLeavesNoServerRunning() {
+        ManagedPreviewServer started = aliveServer().get();
+
+        service.serverFor(new PreviewRequest(pane, 1), docroot, NO_OUTPUT_ROOT, () -> {
+            service.release(pane);
+            return started;
+        });
+
+        verify(started, times(1)).destroy();
+        assertNotSame(started, service.serverFor(new PreviewRequest(otherPane, 1), docroot, NO_OUTPUT_ROOT,
+                aliveServer()), "a stopped server must be forgotten, not handed to the next pane");
+    }
+
+    /** T6: a prepare of a closed pane that finds a running server must not keep that server alive. */
+    @Test
+    void aPrepareThatEndsAfterThePaneClosedDoesNotKeepItsServer() {
+        ManagedPreviewServer shared = service.serverFor(new PreviewRequest(otherPane, 1), docroot, NO_OUTPUT_ROOT,
+                aliveServer());
+        service.release(pane);
+
+        assertSame(shared, service.serverFor(new PreviewRequest(pane, 1), docroot, NO_OUTPUT_ROOT, aliveServer()));
+        service.release(otherPane);
+
+        verify(shared, times(1)).destroy();
+    }
+
+    /** T7: closing the project. */
+    @Test
+    void disposeStillStopsEveryServer(@TempDir Path classes) {
+        ManagedPreviewServer first = service.serverFor(new PreviewRequest(pane, 1), docroot, NO_OUTPUT_ROOT,
+                aliveServer());
+        ManagedPreviewServer second = service.serverFor(new PreviewRequest(otherPane, 1), docroot,
+                List.of(classes.toFile()), aliveServer());
+
+        service.dispose();
+
+        verify(first, times(1)).destroy();
+        verify(second, times(1)).destroy();
+    }
+
+    /** T8 (D110): no idle launcher is kept for a tab that may be opened again. */
+    @Test
+    void closingTheLastPaneThatUsesAServerStopsIt() {
+        ManagedPreviewServer server = service.serverFor(new PreviewRequest(pane, 1), docroot, NO_OUTPUT_ROOT,
+                aliveServer());
+
+        service.release(pane);
+
+        verify(server, times(1)).destroy();
+        assertNotSame(server, service.serverFor(new PreviewRequest(otherPane, 1), docroot, NO_OUTPUT_ROOT,
+                aliveServer()), "a stopped server must be forgotten, not handed to the next pane");
+    }
+
+    /** T8. */
+    @Test
+    void closingAPaneLeavesAServerAnotherPaneUses() {
+        ManagedPreviewServer shared = service.serverFor(new PreviewRequest(pane, 1), docroot, NO_OUTPUT_ROOT,
+                aliveServer());
+        service.serverFor(new PreviewRequest(otherPane, 1), docroot, NO_OUTPUT_ROOT, aliveServer());
+
+        service.release(pane);
+
+        verify(shared, never()).destroy();
+    }
+
+    @Test
+    void closingAPaneThatNeverPreparedStopsNothing() {
+        ManagedPreviewServer server = service.serverFor(new PreviewRequest(pane, 1), docroot, NO_OUTPUT_ROOT,
+                aliveServer());
+
+        service.release(new PreviewPane());
+
+        verify(server, never()).destroy();
+    }
+
+    /** The ZK dependency was removed: the pane shows the "no ZK jars" card instead of a render. */
+    @Test
+    void aPrepareThatFindsNothingToRenderStopsTheServerThePaneUsed() {
+        ManagedPreviewServer server = service.serverFor(new PreviewRequest(pane, 1), docroot, NO_OUTPUT_ROOT,
+                aliveServer());
+
+        service.releaseServerOf(new PreviewRequest(pane, 2));
+
+        verify(server, times(1)).destroy();
+        ManagedPreviewServer next = service.serverFor(new PreviewRequest(pane, 3), docroot, NO_OUTPUT_ROOT,
+                aliveServer());
+        verify(next, never()).destroy();
+    }
+
+    @Test
+    void anOlderPrepareThatFoundNothingToRenderKeepsTheNewerServer() {
+        ManagedPreviewServer server = service.serverFor(new PreviewRequest(pane, 2), docroot, NO_OUTPUT_ROOT,
+                aliveServer());
+
+        service.releaseServerOf(new PreviewRequest(pane, 1));
+
+        verify(server, never()).destroy();
+    }
+
+    /** As for a superseded launcher, and not while holding the lock {@code dispose()} takes on the EDT. */
+    @Test
+    void aStoppedIdleServerIsAnnouncedByItsPortOutsideTheServiceLock(@TempDir Path classes) {
+        service.serverFor(new PreviewRequest(pane, 1), docroot, NO_OUTPUT_ROOT, aliveServerOn(OLD_PORT));
+
+        service.serverFor(new PreviewRequest(pane, 2), docroot, List.of(classes.toFile()), aliveServerOn(NEW_PORT));
+
+        assertEquals(List.of(OLD_PORT), announcedPorts);
+        assertEquals(List.of(), announcedUnderTheLock);
+    }
+
+    private static File jar(Path lib, String name) throws IOException {
+        return Files.writeString(lib.resolve(name), name).toFile();
+    }
+
+    /** A project whose message bus records every announced stop, and whether the service lock was held. */
+    private Project projectRecordingStops() {
+        PreviewServerStoppedListener recorder = port -> {
+            announcedPorts.add(port);
+            if (Thread.holdsLock(service)) {
+                announcedUnderTheLock.add(port);
+            }
+        };
+        MessageBus bus = mock(MessageBus.class);
+        when(bus.syncPublisher(PreviewServerStoppedListener.TOPIC)).thenReturn(recorder);
+        Project project = mock(Project.class);
+        when(project.getMessageBus()).thenReturn(bus);
+        return project;
+    }
+
+    /** A launcher still starting: it has not reported a port. */
+    private static Supplier<ManagedPreviewServer> aliveServer() {
+        return () -> aliveServerWith(new CompletableFuture<>());
+    }
+
+    private static Supplier<ManagedPreviewServer> aliveServerOn(int port) {
+        return () -> aliveServerWith(CompletableFuture.completedFuture(port));
+    }
+
+    private static ManagedPreviewServer aliveServerWith(CompletableFuture<Integer> port) {
+        ManagedPreviewServer server = mock(ManagedPreviewServer.class);
+        when(server.isAlive()).thenReturn(true);
+        when(server.portFuture()).thenReturn(port);
+        return server;
+    }
+}
