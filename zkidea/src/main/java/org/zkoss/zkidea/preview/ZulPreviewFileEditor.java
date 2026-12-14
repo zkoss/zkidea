@@ -72,9 +72,9 @@ import java.util.List;
  * message-bus connection are all registered with {@code this} as their parent
  * {@link com.intellij.openapi.Disposable}, so the platform's
  * {@code Disposer.dispose(this)} (invoked when the tab closes, see
- * {@code FileEditorProvider.disposeEditor}) tears them down automatically. The shared
- * preview server itself is intentionally left running -- see
- * {@link ZulPreviewServerService}'s class-level lifetime-policy comment.
+ * {@code FileEditorProvider.disposeEditor}) tears them down automatically. The preview server is
+ * shared, so the pane only tells the service it has closed; the service stops the server once no
+ * open pane uses it -- see {@link ZulPreviewServerService}'s class-level lifetime-policy comment.
  */
 final class ZulPreviewFileEditor extends UserDataHolderBase implements FileEditor {
 
@@ -534,5 +534,8 @@ final class ZulPreviewFileEditor extends UserDataHolderBase implements FileEdito
     public void dispose() {
         // See the class Javadoc: child resources are torn down via Disposer parenting.
         disposed = true;
+        if (!project.isDisposed()) {
+            ZulPreviewServerService.getInstance(project).release(pane);
+        }
     }
 }

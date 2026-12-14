@@ -40,7 +40,10 @@ import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
+import java.util.WeakHashMap;
 import java.util.concurrent.CompletableFuture;
+import java.util.function.BiPredicate;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
 import java.util.stream.Collectors;
@@ -51,15 +54,15 @@ import java.util.stream.Collectors;
  *
  * <p><b>Server lifetime policy</b> -- one helper JVM per distinct
  * {@code (docroot, classpath, configuration files)} key (see {@link ServerKey}), shared
- * by every open preview tab that resolves to that key, and kept alive for the lifetime of the project
- * session: closing a preview tab only drops that tab's reference, it does not stop the server.
- * The trade is deliberate: it avoids restart churn when switching between tabs of the same
- * webapp, at the cost of one idle JVM per previewed webapp/classpath combination until the
- * project closes, at which point {@link #dispose()} kills every server this service started, so
- * no orphan JVMs are left behind (locked by {@code ManagedPreviewServerTeardownTest}). The
- * exception is a new key for the same docroot and classpath entries -- a changed configuration file
- * ({@link #configFiles}), a rebuilt output root, a jar replaced in place: the server of the old key
- * is stopped as soon as a preview asks for the new one (see {@link #serverFor}).
+ * by every open preview pane that resolves to that key, and kept alive while at least one open pane
+ * uses it (#144). A server is stopped as soon as no pane uses it: its last pane closed
+ * ({@link #release}), moved to another key, or found nothing to render. Reopening a tab therefore
+ * starts a new JVM, in exchange for no idle JVM per classpath the project has had. A new key for the
+ * same docroot and classpath entries -- a changed configuration file ({@link #configFiles}), a rebuilt
+ * output root, a jar replaced in place -- also stops the server of the old key while other panes still
+ * show it, as soon as a preview asks for the new one (see {@link #serverFor}). When the project
+ * closes, {@link #dispose()} kills every server this service started, so no orphan JVMs are left
+ * behind (locked by {@code ManagedPreviewServerTeardownTest}).
  */
 public final class ZulPreviewServerService implements Disposable {
 
@@ -95,6 +98,12 @@ public final class ZulPreviewServerService implements Disposable {
      * launcher start or a read of the classpath: {@link #dispose()} takes it on the EDT.
      */
     private final Map<ServerKey, ManagedPreviewServer> serversByKey = new HashMap<>();
+    /**
+     * The server each pane uses, as of its newest prepare (#144); guarded by {@code this}, like
+     * {@link #serversByKey}. Weak keys: a closed pane's {@link Binding#CLOSED} must outlast a prepare of
+     * it still in flight, and is dropped once nothing holds the pane.
+     */
+    private final Map<PreviewPane, Binding> bindings = new WeakHashMap<>();
     /** Set by {@link #dispose()}; guarded by {@code this}, like {@link #serversByKey}. */
     private boolean disposed;
 
@@ -156,9 +165,11 @@ public final class ZulPreviewServerService implements Disposable {
         // those reports actionable.
         switch (target.presence) {
             case NONE:
+                releaseServerOf(request);
                 deliverResult(target.describe(PreviewResult.noZkJars()), onReady);
                 return;
             case DECLARED_BUT_MISSING:
+                releaseServerOf(request);
                 deliverResult(target.describe(PreviewResult.staleClasspath()), onReady);
                 return;
             default:
@@ -171,9 +182,11 @@ public final class ZulPreviewServerService implements Disposable {
 
     /**
      * The running server for this docroot, classpath and the current {@link #configFiles},
-     * started through {@code start} when there is none (or it died). Any other server of the same
-     * docroot and classpath entries is then stopped and forgotten (#81, #120): it read other files,
-     * or a classpath whose entries have since changed on disk.
+     * started through {@code start} when there is none (or it died). The pane of {@code request} then
+     * uses it, unless the pane has closed or a newer prepare of it got its server first. Any other
+     * server of the same docroot and classpath entries is then stopped and forgotten (#81, #120): it
+     * read other files, or a classpath whose entries have since changed on disk. So is every server
+     * no pane uses any more (#144).
      *
      * <p>Not every change reaches the open panes: a jar replaced in place sends them no event, and a
      * newly opened tab can be the first to see the new key. So once the lock is released, the port of
@@ -203,7 +216,7 @@ public final class ZulPreviewServerService implements Disposable {
      */
     ManagedPreviewServer serverFor(PreviewRequest request, Path docroot, List<File> launcherClasspath,
                                    Supplier<ManagedPreviewServer> start) {
-        Claim claim = claimServer(docroot, launcherClasspath, start);
+        Claim claim = claimServer(request, docroot, launcherClasspath, start);
         announceStopped(claim.stoppedPorts());
         return claim.server();
     }
@@ -212,23 +225,62 @@ public final class ZulPreviewServerService implements Disposable {
     record PreviewRequest(PreviewPane pane, int generation) {
     }
 
-    /** {@code pane} has closed. */
+    /**
+     * {@code pane} has closed: a server no other pane uses is stopped, now or, for a prepare of the pane
+     * still in flight, as soon as that prepare gets its server (#144).
+     */
     void release(PreviewPane pane) {
+        announceStopped(rebindAndStopUnused(pane, Binding.CLOSED));
     }
 
-    /** The prepare {@code request} found nothing to render. */
+    /**
+     * The prepare {@code request} found nothing to render (no ZK jars), so its pane no longer uses a
+     * server; unless a newer prepare of the pane already got one, the pane's server is stopped when no
+     * other pane uses it.
+     */
     void releaseServerOf(PreviewRequest request) {
+        announceStopped(rebindAndStopUnused(request.pane(), new Binding(Optional.empty(), request.generation())));
+    }
+
+    /**
+     * The server a pane uses, or none, as of its prepare {@code generation}. An older prepare of the pane
+     * cannot replace it: the pane shows only its newest prepare's outcome.
+     */
+    private record Binding(Optional<ManagedPreviewServer> server, int generation) {
+
+        /** A closed pane; no prepare of it is newer. */
+        static final Binding CLOSED = new Binding(Optional.empty(), Integer.MAX_VALUE);
+
+        boolean isNewerThan(Binding other) {
+            return generation > other.generation;
+        }
+    }
+
+    /** {@link #rebind}, then stops what that left unused; returns the ports those servers had reported. */
+    private synchronized List<Integer> rebindAndStopUnused(PreviewPane pane, Binding binding) {
+        rebind(pane, binding);
+        return stopUnusedServers();
+    }
+
+    /** Gives {@code pane} {@code binding}, unless the pane closed or a newer prepare of it was bound. */
+    private void rebind(PreviewPane pane, Binding binding) {
+        Binding current = bindings.get(pane);
+        if (current != null && current.isNewerThan(binding)) {
+            return;
+        }
+        bindings.put(pane, binding);
     }
 
     /** {@link #serverFor} up to the announcement of the stopped servers. */
-    private Claim claimServer(Path docroot, List<File> launcherClasspath, Supplier<ManagedPreviewServer> start) {
+    private Claim claimServer(PreviewRequest request, Path docroot, List<File> launcherClasspath,
+                              Supplier<ManagedPreviewServer> start) {
         for (int attempt = 0; attempt < START_ATTEMPTS; attempt++) {
-            Lookup lookup = serverWithoutStarting(LauncherInputs.of(docroot, launcherClasspath));
+            Lookup lookup = serverWithoutStarting(request, LauncherInputs.of(docroot, launcherClasspath));
             if (lookup.running().isPresent()) {
                 return lookup.running().get();
             }
             ManagedPreviewServer candidate = start.get();
-            Optional<Claim> registered = registerOrDestroy(lookup.filesRead(),
+            Optional<Claim> registered = registerOrDestroy(request, lookup.filesRead(),
                     LauncherInputs.of(docroot, launcherClasspath), candidate);
             if (registered.isPresent()) {
                 return registered.get();
@@ -257,7 +309,7 @@ public final class ZulPreviewServerService implements Disposable {
      * The live server for the current {@link #configFiles}, or a failure once the project is
      * closing; no claim when a server must start.
      */
-    private synchronized Lookup serverWithoutStarting(LauncherInputs inputs) {
+    private synchronized Lookup serverWithoutStarting(PreviewRequest request, LauncherInputs inputs) {
         ServerKey key = inputs.readKey();
         if (disposed) {
             return new Lookup(key, Optional.of(Claim.of(projectClosing())));
@@ -266,7 +318,7 @@ public final class ZulPreviewServerService implements Disposable {
         if (server == null || !server.isAlive()) {
             return new Lookup(key, Optional.empty());
         }
-        return new Lookup(key, Optional.of(new Claim(server, stopServersSupersededBy(key))));
+        return new Lookup(key, Optional.of(claim(request, key, server)));
     }
 
     /**
@@ -276,8 +328,8 @@ public final class ZulPreviewServerService implements Disposable {
      * with {@code candidate} destroyed, when the current key is not {@code filesRead}, the one read
      * before it started (see {@link #serverFor}).
      */
-    private synchronized Optional<Claim> registerOrDestroy(ServerKey filesRead, LauncherInputs inputs,
-                                                           ManagedPreviewServer candidate) {
+    private synchronized Optional<Claim> registerOrDestroy(PreviewRequest request, ServerKey filesRead,
+                                                           LauncherInputs inputs, ManagedPreviewServer candidate) {
         if (disposed) {
             candidate.destroy();
             return Optional.of(Claim.of(projectClosing()));
@@ -295,7 +347,19 @@ public final class ZulPreviewServerService implements Disposable {
             serversByKey.put(key, candidate);
             server = candidate;
         }
-        return Optional.of(new Claim(server, stopServersSupersededBy(key)));
+        return Optional.of(claim(request, key, server));
+    }
+
+    /**
+     * Binds the pane of {@code request} to {@code server}, which serves {@code key}, in the same hold of
+     * the lock that found or registered it: once the lock is released, an unused server can be stopped.
+     * Then stops every server {@code key} supersedes and every server no pane uses.
+     */
+    private Claim claim(PreviewRequest request, ServerKey key, ManagedPreviewServer server) {
+        rebind(request.pane(), new Binding(Optional.of(server), request.generation()));
+        List<Integer> stoppedPorts = stopServersSupersededBy(key);
+        stoppedPorts.addAll(stopUnusedServers());
+        return new Claim(server, stoppedPorts);
     }
 
     private static ManagedPreviewServer projectClosing() {
@@ -304,11 +368,24 @@ public final class ZulPreviewServerService implements Disposable {
 
     /** Stops and forgets every server {@code current} supersedes; returns the ports those had reported. */
     private List<Integer> stopServersSupersededBy(ServerKey current) {
+        return stopServers((key, server) -> current.supersedes(key));
+    }
+
+    /** Stops and forgets every server no pane uses (#144); returns the ports those had reported. */
+    private List<Integer> stopUnusedServers() {
+        Set<ManagedPreviewServer> used = bindings.values().stream()
+                .flatMap(binding -> binding.server().stream())
+                .collect(Collectors.toSet());
+        return stopServers((key, server) -> !used.contains(server));
+    }
+
+    /** Stops and forgets every server {@code stale} accepts; returns the ports those had reported. */
+    private List<Integer> stopServers(BiPredicate<ServerKey, ManagedPreviewServer> stale) {
         List<Integer> stoppedPorts = new ArrayList<>();
         Iterator<Map.Entry<ServerKey, ManagedPreviewServer>> entries = serversByKey.entrySet().iterator();
         while (entries.hasNext()) {
             Map.Entry<ServerKey, ManagedPreviewServer> entry = entries.next();
-            if (current.supersedes(entry.getKey())) {
+            if (stale.test(entry.getKey(), entry.getValue())) {
                 reportedPort(entry.getValue()).ifPresent(stoppedPorts::add);
                 entry.getValue().destroy();
                 entries.remove();
@@ -343,8 +420,8 @@ public final class ZulPreviewServerService implements Disposable {
      * pane on the docroot prepares its preview again (see {@code ZulPreviewFileEditor}), gets a new
      * launcher, and the launcher of the old key is stopped ({@link #serverFor}). So is one whose
      * classpath entries changed on disk. A classpath that gained or lost an entry is different: the
-     * launcher of the old classpath keeps running until the project closes (see {@link
-     * ServerKey#supersedes}).
+     * launcher of the old classpath keeps running while an open pane still uses it (see {@link
+     * ServerKey#supersedes}), and stops once none does.
      */
     static ServerKey serverKey(Path docroot, List<File> launcherClasspath) {
         return LauncherInputs.of(docroot, launcherClasspath).readKey();
@@ -389,7 +466,8 @@ public final class ZulPreviewServerService implements Disposable {
          * Whether {@code older} served the same docroot from the same classpath entries, and so is out
          * of date: its files or entries have changed since. The entries must match because a
          * {@code .zul} in an excluded folder of the docroot resolves the project's classpath, not its
-         * module's; two such panes would otherwise stop each other's launcher on every build.
+         * module's; two such panes would otherwise stop each other's launcher on every build. A
+         * launcher of other entries stops instead once no pane uses it (#144).
          */
         boolean supersedes(ServerKey older) {
             return docroot.equals(older.docroot) && classpath.equals(older.classpath) && !equals(older);
