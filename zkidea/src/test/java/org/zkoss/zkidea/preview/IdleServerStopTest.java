@@ -34,7 +34,7 @@ import static org.mockito.Mockito.when;
 /**
  * #144: a launcher is stopped once no open preview pane uses it, not only when a new key for
  * the same docroot and classpath entries supersedes it ({@link SupersededServerTest}). One whose last
- * pane closed is stopped after a grace period (D113), run here by hand through the scheduler seam. A classpath
+ * pane closed is stopped after a grace period, run here by hand through the scheduler seam. A classpath
  * that gains or loses an entry -- the first build creates the output root, a dependency changes --
  * used to leave the old launcher idle until the project closed. The servers are Mockito stand-ins,
  * so no process is spawned and no test sleeps; a race is played out by a start that calls the
@@ -229,7 +229,7 @@ class IdleServerStopTest {
     }
 
     /**
-     * T8 (D110, D113): no idle launcher is kept for a tab that may be opened again, but it lingers for
+     * T8: no idle launcher is kept for a tab that may be opened again, but it lingers for
      * a grace period, because IntelliJ closes and recreates the editor of a tab that is dragged to
      * another split or window, replaced as the preview tab, or evicted by the tab limit.
      */

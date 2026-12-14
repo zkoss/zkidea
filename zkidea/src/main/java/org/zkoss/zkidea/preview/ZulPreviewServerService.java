@@ -61,10 +61,11 @@ import java.util.stream.Collectors;
  * by every open preview pane that resolves to that key, and kept alive while at least one open pane
  * uses it (#144). A server is stopped as soon as no pane uses it because its last pane moved to
  * another key or ended a prepare without a server (no ZK jars, a failure; see
- * {@link #endWithoutServer}). When its last pane closes ({@link #release}), it is stopped
- * {@link #IDLE_SERVER_GRACE} later instead, unless a pane uses it again by then: a tab IntelliJ
- * recreates, or one reopened within that time, keeps its JVM. Reopening a tab later starts a new JVM,
- * in exchange for no idle JVM per classpath the project has had. A new key for the
+ * {@link #endWithoutServer}). When its last pane closes ({@link #release}), or a pane closed while
+ * its prepare got the server, it is stopped {@link #IDLE_SERVER_GRACE} later instead, unless a pane
+ * uses it again by then: a tab IntelliJ recreates, or one reopened within that time, keeps its JVM.
+ * Reopening a tab later starts a new JVM, in exchange for no idle JVM per classpath the project has
+ * had. A new key for the
  * same docroot and classpath entries -- a changed configuration file ({@link #configFiles}), a rebuilt
  * output root, a jar replaced in place -- also stops the server of the old key while other panes still
  * show it, as soon as a preview asks for the new one (see {@link #serverFor}). When the project
@@ -99,7 +100,7 @@ public final class ZulPreviewServerService implements Disposable {
      */
     static final int START_ATTEMPTS = 3;
     /**
-     * How long a server whose last pane closed keeps running before it is stopped (D113). IntelliJ
+     * How long a server whose last pane closed keeps running before it is stopped. IntelliJ
      * closes and recreates the editor of a tab that is dragged to another split or window, replaced as
      * the single-click preview tab, or evicted by the tab limit; the recreated pane resolves to the same
      * key, and without this delay every such move would restart the JVM.

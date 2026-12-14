@@ -622,17 +622,18 @@ resolved and is kept here only so the ID does not get reused.
 - **L-8 Idle JVMs.** A helper JVM stays alive while at least one open preview pane uses it, and is
   stopped as soon as none does (#144) because its last pane moved to another key or ended its
   newest prepare without a server (no ZK jars, a target that did not resolve, or launchers whose
-  files changed during every start). When its last pane closes, it is stopped 30 s later
-  (`IDLE_SERVER_GRACE`, D113) unless a pane resolving to its key uses it by then: IntelliJ closes and
-  recreates the editor when a tab is dragged to another split or window, replaced as the
-  single-click preview tab, or evicted by the tab limit, and each such move would otherwise restart
-  the JVM. Another pane's activity does not stop it early; a new key that supersedes it (below) and
+  files changed during every start). When its last pane closes, or a pane closes while its prepare
+  is still getting the server, it is stopped 30 s later (`IDLE_SERVER_GRACE`) unless a pane resolving
+  to its key uses it by then: IntelliJ closes and recreates the editor when a tab is dragged to
+  another split or window, replaced as the single-click preview tab (often before its launcher is
+  up), or evicted by the tab limit, and each such move would otherwise restart the JVM. Another pane's activity does not stop it early; a new key that supersedes it (below) and
   closing the project do. Reopening a tab after the 30 s starts a new JVM.
   The service records which server a pane uses in the same hold of its lock that finds or registers
   that server, so a server is never stopped as unused between being handed to a pane and being
   shown (a new key from another pane can still supersede it, as below); the outcome of an older
-  prepare of the pane, or of a prepare that ends after the pane closed, does not count, and the
-  server it got is stopped if no other pane uses it. A stopped unused launcher's port is announced as below.
+  prepare of the pane, or of a prepare that ends after the pane closed, does not count. The server an
+  older prepare got is stopped at once if no other pane uses it; the server of a prepare that ends
+  after the pane closed lingers for the 30 s as above. A stopped unused launcher's port is announced as below.
   A new key for the same docroot and the same classpath entries (FR-11) also stops the launcher of
   the old key while other panes still show it: a changed configuration file (FR-25), or an entry
   changed on disk -- a build that adds or removes a direct child of an output root (the first
