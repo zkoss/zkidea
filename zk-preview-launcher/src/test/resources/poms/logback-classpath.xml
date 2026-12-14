@@ -14,7 +14,7 @@
     <packaging>pom</packaging>
 
     <properties>
-        <zk.version>10.1.0-jakarta-Eval</zk.version>
+        <zk.version>10.1.0-jakarta</zk.version>
     </properties>
 
     <dependencies>

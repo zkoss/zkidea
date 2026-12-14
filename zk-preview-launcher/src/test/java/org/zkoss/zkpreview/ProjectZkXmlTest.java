@@ -1154,7 +1154,7 @@ class ProjectZkXmlTest {
     /**
      * Logback configures itself from the first configuration file on the classpath when ZK first
      * logs, and creates the appenders it names. Only logback's own classpath has it, so this case
-     * runs on that one: ZK 10.1.0-jakarta-Eval with logback-classic 1.4.14
+     * runs on that one: ZK 10.1.0-jakarta with logback-classic 1.4.14
      * ({@code src/test/resources/poms/logback-classpath.xml}). Both XML file names logback looks up
      * are given, so hiding only the first one would load the second one's appender.
      */
@@ -1218,7 +1218,7 @@ class ProjectZkXmlTest {
      * log4j 1.x configures itself from {@code log4j.xml}, else {@code log4j.properties}, when ZK
      * first logs, and creates the appenders it names. Each case's file is the project's only one.
      * The javax variant has log4j 1.x only when it resolves from the local zk9support project, so
-     * these run on a fixed classpath instead: ZK 10.1.0-jakarta-Eval with log4j 1.2.17 through
+     * these run on a fixed classpath instead: ZK 10.1.0-jakarta with log4j 1.2.17 through
      * slf4j-log4j12 1.7.25 ({@code src/test/resources/poms/log4j1-classpath.xml}).
      */
     static Stream<Object[]> log4j1Files() {
