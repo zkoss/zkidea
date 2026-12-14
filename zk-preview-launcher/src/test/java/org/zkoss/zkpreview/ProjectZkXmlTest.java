@@ -112,6 +112,15 @@ class ProjectZkXmlTest {
     private static final String PROBE_LANGUAGE_PAGE =
             "<zk xmlns:p=\"" + PROBE_LANGUAGE_NAMESPACE + "\"><p:probebox/></zk>\n";
 
+    /** The label the probe language's macro component's page sets. */
+    private static final String PROBE_MACRO_MARK = "PROBEMACROMARK";
+
+    /** Text in a page of the probe language, which only its label template turns into a label. */
+    private static final String PROBE_LABEL_MARK = "PROBELABELMARK";
+
+    /** The title of a native element in a page of the probe language. */
+    private static final String PROBE_NATIVE_MARK = "PROBENATIVEMARK";
+
     /** The system property a project {@code lang.xml} would set. */
     private static final String LANG_XML_PROPERTY_KEY = "zkpreview.probe.langXmlSystemProperty";
 
@@ -910,6 +919,130 @@ class ProjectZkXmlTest {
     }
 
     /**
+     * ZK builds a {@code <macro-uri>} component from the language's macro template while it loads
+     * the language, and stops on a language without one; the template keeps working with ZK's own
+     * macro class in place of the project's.
+     */
+    @ParameterizedTest(name = "T14 a project lang.xml macro component renders with ZK's macro class [{0}]")
+    @MethodSource("variants")
+    void projectLangXmlMacroComponentRendersWithZksMacroClass(Variants.Named variant, @TempDir Path temp)
+            throws Exception {
+        ZkClasspathResolver.Resolution res = resolve(variant);
+        Path docroot = temp.resolve("docroot");
+        write(docroot.resolve("page.zul"),
+                "<zk xmlns:p=\"" + PROBE_LANGUAGE_NAMESPACE + "\"><p:probemacro/></zk>\n");
+        write(docroot.resolve("probe-macro.zul"), "<label value=\"" + PROBE_MACRO_MARK + "\"/>\n");
+        Path classes = temp.resolve("classes");
+        write(classes.resolve(CLASSPATH_LANG_XML), probeLangXml(
+                "<renderer-class>org.zkoss.zkpreview.testcanary.ProjectRenderer</renderer-class>"
+                        + "<macro-template><macro-class>org.zkoss.zkpreview.testcanary.ProjectMacro</macro-class>"
+                        + "</macro-template>"
+                        + "<component><component-name>probemacro</component-name>"
+                        + "<macro-uri>/probe-macro.zul</macro-uri></component>"));
+        ForbiddenLoadTracker tracker = new ForbiddenLoadTracker(CANARY_PREFIX);
+
+        RenderResult r = renderReportingAskedClasses(plus(res, classes), docroot, tracker);
+
+        assertAll(() -> assertNoProjectClassLoaded(tracker),
+                () -> assertRendered(r, PROBE_MACRO_MARK, "the macro component did not render its page"));
+    }
+
+    /** A page in the project's language gets its {@code native} elements from the language's native template. */
+    @ParameterizedTest(name = "T14 a page in a project lang.xml language renders native elements [{0}]")
+    @MethodSource("variants")
+    void pageInAProjectLangXmlLanguageRendersNativeElements(Variants.Named variant, @TempDir Path temp)
+            throws Exception {
+        ZkClasspathResolver.Resolution res = resolve(variant);
+        Path docroot = temp.resolve("docroot");
+        write(docroot.resolve("page.zul"), "<?page language=\"" + PROBE_LANGUAGE + "\"?>\n"
+                + "<probebox xmlns:n=\"native\"><n:fieldset title=\"" + PROBE_NATIVE_MARK + "\"/></probebox>\n");
+        Path classes = temp.resolve("classes");
+        write(classes.resolve(CLASSPATH_LANG_XML), probeLangXml(
+                "<renderer-class>org.zkoss.zkpreview.testcanary.ProjectRenderer</renderer-class>"
+                        + "<native-template><native-class>org.zkoss.zkpreview.testcanary.ProjectNative</native-class>"
+                        + "</native-template>"
+                        + probeLanguageBoxDefinition()));
+        ForbiddenLoadTracker tracker = new ForbiddenLoadTracker(CANARY_PREFIX);
+
+        RenderResult r = renderReportingAskedClasses(plus(res, classes), docroot, tracker);
+
+        assertAll(() -> assertNoProjectClassLoaded(tracker),
+                () -> assertRendered(r, PROBE_NATIVE_MARK, "the native element did not render"));
+    }
+
+    /** A page in the project's language gets its text from the language's label template. */
+    @ParameterizedTest(name = "T14 a page in a project lang.xml language renders its text as labels [{0}]")
+    @MethodSource("variants")
+    void pageInAProjectLangXmlLanguageRendersItsTextAsLabels(Variants.Named variant, @TempDir Path temp)
+            throws Exception {
+        ZkClasspathResolver.Resolution res = resolve(variant);
+        Path docroot = temp.resolve("docroot");
+        write(docroot.resolve("page.zul"), "<?page language=\"" + PROBE_LANGUAGE + "\"?>\n"
+                + "<probebox>" + PROBE_LABEL_MARK + "</probebox>\n");
+        Path classes = temp.resolve("classes");
+        write(classes.resolve(CLASSPATH_LANG_XML), probeLangXml(
+                "<renderer-class>org.zkoss.zkpreview.testcanary.ProjectRenderer</renderer-class>"
+                        + probeLabelTemplate("<component-attribute>value</component-attribute>")
+                        + probeLanguageBoxDefinition() + probeLanguageLabelDefinition()));
+        ForbiddenLoadTracker tracker = new ForbiddenLoadTracker(CANARY_PREFIX);
+
+        RenderResult r = renderReportingAskedClasses(plus(res, classes), docroot, tracker);
+
+        assertAll(() -> assertNoProjectClassLoaded(tracker),
+                () -> assertRendered(r, "value:'" + PROBE_LABEL_MARK + "'", "the text did not render as a label"));
+    }
+
+    /**
+     * ZK stops on a label template without a component attribute, which ZK requires; the launcher
+     * leaves that template out instead, and the rest of the language still works.
+     */
+    @ParameterizedTest(name = "T14 a project lang.xml label template ZK would refuse is left out [{0}]")
+    @MethodSource("variants")
+    void projectLangXmlLabelTemplateThatZkWouldRefuseIsLeftOut(Variants.Named variant, @TempDir Path temp)
+            throws Exception {
+        ZkClasspathResolver.Resolution res = resolve(variant);
+        Path docroot = temp.resolve("docroot");
+        write(docroot.resolve("page.zul"), PROBE_LANGUAGE_PAGE);
+        Path classes = temp.resolve("classes");
+        write(classes.resolve(CLASSPATH_LANG_XML), probeLangXml(
+                "<renderer-class>org.zkoss.zkpreview.testcanary.ProjectRenderer</renderer-class>"
+                        + probeLabelTemplate("") + probeLanguageBoxDefinition() + probeLanguageLabelDefinition()));
+        ForbiddenLoadTracker tracker = new ForbiddenLoadTracker(CANARY_PREFIX);
+
+        RenderResult r = renderReportingAskedClasses(plus(res, classes), docroot, tracker);
+
+        assertAll(() -> assertNoProjectClassLoaded(tracker),
+                () -> assertRendered(r, PROBEBOX_MARK, "the probe language's component did not render"));
+    }
+
+    /**
+     * ZK skips a {@code lang.xml} whose {@code <zk-version>} is newer than the running ZK
+     * ({@code ConfigParser.checkVersion}), so the preview does too: its language does not exist.
+     */
+    @ParameterizedTest(name = "T14 a project lang.xml that needs a newer ZK is skipped as ZK skips it [{0}]")
+    @MethodSource("variants")
+    void projectLangXmlThatNeedsANewerZkIsSkipped(Variants.Named variant, @TempDir Path temp) throws Exception {
+        ZkClasspathResolver.Resolution res = resolve(variant);
+        Path docroot = temp.resolve("docroot");
+        write(docroot.resolve("page.zul"), "<?page language=\"" + PROBE_LANGUAGE + "\"?>\n<probebox/>\n");
+        Path classes = temp.resolve("classes");
+        write(classes.resolve(CLASSPATH_LANG_XML), probeLangXml(
+                "<renderer-class>org.zkoss.zkpreview.testcanary.ProjectRenderer</renderer-class>"
+                        + "<version><zk-version>99.0.0</zk-version>"
+                        + "<version-class>org.zkoss.zkpreview.testcanary.ProjectVersion</version-class>"
+                        + "<version-uid>1.0</version-uid></version>"
+                        + probeLanguageBoxDefinition()));
+        ForbiddenLoadTracker tracker = new ForbiddenLoadTracker(CANARY_PREFIX);
+
+        RenderResult r = renderReportingAskedClasses(plus(res, classes), docroot, tracker);
+
+        assertAll(() -> assertNoProjectClassLoaded(tracker),
+                () -> assertTrue(!r.isSuccess() && r.getError().getMessage().contains(PROBE_LANGUAGE),
+                        () -> "the page must fail on the missing language, but "
+                                + (r.isSuccess() ? "it rendered" : "got: " + r.getError().getMessage())));
+    }
+
+    /**
      * ZK's idom {@code SAXBuilder} asks the JDK for a {@code SAXParserFactory} through the context
      * class loader while ZK starts, and the JDK creates the provider a services file names.
      */
@@ -1242,6 +1375,18 @@ class ProjectZkXmlTest {
                 + "<mold><mold-name>default</mold-name><mold-uri>mold/div.js</mold-uri></mold>"
                 + "<property><property-name>sclass</property-name><property-value>" + PROBEBOX_MARK
                 + "</property-value></property></component>";
+    }
+
+    /** A {@code <probelabel>} for the probe language: ZK's own {@code Label}. */
+    private static String probeLanguageLabelDefinition() {
+        return "<component><component-name>probelabel</component-name>"
+                + "<component-class>org.zkoss.zul.Label</component-class><widget-class>zul.wgt.Label</widget-class>"
+                + "<mold><mold-name>default</mold-name><mold-uri>mold/label.js</mold-uri></mold></component>";
+    }
+
+    /** A label template that names {@code <probelabel>}, followed by {@code attribute}. */
+    private static String probeLabelTemplate(String attribute) {
+        return "<label-template><component-name>probelabel</component-name>" + attribute + "</label-template>";
     }
 
     /** A logback configuration whose root logger writes to a canary appender named {@code appenderClass}. */
