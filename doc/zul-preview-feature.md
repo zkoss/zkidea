@@ -266,8 +266,8 @@ Full details: [feature_overview.md §10](feature_overview.md) and
   values are placeholders and `@command` is unwired. This will not change; it is the isolation
   guarantee.
 - **Compiled classes are read once per helper process** — a page rendered before you rebuild
-  keeps the classes it started with; close every preview tab of that webapp, or restart the
-  IDE, to pick up a rebuild.
+  keeps the classes it started with; close every preview tab of that webapp for 30 seconds,
+  or restart the IDE, to pick up a rebuild.
 - **Refresh on save**, not on keystroke (≈300 ms after the file is written).
 - **Helper JVMs stop when unused** — a helper JVM stops 30 s after the last preview using it closes,
   so reopening a preview tab after that starts a new one.

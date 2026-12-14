@@ -213,7 +213,7 @@ public final class ZulPreviewServerService implements Disposable {
      * uses it, unless the pane has closed or a newer prepare of it got its server first. Any other
      * server of the same docroot and classpath entries is then stopped and forgotten (#81, #120): it
      * read other files, or a classpath whose entries have since changed on disk. So is every server
-     * no pane uses any more (#144).
+     * no pane uses any more, except one lingering after its last pane closed (#144, see {@link #release}).
      *
      * <p>Not every change reaches the open panes: a jar replaced in place sends them no event, and a
      * newly opened tab can be the first to see the new key. So once the lock is released, the port of
@@ -412,7 +412,7 @@ public final class ZulPreviewServerService implements Disposable {
     /**
      * Binds the pane of {@code request} to {@code server}, which serves {@code key}, in the same hold of
      * the lock that found or registered it: once the lock is released, an unused server can be stopped.
-     * Then stops every server {@code key} supersedes and every server no pane uses.
+     * Then stops every server {@code key} supersedes and every server no pane uses that is not lingering.
      */
     private Claim claim(PreviewRequest request, ServerKey key, ManagedPreviewServer server) {
         rebind(request.pane(), new Binding(Optional.of(server), request.generation()));

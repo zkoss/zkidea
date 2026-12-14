@@ -655,7 +655,7 @@ resolved and is kept here only so the ID does not get reused.
   as the process, and the classpath `signature()` hashes each *entry's* own size/mtime — editing a
   `.class` in place does not change its parent directory's mtime, so a rebuild usually neither
   reloads the class nor forces a new helper JVM. A preview open across a rebuild keeps rendering
-  with the classes as of its first render; closing every tab that uses the launcher (L-8), restarting
+  with the classes as of its first render; closing every tab that uses the launcher for 30 s (L-8), restarting
   the IDE, or changing a dependency, which does move the signature, picks them up; a dependency
   change takes effect once the next build or reopened tab prepares the pane again (L-8).
   Deliberately not fixed by hashing the output tree: a key that
