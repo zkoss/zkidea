@@ -17,6 +17,13 @@ normal ZUL text editor, the right pane shows the **actual HTML that ZK's own eng
 the page's first paint**, refreshed on save. The render runs in a separate helper JVM that drives
 the *project's own ZK jars* and never instantiates the project's ViewModels or Composers.
 
+**Guiding principle.** The preview exists to show how a page renders at the lowest cost to the
+user. Anything the helper JVM would load or run that does not serve that goal, or works against it,
+is excluded as far as possible: this is why controllers do not run by default. Some UI logic lives
+in controllers, so the launcher can run them on request (`--isolation off`, with a per-render
+budget; see `ControllerPolicy`). Technical decisions about what the preview loads, keeps or keeps
+running follow this principle.
+
 ---
 
 ## 2. Functional specification
