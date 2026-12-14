@@ -7,7 +7,6 @@ import javax.management.MBeanServer;
 import javax.management.ObjectName;
 import java.io.IOException;
 import java.lang.management.ManagementFactory;
-import java.io.UncheckedIOException;
 import java.net.URL;
 import java.net.URLClassLoader;
 import java.util.ArrayList;
@@ -126,7 +125,11 @@ public final class ScopedZkClassLoader extends URLClassLoader {
         return Collections.enumeration(previewCopies(found, filter.get()));
     }
 
-    /** The first of {@link #findResources}, so a jar's copy passes even behind a hidden directory copy. */
+    /**
+     * The first of {@link #findResources}, so a jar's copy passes even behind a hidden directory copy.
+     * Null when the lookup fails, as {@code ClassLoader.getResource} promises its callers (logback,
+     * {@code ServiceLoader}).
+     */
     @Override
     public URL findResource(String name) {
         Optional<Function<URL, Optional<URL>>> filter = projectFileFilter(name);
@@ -136,7 +139,8 @@ public final class ScopedZkClassLoader extends URLClassLoader {
         try {
             return previewCopies(super.findResources(name), filter.get()).stream().findFirst().orElse(null);
         } catch (IOException e) {
-            throw new UncheckedIOException("could not look up the classpath resource " + name, e);
+            System.err.println("[zk-preview] could not look up the classpath resource " + name + ": " + e);
+            return null;
         }
     }
 

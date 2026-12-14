@@ -444,20 +444,32 @@ a survey of ZK's `ConfigParser`, `Devices` and every library-property reader (ZK
     `ProjectLangXmlOverlay`): ZK's `DefinitionLoaders.parseLang` reads it with the method it uses
     for an add-on, so the copy keeps the language's `<language-name>`, `<device-type>`,
     `<namespace>`, `<extension>` and `<depends>`, and the add-on's kept body under the same checks
-    (through the same code). Its `<renderer-class>`, which ZK creates while it loads the language,
-    is replaced by ZK's stock `org.zkoss.zul.impl.PageRenderer` (in every zul jar), so the language
-    and its components still work. Dropped as in an add-on: `<message-loader-class>`, `<version>`,
-    `<system-property>`, the template, `treebuilder-class` and `dynamic-tag` elements and the
-    processing instructions; also `<label-template>`, `<case-insensitive>` and `<native-namespace>`,
-    which name no class. Unlike an add-on, a `lang.xml` ZK refuses stops the launcher
+    (through the same code), plus `<case-insensitive>`, `<native-namespace>` and the first
+    `<label-template>`, which name no class. The classes ZK creates or loads while it loads the
+    language are replaced by the ones ZK's own zul and zhtml languages name, so the language, its
+    components and its templates still work: `<renderer-class>` by `org.zkoss.zul.impl.PageRenderer`
+    (zul jar), and a `<macro-template>`, `<native-template>` or `<shadow-template>`, if the file has
+    one, by one naming `org.zkoss.zk.ui.HtmlMacroComponent`, `HtmlNativeComponent` or
+    `HtmlShadowElement` (zk jar; all four classes checked with `unzip -l` in the 8.0.5, 9.6.0.2,
+    9.6.2, 10.1.0 and 10.1.0-jakarta jars). Without the macro template a `<macro-uri>` component
+    stops ZK's bootstrap ("Macro not supported"), and without the native template a page in the
+    language fails on `xmlns:n="native"`. A `<version>` keeps only its `<zk-version>`:
+    `ConfigParser.checkVersion` compares it before it reads `version-class` and needs no class, so ZK
+    still skips a language that needs a newer ZK; the `version-uid` check is lost, since it needs
+    the class initialised. Dropped as in an add-on: `<message-loader-class>`, `version-class`,
+    `<system-property>`, `treebuilder-class` (ZK then uses its default tree builder), `dynamic-tag`
+    and the processing instructions. Unlike an add-on, a `lang.xml` ZK refuses stops the launcher
     (`DefinitionLoaders.load0` rethrows), so a file without a non-empty `<language-name>`,
     `<device-type>`, `<namespace>` or `<renderer-class>`, or without at least one non-empty
     `<extension>`, or with one that is not only letters and digits, is left out as a whole with a
-    `[zk-preview]` stderr line (checked against ZK 10.1.0's source). A kept element in another shape
-    ZK throws on (an unknown device type, a namespace another language has, a `<stylesheet>` with
-    neither `href` nor content) still stops the launcher, as it stops the project's own app.
-    `ProjectZkXmlTest` T14 checks that a lang-addon component in the project's language, and a
-    component the `lang.xml` itself defines, still render.
+    `[zk-preview]` stderr line (checked against ZK 10.1.0's source). A `<label-template>` without a
+    non-empty `<component-name>` and `<component-attribute>`, which ZK refuses the same way, is left
+    out with a stderr line. A kept element in another shape ZK throws on (an unknown device type, a
+    namespace another language has, a `<stylesheet>` with neither `href` nor content) still stops
+    the launcher, as it stops the project's own app. `ProjectZkXmlTest` T14 checks that a
+    lang-addon component in the project's language, a component the `lang.xml` itself defines, a
+    `<macro-uri>` component, and text and native elements on a page in that language still render,
+    and that a `lang.xml` needing a newer ZK is skipped.
   - Two kinds of file are not handed out from a project directory at all (#143), by the same
     loader: logback's configuration files (`logback-test.scmo`, `logback.scmo`, `logback-test.xml`,
     `logback.groovy`, `logback.xml`; the names logback 1.2 to 1.5 looks up), whose appenders logback
