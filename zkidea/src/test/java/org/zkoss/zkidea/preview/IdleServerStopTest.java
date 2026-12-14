@@ -8,16 +8,19 @@ import org.zkoss.zkidea.preview.ZulPreviewServerService.PreviewRequest;
 
 import java.io.File;
 import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Supplier;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
@@ -200,28 +203,33 @@ class IdleServerStopTest {
         verify(server, never()).destroy();
     }
 
-    /** The ZK dependency was removed: the pane shows the "no ZK jars" card instead of a render. */
+    /**
+     * A build kept rewriting the files under every launcher the prepare started: the pane shows a
+     * failure, so the server it showed before is no longer used.
+     */
     @Test
-    void aPrepareThatFindsNothingToRenderStopsTheServerThePaneUsed() {
-        ManagedPreviewServer server = service.serverFor(new PreviewRequest(pane, 1), docroot, NO_OUTPUT_ROOT,
-                aliveServer());
+    void aPrepareThatGivesUpStartingStopsTheServerThePaneUsed(@TempDir Path classes) {
+        ManagedPreviewServer before = service.serverFor(new PreviewRequest(pane, 1), docroot, NO_OUTPUT_ROOT,
+                aliveServerOn(OLD_PORT));
 
-        service.releaseServerOf(new PreviewRequest(pane, 2));
+        ManagedPreviewServer failure = service.serverFor(new PreviewRequest(pane, 2), docroot,
+                List.of(classes.toFile()), aStartDuringWhichZkXmlIsSaved());
 
-        verify(server, times(1)).destroy();
-        ManagedPreviewServer next = service.serverFor(new PreviewRequest(pane, 3), docroot, NO_OUTPUT_ROOT,
-                aliveServer());
-        verify(next, never()).destroy();
+        assertTrue(failure.portFuture().isCompletedExceptionally(), "the pane must get a failure");
+        verify(before, times(1)).destroy();
+        assertEquals(List.of(OLD_PORT), announcedPorts);
+        assertEquals(List.of(), announcedUnderTheLock);
     }
 
     @Test
-    void anOlderPrepareThatFoundNothingToRenderKeepsTheNewerServer() {
-        ManagedPreviewServer server = service.serverFor(new PreviewRequest(pane, 2), docroot, NO_OUTPUT_ROOT,
+    void anOlderPrepareThatGivesUpStartingKeepsTheNewerServer(@TempDir Path classes) {
+        ManagedPreviewServer newer = service.serverFor(new PreviewRequest(pane, 2), docroot, NO_OUTPUT_ROOT,
                 aliveServer());
 
-        service.releaseServerOf(new PreviewRequest(pane, 1));
+        service.serverFor(new PreviewRequest(pane, 1), docroot, List.of(classes.toFile()),
+                aStartDuringWhichZkXmlIsSaved());
 
-        verify(server, never()).destroy();
+        verify(newer, never()).destroy();
     }
 
     /** As for a superseded launcher, and not while holding the lock {@code dispose()} takes on the EDT. */
@@ -233,6 +241,24 @@ class IdleServerStopTest {
 
         assertEquals(List.of(OLD_PORT), announcedPorts);
         assertEquals(List.of(), announcedUnderTheLock);
+    }
+
+    /**
+     * Starts launchers that each see {@code WEB-INF/zk.xml} saved before the start returns, so every
+     * attempt reads changed files (see {@code SupersededServerTest}).
+     */
+    private Supplier<ManagedPreviewServer> aStartDuringWhichZkXmlIsSaved() {
+        AtomicInteger saves = new AtomicInteger();
+        return () -> {
+            Path zkXml = docroot.resolve("WEB-INF/zk.xml");
+            try {
+                Files.createDirectories(zkXml.getParent());
+                Files.writeString(zkXml, "<zk><!-- save " + saves.incrementAndGet() + " --></zk>");
+            } catch (IOException e) {
+                throw new UncheckedIOException(e);
+            }
+            return aliveServer().get();
+        };
     }
 
     private static File jar(Path lib, String name) throws IOException {

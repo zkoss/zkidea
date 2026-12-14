@@ -56,8 +56,9 @@ import java.util.stream.Collectors;
  * {@code (docroot, classpath, configuration files)} key (see {@link ServerKey}), shared
  * by every open preview pane that resolves to that key, and kept alive while at least one open pane
  * uses it (#144). A server is stopped as soon as no pane uses it: its last pane closed
- * ({@link #release}), moved to another key, or found nothing to render. Reopening a tab therefore
- * starts a new JVM, in exchange for no idle JVM per classpath the project has had. A new key for the
+ * ({@link #release}), moved to another key, or ended a prepare without a server (no ZK jars, a
+ * failure; see {@link #endWithoutServer}). Reopening a tab therefore starts a new JVM, in exchange for
+ * no idle JVM per classpath the project has had. A new key for the
  * same docroot and classpath entries -- a changed configuration file ({@link #configFiles}), a rebuilt
  * output root, a jar replaced in place -- also stops the server of the old key while other panes still
  * show it, as soon as a preview asks for the new one (see {@link #serverFor}). When the project
@@ -136,7 +137,7 @@ public final class ZulPreviewServerService implements Disposable {
                         .expireWith(this)
                         .submit(AppExecutorUtil.getAppExecutorService()),
                 target -> onTargetResolved(target, request, onReady),
-                ex -> deliverResult(PreviewResult.error(failureDetail(ex)), onReady));
+                ex -> endWithoutServer(request, PreviewResult.error(failureDetail(ex)), onReady));
     }
 
     /**
@@ -165,12 +166,10 @@ public final class ZulPreviewServerService implements Disposable {
         // those reports actionable.
         switch (target.presence) {
             case NONE:
-                releaseServerOf(request);
-                deliverResult(target.describe(PreviewResult.noZkJars()), onReady);
+                endWithoutServer(request, target.describe(PreviewResult.noZkJars()), onReady);
                 return;
             case DECLARED_BUT_MISSING:
-                releaseServerOf(request);
-                deliverResult(target.describe(PreviewResult.staleClasspath()), onReady);
+                endWithoutServer(request, target.describe(PreviewResult.staleClasspath()), onReady);
                 return;
             default:
                 break;
@@ -206,9 +205,10 @@ public final class ZulPreviewServerService implements Disposable {
      * classpath afterwards. A launcher whose files or classpath stamps changed between the read before
      * {@code start} and the read after it is destroyed before it is registered or handed out, so it
      * can neither stop nor stand in for a server of the new key, and the lookup starts over. After
-     * {@link #START_ATTEMPTS} starts in all the pane gets a failure, and its next prepare (a build, a
-     * saved file) tries again. A change after the second read, while the launcher boots, leaves it
-     * registered under the older key, and the next prepare for the new key replaces it.
+     * {@link #START_ATTEMPTS} starts in all the pane gets a failure and no longer uses a server, as
+     * after {@link #endWithoutServer}, and its next prepare (a build, a saved file) tries again. A
+     * change after the second read, while the launcher boots, leaves it registered under the older
+     * key, and the next prepare for the new key replaces it.
      *
      * <p>After {@link #dispose()} nothing starts, and a server that was starting is destroyed: a
      * prepare still running when the project closed would otherwise leave a launcher JVM that
@@ -234,12 +234,14 @@ public final class ZulPreviewServerService implements Disposable {
     }
 
     /**
-     * The prepare {@code request} found nothing to render (no ZK jars), so its pane no longer uses a
-     * server; unless a newer prepare of the pane already got one, the pane's server is stopped when no
-     * other pane uses it.
+     * The prepare {@code request} ended without a server: its target did not resolve, or the module has
+     * no usable ZK jars. Its pane shows {@code outcome}, delivered on the EDT, instead of a launcher, so
+     * unless a newer prepare of the pane already got a server, the pane's server is stopped when no other
+     * pane uses it.
      */
-    void releaseServerOf(PreviewRequest request) {
-        announceStopped(rebindAndStopUnused(request.pane(), new Binding(Optional.empty(), request.generation())));
+    void endWithoutServer(PreviewRequest request, PreviewResult outcome, Consumer<PreviewResult> onReady) {
+        announceStopped(rebindAndStopUnused(request.pane(), Binding.noServer(request.generation())));
+        ApplicationManager.getApplication().invokeLater(() -> onReady.accept(outcome));
     }
 
     /**
@@ -249,7 +251,11 @@ public final class ZulPreviewServerService implements Disposable {
     private record Binding(Optional<ManagedPreviewServer> server, int generation) {
 
         /** A closed pane; no prepare of it is newer. */
-        static final Binding CLOSED = new Binding(Optional.empty(), Integer.MAX_VALUE);
+        static final Binding CLOSED = noServer(Integer.MAX_VALUE);
+
+        static Binding noServer(int generation) {
+            return new Binding(Optional.empty(), generation);
+        }
 
         boolean isNewerThan(Binding other) {
             return generation > other.generation;
@@ -286,8 +292,10 @@ public final class ZulPreviewServerService implements Disposable {
                 return registered.get();
             }
         }
-        return Claim.of(ManagedPreviewServer.failed(new IllegalStateException("the configuration files or the"
-                + " classpath of " + docroot + " changed during each of " + START_ATTEMPTS + " launcher starts")));
+        ManagedPreviewServer failure = ManagedPreviewServer.failed(new IllegalStateException("the configuration"
+                + " files or the classpath of " + docroot + " changed during each of " + START_ATTEMPTS
+                + " launcher starts"));
+        return new Claim(failure, rebindAndStopUnused(request.pane(), Binding.noServer(request.generation())));
     }
 
     /** The server a preview gets, and the ports of the servers stopped on the way (see {@link #serverFor}). */
@@ -520,10 +528,6 @@ public final class ZulPreviewServerService implements Disposable {
         } catch (NoSuchAlgorithmException e) {
             throw new IllegalStateException("every JDK provides SHA-256", e);
         }
-    }
-
-    private void deliverResult(PreviewResult result, Consumer<PreviewResult> onReady) {
-        ApplicationManager.getApplication().invokeLater(() -> onReady.accept(result));
     }
 
     private void deliver(ManagedPreviewServer server, PreviewTarget target, Consumer<PreviewResult> onReady) {
