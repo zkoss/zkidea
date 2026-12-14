@@ -63,6 +63,7 @@ class SupersededServerTest {
     /** The ports announced on {@link PreviewServerStoppedListener#TOPIC}, in order. */
     private final List<Integer> announcedPorts = new CopyOnWriteArrayList<>();
     private final List<Integer> announcedUnderTheLock = new CopyOnWriteArrayList<>();
+    private final List<PreviewPane> openPanes = new CopyOnWriteArrayList<>();
     private final ZulPreviewServerService service = new ZulPreviewServerService(projectRecordingStops());
 
     @TempDir
@@ -612,9 +613,14 @@ class SupersededServerTest {
         return project;
     }
 
-    /** The first prepare of a pane that stays open for the rest of the test. */
-    private static PreviewRequest aNewPane() {
-        return new PreviewRequest(new PreviewPane(), 1);
+    /**
+     * The first prepare of a pane that stays open for the rest of the test. The service holds panes
+     * weakly, as an open editor holds its own, so the test keeps each one.
+     */
+    private PreviewRequest aNewPane() {
+        PreviewPane pane = new PreviewPane();
+        openPanes.add(pane);
+        return new PreviewRequest(pane, 1);
     }
 
     /** A launcher still starting: it has not reported a port. */

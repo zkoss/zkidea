@@ -5,8 +5,6 @@ import com.intellij.openapi.util.Disposer;
 import com.intellij.openapi.vfs.VirtualFile;
 import org.junit.jupiter.api.Test;
 import org.mockito.Answers;
-import org.mockito.ArgumentCaptor;
-import org.zkoss.zkidea.preview.ZulPreviewServerService.PreviewRequest;
 
 import javax.swing.JComponent;
 import java.awt.event.HierarchyEvent;
@@ -53,22 +51,6 @@ class PreviewStartsOnlyWhenShownTest {
 
         verify(server, times(1)).preparePreview(any(), any(), any());
         Disposer.dispose(editor);
-    }
-
-    /**
-     * #144: the service stops a launcher once no open pane uses it, so closing the tab must tell it
-     * which pane closed: the one its prepares named.
-     */
-    @Test
-    void closingThePreviewPaneReleasesThePaneItPreparedFor() {
-        ZulPreviewFileEditor editor = new ZulPreviewFileEditor(project, file);
-        fireShowingChanged(editor.getComponent());
-        ArgumentCaptor<PreviewRequest> request = ArgumentCaptor.forClass(PreviewRequest.class);
-        verify(server).preparePreview(any(), request.capture(), any());
-
-        Disposer.dispose(editor);
-
-        verify(server, times(1)).release(request.getValue().pane());
     }
 
     /** Simulates the pane becoming visible; headless AWT cannot realize a window, so the event reports a showing source. */
