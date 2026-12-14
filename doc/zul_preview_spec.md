@@ -486,15 +486,31 @@ a survey of ZK's `ConfigParser`, `Devices` and every library-property reader (ZK
     that language still render, that a `lang.xml` needing a newer ZK is skipped by ZK's own check
     and not by the launcher, and that one for a project device type is left out while pages still
     render.
-  - Two kinds of file are not handed out from a project directory at all (#143), by the same
-    loader: logback's configuration files (`logback-test.scmo`, `logback.scmo`, `logback-test.xml`,
-    `logback.groovy`, `logback.xml`; the names logback 1.2 to 1.5 looks up), whose appenders logback
-    creates when ZK first logs, and every `META-INF/services/*` file, whose providers a
-    `ServiceLoader` creates (ZK's idom `SAXBuilder` asks the JDK for a `SAXParserFactory` through
-    the context loader while ZK starts, and logback looks up `Configurator` providers). Without a
-    configuration file logback uses its default console configuration, as for a project that has
-    none. A jar's copy of these files, and of the filtered ones above, passes unchanged, also when
-    the directory comes first on the classpath. A project's `log4j2.xml` is not covered.
+  - Some files are not handed out from a project directory at all (#143), by the same loader:
+    - logback's configuration files (`logback-test.scmo`, `logback.scmo`, `logback-test.xml`,
+      `logback.groovy`, `logback.xml`; the names logback 1.2 to 1.5 looks up), whose appenders
+      logback creates when ZK first logs. Without one logback uses its default console
+      configuration (about 80 DEBUG lines on stdout), as for a project that has none.
+    - log4j2's files: every root-level name that starts with `log4j2` and ends with `.properties`,
+      `.yaml`, `.yml`, `.json`, `.jsn` or `.xml` (the configuration files, also the
+      `log4j2-test<context>` and `log4j2<context>` names, and `log4j2.component.properties`, whose
+      keys can name classes), `META-INF/log4j-provider.properties` (it names a
+      `LoggerContextFactory`) and `META-INF/org/apache/logging/log4j/core/config/plugins/Log4j2Plugins.dat`
+      (log4j2 loads every class it lists and creates every `ConfigurationFactory` and `Lookup`
+      plugin, with or without a configuration file). Without them log4j2 uses its default
+      configuration: errors only, to the console. Names checked on log4j 2.19.0.
+    - log4j 1.x's `log4j.xml` and `log4j.properties`. Without them log4j 1.x prints three
+      `log4j:WARN No appenders could be found` lines on stderr and logs nothing. Checked on 1.2.17.
+    - every `META-INF/services/*` file, whose providers a `ServiceLoader` creates (ZK's idom
+      `SAXBuilder` asks the JDK for a `SAXParserFactory` through the context loader while ZK
+      starts, and logback looks up `Configurator` providers).
+
+    The plugin finds the port by scanning every stdout line, so the extra or missing log lines do
+    not matter to it. A jar's copy of these files, and of the filtered ones above, passes
+    unchanged, also when the directory comes first on the classpath. Other logging libraries'
+    files (`commons-logging.properties`, slf4j-simple's `simplelogger.properties`) are not
+    covered, and neither is a jar's `log4j2.xml` whose `packages=` makes log4j2 scan a project
+    directory's classes.
   - After bootstrap the engine checks that ZK registered the hooks' `PreviewUiFactory` and refuses
     to start otherwise. A `metainfo/zk/zk.xml` or `metainfo/zk/config.xml` inside a dependency
     jar is still applied unfiltered, and a library property set there outranks the system
@@ -840,8 +856,8 @@ Open items left behind by shipped bug fixes — the defect itself is fixed, thes
   hands over the compiled output, code the page itself invokes — `<zscript>`, a `use="user.X"`
   component, a custom EL function — does execute in the helper JVM. Since #118 the bootstrap
   classes a project directory's `metainfo/zk/config.xml` or `lang-addon.xml` names (a listener, a
-  message loader) do not (FR-25), and since #143 neither do those its `lang.xml`, logback
-  configuration or `META-INF/services` files name (a renderer, an appender, a service provider); a kept `<component-class>` is still loaded at bootstrap, and on
+  message loader) do not (FR-25), and since #143 neither do those its `lang.xml`, logback,
+  log4j2 or log4j 1.x configuration or `META-INF/services` files name (a renderer, an appender, a service provider); a kept `<component-class>` is still loaded at bootstrap, and on
   ZK 9.6 initialised there, and a kept lang-addon `<zscript>` runs on a page whose own zscript runs
   (§2.9, residual risks). `<zscript>` always could execute arbitrary code (R2-MIN7); what
   changed is which classes it can reach.
@@ -857,7 +873,7 @@ Open items left behind by shipped bug fixes — the defect itself is fixed, thes
   The residual — the root's `metainfo/zk/config.xml`, `lang-addon.xml` and `lang.xml` are scanned.
   Since #118 (and #143 for `lang.xml`) ZK reads only their filtered copies (FR-25), so a configured
   listener, message loader or page renderer no longer runs at the helper JVM's ZK bootstrap; the
-  root's logback configuration and `META-INF/services` files are not handed out at all (#143).
+  root's logback, log4j2 and log4j 1.x files and `META-INF/services` files are not handed out at all (#143).
 - **jakarta/javax duplication is reduced, not eliminated.** The drift-prone *logic* lives once
   (Bridge over `mockcore/*Core` for the mocks, Template Method via `AbstractRenderEngine` for the
   engines; verified 0 semantic divergence). The remaining `@Override` interface shells cannot be
