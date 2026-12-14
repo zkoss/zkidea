@@ -42,11 +42,25 @@ public final class ZkClasspathResolver {
     public static final String JAKARTA_ZK_VERSION = "10.1.0-jakarta";
 
     private static volatile Resolution cachedJavax;
+    private static volatile Resolution cachedLogback;
     private static final java.util.Map<String, Resolution> cachedManualTestVersions = new java.util.HashMap<>();
 
     /** Jakarta variant: manual-test/pom.xml on {@link #JAKARTA_ZK_VERSION}. Memoized per JVM. */
     public static Resolution resolveJakarta() {
         return resolveManualTest(JAKARTA_ZK_VERSION);
+    }
+
+    /**
+     * The jakarta variant's dependencies with logback-classic 1.4.14 in place of log4j2, from the
+     * fixture pom {@code src/test/resources/poms/logback-classpath.xml} (#143). Memoized per JVM.
+     */
+    public static synchronized Resolution resolveLogback() {
+        if (cachedLogback != null) return cachedLogback;
+        File pom = new File(repoRoot(), "zk-preview-launcher/src/test/resources/poms/logback-classpath.xml");
+        if (!pom.isFile()) {
+            return cachedLogback = skip("logback-classpath.xml not found at " + pom.getAbsolutePath());
+        }
+        return cachedLogback = runMvnBuildClasspath(pom, false);
     }
 
     /**

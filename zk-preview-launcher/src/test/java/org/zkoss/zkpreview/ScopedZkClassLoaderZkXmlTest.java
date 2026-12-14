@@ -2,9 +2,13 @@ package org.zkoss.zkpreview;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.zkoss.zkpreview.mockcore.ClasspathZkXml;
 
+import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
+import java.io.PrintStream;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -17,9 +21,10 @@ import java.util.jar.JarOutputStream;
 import static org.junit.jupiter.api.Assertions.*;
 
 /**
- * #116, #118: what {@link ScopedZkClassLoader} hands ZK for {@code metainfo/zk/zk.xml},
- * {@code config.xml} and {@code lang-addon.xml}, without starting ZK. {@code ProjectZkXmlTest} T12
- * and T13 cover the same through a real render.
+ * #116, #118, #143: what {@link ScopedZkClassLoader} hands the preview JVM for
+ * {@code metainfo/zk/zk.xml}, {@code config.xml}, {@code lang-addon.xml} and {@code lang.xml}, and
+ * for the files it hides from project directories (logback configuration, {@code META-INF/services}),
+ * without starting ZK. {@code ProjectZkXmlTest} T12, T13 and T14 cover the same through a real render.
  */
 class ScopedZkClassLoaderZkXmlTest {
 
@@ -28,6 +33,10 @@ class ScopedZkClassLoaderZkXmlTest {
     private static final String CONFIG_XML = "metainfo/zk/config.xml";
 
     private static final String LANG_ADDON = "metainfo/zk/lang-addon.xml";
+
+    private static final String LANG_XML = "metainfo/zk/lang.xml";
+
+    private static final String STOCK_RENDERER = "<renderer-class>org.zkoss.zul.impl.PageRenderer</renderer-class>";
 
     private static final String LISTENER = "<listener><listener-class>org.example.Listener</listener-class></listener>";
 
@@ -80,16 +89,15 @@ class ScopedZkClassLoaderZkXmlTest {
         }
     }
 
-    /** {@code lang.xml} is out of #118's scope: it passes unchanged, like every other resource. */
     @Test
     void otherResourcesAreUntouched(@TempDir Path temp) throws Exception {
         Path classes = directoryWithZkXml(temp.resolve("classes"), NAMED_WITH_LISTENER);
-        Path langXml = classes.resolve("metainfo/zk/lang.xml");
-        Files.writeString(langXml, "<language><language-name>probe</language-name></language>");
+        Path other = classes.resolve("metainfo/zk/probe.properties");
+        Files.writeString(other, "probe=1");
 
         try (ScopedZkClassLoader loader = loader(classes)) {
-            assertEquals(langXml.toUri().toURL().toExternalForm(),
-                    loader.getResource("metainfo/zk/lang.xml").toExternalForm());
+            assertEquals(other.toUri().toURL().toExternalForm(),
+                    loader.getResource("metainfo/zk/probe.properties").toExternalForm());
         }
     }
 
@@ -138,11 +146,127 @@ class ScopedZkClassLoaderZkXmlTest {
         }
     }
 
+    /**
+     * #143: a directory's {@code lang.xml} keeps what defines its language and components; the
+     * classes ZK would create or initialise while it loads the language are gone, and its renderer
+     * is ZK's stock one.
+     */
+    @Test
+    void directoryLangXmlIsReplacedByItsFilteredCopyAndJarLangXmlPasses(@TempDir Path temp) throws Exception {
+        String langXml = "<?taglib uri=\"http://example.org/probe.tld\" prefix=\"p\"?>"
+                + "<language><language-name>probe/html</language-name><device-type>ajax</device-type>"
+                + "<namespace>http://example.org/probe</namespace><extension>probe</extension>"
+                + "<renderer-class>org.example.Renderer</renderer-class>"
+                + "<version><version-class>org.example.Version</version-class><version-uid>1</version-uid></version>"
+                + "<message-loader-class>org.example.Loader</message-loader-class>"
+                + "<treebuilder-class>org.example.TreeBuilder</treebuilder-class>"
+                + "<macro-template><macro-class>org.example.Macro</macro-class></macro-template>"
+                + "<system-property><name>org.example.probe</name><value>1</value></system-property>"
+                + "<component><component-name>probebox</component-name>"
+                + "<component-class>org.zkoss.zul.Div</component-class></component>"
+                + "</language>";
+        Path jar = jarWith(temp.resolve("dep.jar"), LANG_XML, langXml);
+        Path classes = directoryWith(temp.resolve("classes"), LANG_XML, langXml);
+
+        try (ScopedZkClassLoader loader = loader(jar, classes)) {
+            List<URL> found = Collections.list(loader.getResources(LANG_XML));
+
+            assertEquals(2, found.size(), () -> "" + found);
+            assertEquals("jar:" + jar.toUri().toURL() + "!/" + LANG_XML, found.get(0).toExternalForm());
+            String filtered = read(found.get(1));
+            for (String kept : List.of("<language-name>probe/html</language-name>", "<device-type>ajax</device-type>",
+                    "<namespace>http://example.org/probe</namespace>", "<extension>probe</extension>",
+                    "<component-name>probebox</component-name>", STOCK_RENDERER)) {
+                assertTrue(filtered.contains(kept), () -> kept + " is missing from " + filtered);
+            }
+            assertFalse(filtered.contains("org.example"), filtered);
+            assertFalse(filtered.contains("taglib"), filtered);
+        }
+        try (ScopedZkClassLoader directoryOnly = loader(classes)) {
+            URL copy = directoryOnly.getResource(LANG_XML);
+            assertEquals(Collections.list(directoryOnly.getResources(LANG_XML)), List.of(copy));
+            assertTrue(read(copy).contains(STOCK_RENDERER));
+        }
+    }
+
+    /**
+     * ZK's {@code DefinitionLoaders} rethrows any failure of a {@code lang.xml}, which stops the
+     * launcher, so a copy ZK would refuse is left out instead, with a notice on stderr.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "<language><device-type>ajax</device-type><namespace>http://example.org/probe</namespace>"
+                    + "<extension>probe</extension><renderer-class>org.example.Renderer</renderer-class></language>",
+            "<language><language-name>probe/html</language-name><namespace>http://example.org/probe</namespace>"
+                    + "<extension>probe</extension><renderer-class>org.example.Renderer</renderer-class></language>",
+            "<language><language-name>probe/html</language-name><device-type>ajax</device-type><namespace> </namespace>"
+                    + "<extension>probe</extension><renderer-class>org.example.Renderer</renderer-class></language>",
+            "<language><language-name>probe/html</language-name><device-type>ajax</device-type>"
+                    + "<namespace>http://example.org/probe</namespace><extension>probe</extension></language>",
+            "<language><language-name>probe/html</language-name><device-type>ajax</device-type>"
+                    + "<namespace>http://example.org/probe</namespace>"
+                    + "<renderer-class>org.example.Renderer</renderer-class></language>",
+            "<language><language-name>probe/html</language-name><device-type>ajax</device-type>"
+                    + "<namespace>http://example.org/probe</namespace><extension>probe</extension>"
+                    + "<extension>pro-be</extension><renderer-class>org.example.Renderer</renderer-class></language>",
+            "<language><language-name>probe/html</language-name>"})
+    void directoryLangXmlThatZkWouldRefuseIsLeftOutWithANotice(String langXml, @TempDir Path temp) throws Throwable {
+        Path classes = directoryWith(temp.resolve("classes"), LANG_XML, langXml);
+
+        String stderr = stderrOf(() -> {
+            try (ScopedZkClassLoader loader = loader(classes)) {
+                assertEquals(List.of(), Collections.list(loader.getResources(LANG_XML)));
+                assertNull(loader.getResource(LANG_XML));
+            }
+        });
+
+        assertTrue(stderr.contains("[zk-preview] " + classes.resolve(LANG_XML).toUri().toURL()), stderr);
+    }
+
+    /**
+     * #143: logback runs the classes its configuration file names as it starts, and a
+     * {@code ServiceLoader} creates the providers a services file names, so a project directory's
+     * copy is hidden. A jar's copy passes, also when the directory comes first on the classpath.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"META-INF/services/javax.xml.parsers.SAXParserFactory",
+            "META-INF/services/ch.qos.logback.classic.spi.Configurator", "logback-test.scmo", "logback.scmo",
+            "logback-test.xml", "logback.groovy", "logback.xml"})
+    void directoryCopyIsHiddenAndJarCopyPasses(String name, @TempDir Path temp) throws Exception {
+        Path jar = jarWith(temp.resolve("dep.jar"), name, "org.example.FromJar");
+        Path classes = directoryWith(temp.resolve("classes"), name, "org.example.FromProject");
+        String jarCopy = "jar:" + jar.toUri().toURL() + "!/" + name;
+
+        try (ScopedZkClassLoader directoryFirst = loader(classes, jar)) {
+            assertEquals(List.of(jarCopy), Collections.list(directoryFirst.getResources(name)).stream()
+                    .map(URL::toExternalForm).toList());
+            assertEquals(jarCopy, directoryFirst.getResource(name).toExternalForm());
+        }
+        try (ScopedZkClassLoader directoryOnly = loader(classes)) {
+            assertEquals(List.of(), Collections.list(directoryOnly.getResources(name)));
+            assertNull(directoryOnly.getResource(name));
+            assertNull(directoryOnly.getResourceAsStream(name));
+        }
+    }
+
     @Test
     void unreadableFileIsDropped(@TempDir Path temp) throws Exception {
         URL missing = temp.resolve("missing/" + ZK_XML).toUri().toURL();
 
         assertTrue(ClasspathZkXml.filteredCopy(missing).isEmpty());
+    }
+
+    /** What {@code action} wrote to {@link System#err}. */
+    private static String stderrOf(org.junit.jupiter.api.function.Executable action) throws Throwable {
+        PrintStream original = System.err;
+        ByteArrayOutputStream captured = new ByteArrayOutputStream();
+        System.setErr(new PrintStream(captured, true, StandardCharsets.UTF_8));
+        try {
+            action.execute();
+        } finally {
+            System.setErr(original);
+        }
+        return captured.toString(StandardCharsets.UTF_8);
     }
 
     private static ScopedZkClassLoader loader(Path... entries) throws Exception {
