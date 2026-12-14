@@ -16,6 +16,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.Future;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Supplier;
 
@@ -49,10 +50,15 @@ class IdleServerStopTest {
     private final List<Integer> announcedUnderTheLock = new CopyOnWriteArrayList<>();
     private final List<Runnable> scheduledTasks = new ArrayList<>();
     private final List<Duration> scheduledDelays = new ArrayList<>();
+    /** The cancel handle of each timer, in scheduling order; running a task does not remove its handle. */
+    private final List<Future<?>> timerHandles = new ArrayList<>();
     private final ZulPreviewServerService service = new ZulPreviewServerService(projectRecordingStops(),
             (task, delay) -> {
                 scheduledTasks.add(task);
                 scheduledDelays.add(delay);
+                Future<?> handle = new CompletableFuture<Void>();
+                timerHandles.add(handle);
+                return handle;
             });
     private final PreviewPane pane = new PreviewPane();
     private final PreviewPane otherPane = new PreviewPane();

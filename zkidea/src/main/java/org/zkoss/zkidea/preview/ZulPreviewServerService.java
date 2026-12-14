@@ -44,8 +44,9 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.WeakHashMap;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
-import java.util.function.BiConsumer;
+import java.util.function.BiFunction;
 import java.util.function.BiPredicate;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
@@ -119,23 +120,26 @@ public final class ZulPreviewServerService implements Disposable {
     private final Map<PreviewPane, Binding> bindings = new WeakHashMap<>();
     /**
      * The servers of {@link #serversByKey} that no pane uses since their last pane closed, each with the
-     * token of the timer that may stop it ({@link #IDLE_SERVER_GRACE}); guarded by {@code this}. A
-     * server leaves as soon as a pane uses it again or it is stopped, so a timer whose token is no
-     * longer here does nothing.
+     * timer that may stop it ({@link #IDLE_SERVER_GRACE}); guarded by {@code this}. A server leaves as
+     * soon as a pane uses it again or it is stopped, so a timer that is no longer here does nothing.
      */
-    private final Map<ManagedPreviewServer, Object> lingering = new HashMap<>();
+    private final Map<ManagedPreviewServer, LingerTimer> lingering = new HashMap<>();
     /** Set by {@link #dispose()}; guarded by {@code this}, like {@link #serversByKey}. */
     private boolean disposed;
 
-    /** Runs a task once after a delay; a seam so that tests can run it at will. */
-    private final BiConsumer<Runnable, Duration> scheduler;
+    /**
+     * Schedules a task to run once after a delay and returns its cancel handle; a seam so that tests can
+     * run it at will. The task must run later, on another thread: the service schedules while it holds
+     * its lock, and the task takes that lock and announces stopped servers outside it.
+     */
+    private final BiFunction<Runnable, Duration, Future<?>> scheduler;
 
     public ZulPreviewServerService(Project project) {
         this(project, (task, delay) -> AppExecutorUtil.getAppScheduledExecutorService()
                 .schedule(task, delay.toMillis(), TimeUnit.MILLISECONDS));
     }
 
-    ZulPreviewServerService(Project project, BiConsumer<Runnable, Duration> scheduler) {
+    ZulPreviewServerService(Project project, BiFunction<Runnable, Duration, Future<?>> scheduler) {
         this.project = project;
         this.scheduler = scheduler;
     }
@@ -268,20 +272,28 @@ public final class ZulPreviewServerService implements Disposable {
 
     /** Keeps the unused {@code server} running until a timer ends its lingering (see {@link #release}). */
     private void linger(ManagedPreviewServer server) {
-        Object token = new Object();
-        lingering.put(server, token);
-        scheduler.accept(() -> announceStopped(endLingering(server, token)), IDLE_SERVER_GRACE);
+        LingerTimer timer = new LingerTimer();
+        lingering.put(server, timer);
+        timer.handle = scheduler.apply(() -> announceStopped(endLingering(server, timer)), IDLE_SERVER_GRACE);
     }
 
     /**
-     * Unless {@code server} was used or stopped since the lingering of {@code token} began, stops it with
+     * Unless {@code server} was used or stopped since {@code timer} began its lingering, stops it with
      * every other server no pane uses; returns the ports those had reported.
      */
-    private synchronized List<Integer> endLingering(ManagedPreviewServer server, Object token) {
-        if (!lingering.remove(server, token)) {
+    private synchronized List<Integer> endLingering(ManagedPreviewServer server, LingerTimer timer) {
+        if (!lingering.remove(server, timer)) {
             return List.of();
         }
         return stopUnusedServers();
+    }
+
+    /**
+     * The timer of one lingering, told apart from a stale one by identity. Its handle is set in the same
+     * hold of the lock that schedules it, so before the timer can run.
+     */
+    private static final class LingerTimer {
+        private Future<?> handle;
     }
 
     /**
