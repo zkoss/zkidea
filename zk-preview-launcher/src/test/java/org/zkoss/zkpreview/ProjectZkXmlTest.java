@@ -11,7 +11,9 @@ import org.zkoss.zkpreview.mockcore.MockServletContextCore;
 import org.zkoss.zkpreview.testutil.Variants;
 import org.zkoss.zkpreview.testutil.ZkClasspathResolver;
 
+import java.io.ByteArrayOutputStream;
 import java.io.File;
+import java.io.PrintStream;
 import java.net.MalformedURLException;
 import java.net.URI;
 import java.net.URL;
@@ -1018,6 +1020,8 @@ class ProjectZkXmlTest {
     /**
      * ZK skips a {@code lang.xml} whose {@code <zk-version>} is newer than the running ZK
      * ({@code ConfigParser.checkVersion}), so the preview does too: its language does not exist.
+     * The launcher hands ZK the file without a notice, so it is ZK's check that skipped it, not the
+     * launcher dropping it.
      */
     @ParameterizedTest(name = "T14 a project lang.xml that needs a newer ZK is skipped as ZK skips it [{0}]")
     @MethodSource("variants")
@@ -1034,12 +1038,93 @@ class ProjectZkXmlTest {
                         + probeLanguageBoxDefinition()));
         ForbiddenLoadTracker tracker = new ForbiddenLoadTracker(CANARY_PREFIX);
 
-        RenderResult r = renderReportingAskedClasses(plus(res, classes), docroot, tracker);
+        RenderWithStderr rendered = renderCapturingStderr(plus(res, classes), docroot, tracker);
 
+        RenderResult r = rendered.result();
         assertAll(() -> assertNoProjectClassLoaded(tracker),
                 () -> assertTrue(!r.isSuccess() && r.getError().getMessage().contains(PROBE_LANGUAGE),
                         () -> "the page must fail on the missing language, but "
-                                + (r.isSuccess() ? "it rendered" : "got: " + r.getError().getMessage())));
+                                + (r.isSuccess() ? "it rendered" : "got: " + r.getError().getMessage())),
+                () -> assertNoLangXmlNotice(rendered.stderr(), classes));
+    }
+
+    /**
+     * A {@code <dynamic-tag>} names only the component ZK creates for an element the language does
+     * not define ({@code DefinitionLoaders.parseDynamicTag}), so a page in the language keeps
+     * rendering such elements.
+     */
+    @ParameterizedTest(name = "T14 a project lang.xml dynamic tag renders unknown elements [{0}]")
+    @MethodSource("variants")
+    void projectLangXmlDynamicTagRendersUnknownElements(Variants.Named variant, @TempDir Path temp) throws Exception {
+        ZkClasspathResolver.Resolution res = resolve(variant);
+        Path docroot = temp.resolve("docroot");
+        write(docroot.resolve("page.zul"), "<?page language=\"" + PROBE_LANGUAGE + "\"?>\n"
+                + "<probebox><probeunknowntag/></probebox>\n");
+        Path classes = temp.resolve("classes");
+        write(classes.resolve(CLASSPATH_LANG_XML), probeLangXml(
+                "<renderer-class>org.zkoss.zkpreview.testcanary.ProjectRenderer</renderer-class>"
+                        + "<dynamic-tag><component-name>probebox</component-name></dynamic-tag>"
+                        + probeLanguageBoxDefinition()));
+        ForbiddenLoadTracker tracker = new ForbiddenLoadTracker(CANARY_PREFIX);
+
+        RenderResult r = renderReportingAskedClasses(plus(res, classes), docroot, tracker);
+
+        assertAll(() -> assertNoProjectClassLoaded(tracker),
+                () -> assertRendered(r, PROBEBOX_MARK, "the page with an unknown element did not render"));
+    }
+
+    /**
+     * ZK stops on a {@code <dynamic-tag>} without a {@code <component-name>}
+     * ({@code IDOMs.getRequiredElementValue}); the launcher leaves that tag out with a notice, and
+     * the rest of the language still works.
+     */
+    @ParameterizedTest(name = "T14 a project lang.xml dynamic tag ZK would refuse is left out [{0}]")
+    @MethodSource("variants")
+    void projectLangXmlDynamicTagThatZkWouldRefuseIsLeftOut(Variants.Named variant, @TempDir Path temp)
+            throws Exception {
+        ZkClasspathResolver.Resolution res = resolve(variant);
+        Path docroot = temp.resolve("docroot");
+        write(docroot.resolve("page.zul"), PROBE_LANGUAGE_PAGE);
+        Path classes = temp.resolve("classes");
+        write(classes.resolve(CLASSPATH_LANG_XML), probeLangXml(
+                "<renderer-class>org.zkoss.zkpreview.testcanary.ProjectRenderer</renderer-class>"
+                        + "<dynamic-tag><reserved-attribute>probe</reserved-attribute></dynamic-tag>"
+                        + probeLanguageBoxDefinition()));
+        ForbiddenLoadTracker tracker = new ForbiddenLoadTracker(CANARY_PREFIX);
+
+        RenderWithStderr rendered = renderCapturingStderr(plus(res, classes), docroot, tracker);
+
+        assertAll(() -> assertNoProjectClassLoaded(tracker),
+                () -> assertRendered(rendered.result(), PROBEBOX_MARK, "the probe language's component did not render"),
+                () -> assertLangXmlNotice(rendered.stderr(), classes, "<dynamic-tag>"));
+    }
+
+    /**
+     * A device type other than ZK's own exists only through a project's {@code <device-class>},
+     * which the preview never creates (#118), so ZK would stop on the language
+     * ({@code DeviceNotFoundException}); the launcher leaves the file out with a notice instead.
+     */
+    @ParameterizedTest(name = "T14 a project lang.xml for a project device type is left out [{0}]")
+    @MethodSource("variants")
+    void projectLangXmlForAProjectDeviceTypeIsLeftOut(Variants.Named variant, @TempDir Path temp) throws Exception {
+        ZkClasspathResolver.Resolution res = resolve(variant);
+        Path docroot = temp.resolve("docroot");
+        write(docroot.resolve("page.zul"), VIEWMODEL_PAGE);
+        Path classes = temp.resolve("classes");
+        write(classes.resolve(CLASSPATH_CONFIG_XML), "<config><config-name>zkpreviewprobe</config-name>"
+                + "<device-config><device-type>probedevice</device-type>"
+                + "<device-class>org.zkoss.zkpreview.testcanary.ProjectDevice</device-class></device-config>"
+                + "</config>");
+        write(classes.resolve(CLASSPATH_LANG_XML), probeLangXml(
+                "<renderer-class>org.zkoss.zkpreview.testcanary.ProjectRenderer</renderer-class>")
+                .replace("<device-type>ajax</device-type>", "<device-type>probedevice</device-type>"));
+        ForbiddenLoadTracker tracker = new ForbiddenLoadTracker(CANARY_PREFIX);
+
+        RenderWithStderr rendered = renderCapturingStderr(plus(res, classes), docroot, tracker);
+
+        assertAll(() -> assertNoProjectClassLoaded(tracker),
+                () -> assertRendered(rendered.result(), PLACEHOLDER, "the page did not render"),
+                () -> assertLangXmlNotice(rendered.stderr(), classes, "probedevice"));
     }
 
     /**
@@ -1356,6 +1441,36 @@ class ProjectZkXmlTest {
             ForbiddenLoadTracker tracker) {
         return assertDoesNotThrow(() -> render(classpath, docroot, tracker),
                 () -> "the engine did not start; project classes asked for: " + tracker.getAttempts());
+    }
+
+    /** A render's result and what the engine's start and the render wrote to {@link System#err}. */
+    private record RenderWithStderr(RenderResult result, String stderr) {
+    }
+
+    /** {@link #renderReportingAskedClasses}, also capturing {@link System#err}, where the launcher's notices go. */
+    private static RenderWithStderr renderCapturingStderr(List<File> classpath, Path docroot,
+            ForbiddenLoadTracker tracker) {
+        PrintStream original = System.err;
+        ByteArrayOutputStream captured = new ByteArrayOutputStream();
+        System.setErr(new PrintStream(captured, true, StandardCharsets.UTF_8));
+        try {
+            RenderResult r = renderReportingAskedClasses(classpath, docroot, tracker);
+            return new RenderWithStderr(r, captured.toString(StandardCharsets.UTF_8));
+        } finally {
+            System.setErr(original);
+        }
+    }
+
+    /** A {@code [zk-preview]} notice about the {@code lang.xml} in {@code classes} that mentions {@code reason}. */
+    private static void assertLangXmlNotice(String stderr, Path classes, String reason) throws Exception {
+        String notice = "[zk-preview] " + classes.resolve(CLASSPATH_LANG_XML).toUri().toURL();
+        assertTrue(stderr.lines().anyMatch(line -> line.startsWith(notice) && line.contains(reason)),
+                () -> "expected a notice starting with " + notice + " about " + reason + ", stderr: " + stderr);
+    }
+
+    private static void assertNoLangXmlNotice(String stderr, Path classes) throws Exception {
+        String notice = "[zk-preview] " + classes.resolve(CLASSPATH_LANG_XML).toUri().toURL();
+        assertFalse(stderr.contains(notice), () -> "the launcher must not drop the file, stderr: " + stderr);
     }
 
     /** A {@code lang.xml} for {@link #PROBE_LANGUAGE}, without a renderer unless {@code content} has one. */

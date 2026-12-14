@@ -209,6 +209,9 @@ class ScopedZkClassLoaderZkXmlTest {
             "<language><language-name>probe/html</language-name><device-type>ajax</device-type>"
                     + "<namespace>http://example.org/probe</namespace><extension>probe</extension>"
                     + "<extension>pro-be</extension><renderer-class>org.example.Renderer</renderer-class></language>",
+            "<language><language-name>probe/html</language-name><device-type>probedevice</device-type>"
+                    + "<namespace>http://example.org/probe</namespace><extension>probe</extension>"
+                    + "<renderer-class>org.example.Renderer</renderer-class></language>",
             "<language><language-name>probe/html</language-name>"})
     void directoryLangXmlThatZkWouldRefuseIsLeftOutWithANotice(String langXml, @TempDir Path temp) throws Throwable {
         Path classes = directoryWith(temp.resolve("classes"), LANG_XML, langXml);
