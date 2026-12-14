@@ -7,6 +7,7 @@ import org.zkoss.zkpreview.testutil.Variants;
 import org.zkoss.zkpreview.testutil.ZkClasspathResolver;
 
 import java.io.File;
+import java.lang.ref.WeakReference;
 import java.lang.reflect.Field;
 import java.nio.file.Path;
 import java.nio.file.Paths;
@@ -21,7 +22,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * #142: a render engine releases what ZK starts for it. Each render runs over its own mock
  * session, and ZK 10+ gives every session a desktop cache whose cleaner is a non-daemon
  * {@code Timer} thread; the preview runs in a long-lived process, so a render must end its
- * session.
+ * session, and closing the engine must stop the web app and let its class loader go.
  *
  * <p>A thread counts as the engine's when its context class loader is the engine's scoped ZK
  * loader: ZK starts its threads while the engine has set that loader on the calling thread, and
@@ -33,7 +34,7 @@ class EngineReleaseTest {
     private static final Path FIXTURES = Paths.get("src/test/resources/fixtures");
     private static final String PAGE = "/plain.zul";
     private static final int RENDERS = 5;
-    /** A cancelled {@code Timer} thread exits on its own schedule. */
+    /** A cancelled {@code Timer} thread exits on its own schedule, and GC needs a few rounds. */
     private static final long SETTLE_MILLIS = 10_000;
     private static final long POLL_MILLIS = 100;
 
@@ -41,6 +42,11 @@ class EngineReleaseTest {
      * 11.0.0-Beta of the issue's report (both start one timer per session). */
     static Stream<Variants.Named> variants() {
         return Variants.listenerMatrix();
+    }
+
+    /** Not the EE evaluation build: see {@link Variants#releaseMatrix}. */
+    static Stream<Variants.Named> releasableVariants() {
+        return Variants.releaseMatrix();
     }
 
     @ParameterizedTest(name = "[{0}]")
@@ -61,6 +67,33 @@ class EngineReleaseTest {
         }
     }
 
+    @ParameterizedTest(name = "[{0}]")
+    @MethodSource("releasableVariants")
+    void closingAnEngineThatRenderedReleasesItsClassLoader(Variants.Named variant) throws Exception {
+        WeakReference<ClassLoader> loader = renderThenClose(jarsOf(variant), RENDERS);
+
+        assertTrue(settlesWithin(() -> collected(loader)), "the closed engine's ZK class loader is still reachable");
+    }
+
+    @ParameterizedTest(name = "[{0}]")
+    @MethodSource("releasableVariants")
+    void closingAnEngineThatNeverRenderedReleasesItsClassLoader(Variants.Named variant) throws Exception {
+        WeakReference<ClassLoader> loader = renderThenClose(jarsOf(variant), 0);
+
+        assertTrue(settlesWithin(() -> collected(loader)), "the closed engine's ZK class loader is still reachable");
+    }
+
+    /** Builds, uses and closes an engine in its own frame, so no local variable of the caller keeps
+     * the engine or its loader reachable. */
+    private static WeakReference<ClassLoader> renderThenClose(List<File> jars, int renders) throws Exception {
+        try (RenderEngine engine = RenderEngineFactory.create(jars, FIXTURES)) {
+            for (int i = 0; i < renders; i++) {
+                assertTrue(engine.renderZul(PAGE).isSuccess(), "render " + i + " of " + PAGE + " failed");
+            }
+            return new WeakReference<>(zkLoaderOf(engine));
+        }
+    }
+
     private static List<File> jarsOf(Variants.Named variant) {
         ZkClasspathResolver.Resolution res = variant.resolve();
         Assumptions.assumeTrue(res.jars != null, "skip: " + res.skipReason);
@@ -73,6 +106,11 @@ class EngineReleaseTest {
                 .map(Thread::getName)
                 .sorted()
                 .collect(Collectors.toList());
+    }
+
+    private static boolean collected(WeakReference<ClassLoader> loader) {
+        System.gc();
+        return loader.get() == null;
     }
 
     private static boolean settlesWithin(BooleanSupplier condition) throws InterruptedException {
