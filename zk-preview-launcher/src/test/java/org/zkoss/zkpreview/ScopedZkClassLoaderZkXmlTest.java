@@ -23,8 +23,9 @@ import static org.junit.jupiter.api.Assertions.*;
 /**
  * #116, #118, #143: what {@link ScopedZkClassLoader} hands the preview JVM for
  * {@code metainfo/zk/zk.xml}, {@code config.xml}, {@code lang-addon.xml} and {@code lang.xml}, and
- * for the files it hides from project directories (logback configuration, {@code META-INF/services}),
- * without starting ZK. {@code ProjectZkXmlTest} T12, T13 and T14 cover the same through a real render.
+ * for the files it hides from project directories (logback, log4j2 and log4j 1.x configuration,
+ * {@code META-INF/services}), without starting ZK. {@code ProjectZkXmlTest} T12, T13 and T14 cover
+ * the same through a real render.
  */
 class ScopedZkClassLoaderZkXmlTest {
 
@@ -227,14 +228,21 @@ class ScopedZkClassLoaderZkXmlTest {
     }
 
     /**
-     * #143: logback runs the classes its configuration file names as it starts, and a
-     * {@code ServiceLoader} creates the providers a services file names, so a project directory's
-     * copy is hidden. A jar's copy passes, also when the directory comes first on the classpath.
+     * #143: logback, log4j2 and log4j 1.x run the classes their configuration files name as they
+     * start, and a {@code ServiceLoader} creates the providers a services file names, so a project
+     * directory's copy is hidden. A jar's copy passes, also when the directory comes first on the
+     * classpath. {@code log4j2-test4d76f3f8.xml} stands for the names log4j2 suffixes with a class
+     * loader's hash.
      */
     @ParameterizedTest
     @ValueSource(strings = {"META-INF/services/javax.xml.parsers.SAXParserFactory",
             "META-INF/services/ch.qos.logback.classic.spi.Configurator", "logback-test.scmo", "logback.scmo",
-            "logback-test.xml", "logback.groovy", "logback.xml"})
+            "logback-test.xml", "logback.groovy", "logback.xml",
+            "log4j2-test4d76f3f8.xml", "log4j2-test.properties", "log4j2.yaml", "log4j2.yml", "log4j2.json",
+            "log4j2.jsn", "log4j2.xml", "log4j2.component.properties", "log4j2.system.properties",
+            "META-INF/log4j-provider.properties",
+            "META-INF/org/apache/logging/log4j/core/config/plugins/Log4j2Plugins.dat",
+            "log4j.xml", "log4j.properties"})
     void directoryCopyIsHiddenAndJarCopyPasses(String name, @TempDir Path temp) throws Exception {
         Path jar = jarWith(temp.resolve("dep.jar"), name, "org.example.FromJar");
         Path classes = directoryWith(temp.resolve("classes"), name, "org.example.FromProject");
@@ -249,6 +257,18 @@ class ScopedZkClassLoaderZkXmlTest {
             assertEquals(List.of(), Collections.list(directoryOnly.getResources(name)));
             assertNull(directoryOnly.getResource(name));
             assertNull(directoryOnly.getResourceAsStream(name));
+        }
+    }
+
+    /** Only root-level log4j2 configuration names are hidden: log4j2 looks up no others. */
+    @ParameterizedTest
+    @ValueSource(strings = {"config/log4j2.xml", "log4j2.txt", "app-log4j2.xml"})
+    void directoryCopyOfAnotherLog4j2LikeNamePasses(String name, @TempDir Path temp) throws Exception {
+        Path classes = directoryWith(temp.resolve("classes"), name, "org.example.FromProject");
+        String projectCopy = classes.resolve(name).toUri().toURL().toExternalForm();
+
+        try (ScopedZkClassLoader loader = loader(classes)) {
+            assertEquals(projectCopy, loader.getResource(name).toExternalForm());
         }
     }
 

@@ -12,7 +12,9 @@ import org.zkoss.zkpreview.testutil.Variants;
 import org.zkoss.zkpreview.testutil.ZkClasspathResolver;
 
 import java.io.ByteArrayOutputStream;
+import java.io.DataOutputStream;
 import java.io.File;
+import java.io.IOException;
 import java.io.PrintStream;
 import java.net.MalformedURLException;
 import java.net.URI;
@@ -41,7 +43,8 @@ import static org.junit.jupiter.api.Assertions.*;
  * context, each said so where it is used; T12 (#116) covers the project's own classpath
  * {@code metainfo/zk/zk.xml}, which gets the same filter, T13 (#118) its
  * {@code metainfo/zk/config.xml} (the same filter) and {@code lang-addon.xml} (its own allow-list),
- * and T14 (#143) its {@code lang.xml}, logback configuration and {@code META-INF/services} files.
+ * and T14 (#143) its {@code lang.xml}, logback, log4j2 and log4j 1.x configuration and
+ * {@code META-INF/services} files.
  *
  * <p>Each isolation test whose project settings can apply also puts an allowed, measured marker
  * ({@code <embed>}) in the same file, so it proves the file was read; a project file the launcher
@@ -1172,6 +1175,80 @@ class ProjectZkXmlTest {
                 () -> assertRendered(r, PLACEHOLDER, "the page did not render"));
     }
 
+    /**
+     * log4j2 starts when ZK first logs and loads the classes these files name: a configuration's
+     * plugin attribute, the plugin cache's every entry, a {@code log4j2.component.properties}
+     * class property and a provider's context factory. Each case's file is the project's only
+     * one. Only the jakarta variant's classpath has log4j2 (log4j-slf4j-impl 2.19.0, from
+     * {@code manual-test/pom.xml}), so these run on that one.
+     */
+    static Stream<Object[]> log4j2Files() throws IOException {
+        return Stream.of(
+                new Object[]{"log4j2.xml", utf8("<Configuration><Appenders><JDBC name=\"PROBE\" tableName=\"probe\">"
+                        + "<ConnectionFactory class=\"org.zkoss.zkpreview.testcanary.ProjectConnectionFactory\""
+                        + " method=\"getConnection\"/><Column name=\"message\" pattern=\"%m\"/></JDBC></Appenders>"
+                        + "<Loggers><Root level=\"info\"><AppenderRef ref=\"PROBE\"/></Root></Loggers>"
+                        + "</Configuration>")},
+                new Object[]{"META-INF/org/apache/logging/log4j/core/config/plugins/Log4j2Plugins.dat",
+                        log4j2PluginCache("org.zkoss.zkpreview.testcanary.ProjectLookup")},
+                new Object[]{"log4j2.component.properties",
+                        utf8("log4j2.loggerContextFactory=org.zkoss.zkpreview.testcanary.ProjectContextFactory\n")},
+                new Object[]{"META-INF/log4j-provider.properties", utf8("Log4jAPIVersion=2.6.0\nFactoryPriority=5\n"
+                        + "LoggerContextFactory=org.zkoss.zkpreview.testcanary.ProviderContextFactory\n")});
+    }
+
+    @ParameterizedTest(name = "T14 a project {0} is not read by log4j2")
+    @MethodSource("log4j2Files")
+    void projectLog4j2FileIsNotRead(String name, byte[] content, @TempDir Path temp) throws Exception {
+        ZkClasspathResolver.Resolution res = ZkClasspathResolver.resolveJakarta();
+        Assumptions.assumeTrue(res.jars != null, "skip: " + res.skipReason);
+        Path docroot = temp.resolve("docroot");
+        write(docroot.resolve("page.zul"), VIEWMODEL_PAGE);
+        Path classes = temp.resolve("classes");
+        write(classes.resolve(name), content);
+        ForbiddenLoadTracker tracker = new ForbiddenLoadTracker(CANARY_PREFIX);
+
+        RenderResult r = renderReportingAskedClasses(plus(res, classes), docroot, tracker);
+
+        assertAll(() -> assertNoProjectClassLoaded(tracker),
+                () -> assertRendered(r, PLACEHOLDER, "the page did not render"));
+    }
+
+    /**
+     * log4j 1.x configures itself from {@code log4j.xml}, else {@code log4j.properties}, when ZK
+     * first logs, and creates the appenders it names. Each case's file is the project's only one.
+     * Only log4j 1.x's own classpath has it, so these run on that one: ZK 10.1.0-jakarta-Eval with
+     * log4j 1.2.17 through slf4j-log4j12 1.7.25 ({@code src/test/resources/poms/log4j1-classpath.xml}).
+     */
+    static Stream<Object[]> log4j1Files() {
+        return Stream.of(
+                new Object[]{"log4j.xml", "<?xml version=\"1.0\" encoding=\"UTF-8\"?>"
+                        + "<!DOCTYPE log4j:configuration SYSTEM \"log4j.dtd\">"
+                        + "<log4j:configuration xmlns:log4j=\"http://jakarta.apache.org/log4j/\">"
+                        + "<appender name=\"PROBE\" class=\"org.zkoss.zkpreview.testcanary.ProjectXmlAppender\"/>"
+                        + "<root><priority value=\"info\"/><appender-ref ref=\"PROBE\"/></root>"
+                        + "</log4j:configuration>"},
+                new Object[]{"log4j.properties", "log4j.rootLogger=INFO, PROBE\n"
+                        + "log4j.appender.PROBE=org.zkoss.zkpreview.testcanary.ProjectPropertiesAppender\n"});
+    }
+
+    @ParameterizedTest(name = "T14 a project {0} is not read by log4j 1.x")
+    @MethodSource("log4j1Files")
+    void projectLog4j1FileIsNotRead(String name, String content, @TempDir Path temp) throws Exception {
+        ZkClasspathResolver.Resolution res = ZkClasspathResolver.resolveLog4j1();
+        Assumptions.assumeTrue(res.jars != null, "skip: " + res.skipReason);
+        Path docroot = temp.resolve("docroot");
+        write(docroot.resolve("page.zul"), VIEWMODEL_PAGE);
+        Path classes = temp.resolve("classes");
+        write(classes.resolve(name), content);
+        ForbiddenLoadTracker tracker = new ForbiddenLoadTracker(CANARY_PREFIX);
+
+        RenderResult r = renderReportingAskedClasses(plus(res, classes), docroot, tracker);
+
+        assertAll(() -> assertNoProjectClassLoaded(tracker),
+                () -> assertRendered(r, PLACEHOLDER, "the page did not render"));
+    }
+
     // ---- T6: no project file -------------------------------------------------------------------
 
     @ParameterizedTest(name = "T6 without a zk.xml the page renders as before, with no notice [{0}]")
@@ -1510,6 +1587,29 @@ class ProjectZkXmlTest {
                 + "\"/><root level=\"INFO\"><appender-ref ref=\"PROBE\"/></root></configuration>";
     }
 
+    /**
+     * A log4j2 plugin cache, in the format {@code PluginCache.loadCacheFiles} reads, holding one
+     * {@code Lookup} plugin of {@code pluginClass}.
+     */
+    private static byte[] log4j2PluginCache(String pluginClass) throws IOException {
+        ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+        try (DataOutputStream out = new DataOutputStream(bytes)) {
+            out.writeInt(1);
+            out.writeUTF("lookup");
+            out.writeInt(1);
+            out.writeUTF("zkpreviewprobe");
+            out.writeUTF(pluginClass);
+            out.writeUTF("zkpreviewprobe");
+            out.writeBoolean(false);
+            out.writeBoolean(false);
+        }
+        return bytes.toByteArray();
+    }
+
+    private static byte[] utf8(String text) {
+        return text.getBytes(StandardCharsets.UTF_8);
+    }
+
     private static RenderResult render(List<File> classpath, Path docroot, ForbiddenLoadTracker tracker)
             throws Exception {
         try (RenderEngine engine = RenderEngineFactory.create(classpath, docroot, tracker)) {
@@ -1568,6 +1668,11 @@ class ProjectZkXmlTest {
     private static void write(Path file, String content) throws Exception {
         Files.createDirectories(file.getParent());
         Files.writeString(file, content, StandardCharsets.UTF_8);
+    }
+
+    private static void write(Path file, byte[] content) throws Exception {
+        Files.createDirectories(file.getParent());
+        Files.write(file, content);
     }
 
     private static void writeWithMtime(Path file, String content, long mtimeMillis) throws Exception {
