@@ -619,12 +619,14 @@ resolved and is kept here only so the ID does not get reused.
 
 ### 4.3 Behavior / lifecycle
 - **L-8 Idle JVMs.** A helper JVM stays alive while at least one open preview pane uses it, and is
-  stopped as soon as none does (#144): its last pane closed, moved to another key, or found no ZK
-  jars. There is no grace period, so reopening a tab starts a new JVM. The service records which
-  server a pane uses in the same hold of its lock that finds or registers that server, so no server
-  is stopped between being handed to a pane and being shown; the outcome of an older prepare of the
-  pane, or of a prepare that ends after the pane closed, does not count, and the server it got is
-  stopped if no other pane uses it. A stopped unused launcher's port is announced as below.
+  stopped as soon as none does (#144): its last pane closed, moved to another key, or ended its
+  newest prepare without a server (no ZK jars, a target that did not resolve, or launchers whose
+  files changed during every start). There is no grace period, so reopening a tab starts a new JVM.
+  The service records which server a pane uses in the same hold of its lock that finds or registers
+  that server, so a server is never stopped as unused between being handed to a pane and being
+  shown (a new key from another pane can still supersede it, as below); the outcome of an older
+  prepare of the pane, or of a prepare that ends after the pane closed, does not count, and the
+  server it got is stopped if no other pane uses it. A stopped unused launcher's port is announced as below.
   A new key for the same docroot and the same classpath entries (FR-11) also stops the launcher of
   the old key while other panes still show it: a changed configuration file (FR-25), or an entry
   changed on disk -- a build that adds or removes a direct child of an output root (the first
@@ -648,7 +650,9 @@ resolved and is kept here only so the ID does not get reused.
   `.class` in place does not change its parent directory's mtime, so a rebuild usually neither
   reloads the class nor forces a new helper JVM. A preview open across a rebuild keeps rendering
   with the classes as of its first render; closing every tab that uses the launcher (L-8), restarting
-  the IDE, or changing a dependency, which does move the signature, picks them up. Deliberately not fixed by hashing the output tree: a key that
+  the IDE, or changing a dependency, which does move the signature, picks them up; a dependency
+  change takes effect once the next build or reopened tab prepares the pane again (L-8).
+  Deliberately not fixed by hashing the output tree: a key that
   moved on every build would start a new launcher, with its JVM spawn and ZK bootstrap, after every
   build, the build before each run included. The `metainfo/zk` configuration files are the exception:
   their content is in the server key (FR-11), and a change stops the old launcher (FR-25), so a
