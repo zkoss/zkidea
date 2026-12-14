@@ -11,6 +11,8 @@ import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Duration;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CopyOnWriteArrayList;
@@ -21,6 +23,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.fail;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
@@ -28,8 +31,9 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 /**
- * #144: a launcher is stopped as soon as no open preview pane uses it, not only when a new key for
- * the same docroot and classpath entries supersedes it ({@link SupersededServerTest}). A classpath
+ * #144: a launcher is stopped once no open preview pane uses it, not only when a new key for
+ * the same docroot and classpath entries supersedes it ({@link SupersededServerTest}). One whose last
+ * pane closed is stopped after a grace period (D113), run here by hand through the scheduler seam. A classpath
  * that gains or loses an entry -- the first build creates the output root, a dependency changes --
  * used to leave the old launcher idle until the project closed. The servers are Mockito stand-ins,
  * so no process is spawned and no test sleeps; a race is played out by a start that calls the
@@ -43,7 +47,13 @@ class IdleServerStopTest {
 
     private final List<Integer> announcedPorts = new CopyOnWriteArrayList<>();
     private final List<Integer> announcedUnderTheLock = new CopyOnWriteArrayList<>();
-    private final ZulPreviewServerService service = new ZulPreviewServerService(projectRecordingStops());
+    private final List<Runnable> scheduledTasks = new ArrayList<>();
+    private final List<Duration> scheduledDelays = new ArrayList<>();
+    private final ZulPreviewServerService service = new ZulPreviewServerService(projectRecordingStops(),
+            (task, delay) -> {
+                scheduledTasks.add(task);
+                scheduledDelays.add(delay);
+            });
     private final PreviewPane pane = new PreviewPane();
     private final PreviewPane otherPane = new PreviewPane();
 
@@ -123,6 +133,7 @@ class IdleServerStopTest {
         verify(older, times(1)).destroy();
         verify(newer, never()).destroy();
         service.release(pane);
+        runScheduledTasks();
         verify(newer, times(1)).destroy();
     }
 
@@ -150,6 +161,7 @@ class IdleServerStopTest {
 
         assertSame(shared, service.serverFor(new PreviewRequest(pane, 1), docroot, NO_OUTPUT_ROOT, aliveServer()));
         service.release(otherPane);
+        runScheduledTasks();
 
         verify(shared, times(1)).destroy();
     }
@@ -168,17 +180,112 @@ class IdleServerStopTest {
         verify(second, times(1)).destroy();
     }
 
-    /** T8 (D110): no idle launcher is kept for a tab that may be opened again. */
+    /**
+     * T8 (D110, D113): no idle launcher is kept for a tab that may be opened again, but it lingers for
+     * a grace period, because IntelliJ closes and recreates the editor of a tab that is dragged to
+     * another split or window, replaced as the preview tab, or evicted by the tab limit.
+     */
     @Test
-    void closingTheLastPaneThatUsesAServerStopsIt() {
+    void closingTheLastPaneThatUsesAServerStopsItAfterTheGracePeriod() {
         ManagedPreviewServer server = service.serverFor(new PreviewRequest(pane, 1), docroot, NO_OUTPUT_ROOT,
-                aliveServer());
+                aliveServerOn(OLD_PORT));
 
         service.release(pane);
 
+        verify(server, never()).destroy();
+        assertEquals(List.of(Duration.ofSeconds(30)), scheduledDelays);
+        runScheduledTasks();
         verify(server, times(1)).destroy();
+        assertEquals(List.of(OLD_PORT), announcedPorts);
+        assertEquals(List.of(), announcedUnderTheLock);
         assertNotSame(server, service.serverFor(new PreviewRequest(otherPane, 1), docroot, NO_OUTPUT_ROOT,
                 aliveServer()), "a stopped server must be forgotten, not handed to the next pane");
+    }
+
+    @Test
+    void aPaneThatOpensWithinTheGracePeriodGetsTheLingeringServer() {
+        ManagedPreviewServer server = service.serverFor(new PreviewRequest(pane, 1), docroot, NO_OUTPUT_ROOT,
+                aliveServer());
+        service.release(pane);
+
+        ManagedPreviewServer reopened = service.serverFor(new PreviewRequest(otherPane, 1), docroot,
+                NO_OUTPUT_ROOT, noStart());
+        runScheduledTasks();
+
+        assertSame(server, reopened);
+        verify(server, never()).destroy();
+    }
+
+    /** Another pane's claim stops every server no pane uses; a lingering one is not stopped early. */
+    @Test
+    void anotherPanesClaimDuringTheGracePeriodLeavesTheLingeringServerRunning(@TempDir Path classes) {
+        ManagedPreviewServer lingering = service.serverFor(new PreviewRequest(pane, 1), docroot, NO_OUTPUT_ROOT,
+                aliveServer());
+        service.release(pane);
+
+        service.serverFor(new PreviewRequest(otherPane, 1), docroot, List.of(classes.toFile()), aliveServer());
+
+        verify(lingering, never()).destroy();
+    }
+
+    /** A tab closed, reopened and closed again: only the timer of the last close may stop the server. */
+    @Test
+    void aTimerOfAnEarlierCloseDoesNotStopAServerALaterCloseLeftLingering() {
+        ManagedPreviewServer server = service.serverFor(new PreviewRequest(pane, 1), docroot, NO_OUTPUT_ROOT,
+                aliveServer());
+        service.release(pane);
+        service.serverFor(new PreviewRequest(otherPane, 1), docroot, NO_OUTPUT_ROOT, noStart());
+        service.release(otherPane);
+        assertEquals(2, scheduledTasks.size());
+
+        scheduledTasks.get(0).run();
+        verify(server, never()).destroy();
+
+        scheduledTasks.get(1).run();
+        verify(server, times(1)).destroy();
+    }
+
+    /** A pane that took over a lingering server and moves away stops it at once, as any other move does. */
+    @Test
+    void aPaneThatTookOverALingeringServerStopsItAtOnceWhenItMovesAway(@TempDir Path classes) {
+        ManagedPreviewServer server = service.serverFor(new PreviewRequest(pane, 1), docroot, NO_OUTPUT_ROOT,
+                aliveServer());
+        service.release(pane);
+        service.serverFor(new PreviewRequest(otherPane, 1), docroot, NO_OUTPUT_ROOT, noStart());
+
+        service.serverFor(new PreviewRequest(otherPane, 2), docroot, List.of(classes.toFile()), aliveServer());
+
+        verify(server, times(1)).destroy();
+    }
+
+    /** A lingering server that read an older zk.xml is out of date: a new key stops it without waiting. */
+    @Test
+    void aNewKeyStopsALingeringServerItSupersedes() throws IOException {
+        ManagedPreviewServer lingering = service.serverFor(new PreviewRequest(pane, 1), docroot, NO_OUTPUT_ROOT,
+                aliveServer());
+        service.release(pane);
+
+        writeZkXml("<zk><desktop-config/></zk>");
+        service.serverFor(new PreviewRequest(otherPane, 1), docroot, NO_OUTPUT_ROOT, aliveServer());
+
+        verify(lingering, times(1)).destroy();
+        runScheduledTasks();
+        verify(lingering, times(1)).destroy();
+    }
+
+    @Test
+    void disposeDuringTheGracePeriodStopsTheLingeringServerAndItsTimerThenDoesNothing() {
+        ManagedPreviewServer lingering = service.serverFor(new PreviewRequest(pane, 1), docroot, NO_OUTPUT_ROOT,
+                aliveServerOn(OLD_PORT));
+        service.release(pane);
+
+        service.dispose();
+        verify(lingering, times(1)).destroy();
+
+        runScheduledTasks();
+        verify(lingering, times(1)).destroy();
+        assertEquals(List.of(), announcedPorts);
+        assertEquals(0, scheduledTasks.size(), "the timer must schedule nothing after dispose");
     }
 
     /** T8. */
@@ -241,6 +348,23 @@ class IdleServerStopTest {
 
         assertEquals(List.of(OLD_PORT), announcedPorts);
         assertEquals(List.of(), announcedUnderTheLock);
+    }
+
+    /** Runs the timers scheduled so far, in order, as the scheduler would once their delay passed. */
+    private void runScheduledTasks() {
+        List<Runnable> due = new ArrayList<>(scheduledTasks);
+        scheduledTasks.clear();
+        due.forEach(Runnable::run);
+    }
+
+    private static Supplier<ManagedPreviewServer> noStart() {
+        return () -> fail("a running server for the key must be reused, not a new one started");
+    }
+
+    private void writeZkXml(String content) throws IOException {
+        Path zkXml = docroot.resolve("WEB-INF/zk.xml");
+        Files.createDirectories(zkXml.getParent());
+        Files.writeString(zkXml, content);
     }
 
     /**

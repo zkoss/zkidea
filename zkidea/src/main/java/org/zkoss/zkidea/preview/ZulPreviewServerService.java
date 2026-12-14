@@ -32,6 +32,7 @@ import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
@@ -43,6 +44,8 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.WeakHashMap;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeUnit;
+import java.util.function.BiConsumer;
 import java.util.function.BiPredicate;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
@@ -55,10 +58,12 @@ import java.util.stream.Collectors;
  * <p><b>Server lifetime policy</b> -- one helper JVM per distinct
  * {@code (docroot, classpath, configuration files)} key (see {@link ServerKey}), shared
  * by every open preview pane that resolves to that key, and kept alive while at least one open pane
- * uses it (#144). A server is stopped as soon as no pane uses it: its last pane closed
- * ({@link #release}), moved to another key, or ended a prepare without a server (no ZK jars, a
- * failure; see {@link #endWithoutServer}). Reopening a tab therefore starts a new JVM, in exchange for
- * no idle JVM per classpath the project has had. A new key for the
+ * uses it (#144). A server is stopped as soon as no pane uses it because its last pane moved to
+ * another key or ended a prepare without a server (no ZK jars, a failure; see
+ * {@link #endWithoutServer}). When its last pane closes ({@link #release}), it is stopped
+ * {@link #IDLE_SERVER_GRACE} later instead, unless a pane uses it again by then: a tab IntelliJ
+ * recreates, or one reopened within that time, keeps its JVM. Reopening a tab later starts a new JVM,
+ * in exchange for no idle JVM per classpath the project has had. A new key for the
  * same docroot and classpath entries -- a changed configuration file ({@link #configFiles}), a rebuilt
  * output root, a jar replaced in place -- also stops the server of the old key while other panes still
  * show it, as soon as a preview asks for the new one (see {@link #serverFor}). When the project
@@ -92,6 +97,13 @@ public final class ZulPreviewServerService implements Disposable {
      * is cheap.
      */
     static final int START_ATTEMPTS = 3;
+    /**
+     * How long a server whose last pane closed keeps running before it is stopped (D113). IntelliJ
+     * closes and recreates the editor of a tab that is dragged to another split or window, replaced as
+     * the single-click preview tab, or evicted by the tab limit; the recreated pane resolves to the same
+     * key, and without this delay every such move would restart the JVM.
+     */
+    static final Duration IDLE_SERVER_GRACE = Duration.ofSeconds(30);
 
     private final Project project;
     /**
@@ -105,11 +117,27 @@ public final class ZulPreviewServerService implements Disposable {
      * it still in flight, and is dropped once nothing holds the pane.
      */
     private final Map<PreviewPane, Binding> bindings = new WeakHashMap<>();
+    /**
+     * The servers of {@link #serversByKey} that no pane uses since their last pane closed, each with the
+     * token of the timer that may stop it ({@link #IDLE_SERVER_GRACE}); guarded by {@code this}. A
+     * server leaves as soon as a pane uses it again or it is stopped, so a timer whose token is no
+     * longer here does nothing.
+     */
+    private final Map<ManagedPreviewServer, Object> lingering = new HashMap<>();
     /** Set by {@link #dispose()}; guarded by {@code this}, like {@link #serversByKey}. */
     private boolean disposed;
 
+    /** Runs a task once after a delay; a seam so that tests can run it at will. */
+    private final BiConsumer<Runnable, Duration> scheduler;
+
     public ZulPreviewServerService(Project project) {
+        this(project, (task, delay) -> AppExecutorUtil.getAppScheduledExecutorService()
+                .schedule(task, delay.toMillis(), TimeUnit.MILLISECONDS));
+    }
+
+    ZulPreviewServerService(Project project, BiConsumer<Runnable, Duration> scheduler) {
         this.project = project;
+        this.scheduler = scheduler;
     }
 
     public static ZulPreviewServerService getInstance(@NotNull Project project) {
@@ -226,11 +254,34 @@ public final class ZulPreviewServerService implements Disposable {
     }
 
     /**
-     * {@code pane} has closed: a server no other pane uses is stopped, now or, for a prepare of the pane
-     * still in flight, as soon as that prepare gets its server (#144).
+     * {@code pane} has closed: a server no other pane uses is stopped {@link #IDLE_SERVER_GRACE} later,
+     * unless a pane uses it again by then (#144, D113). A prepare of the pane still in flight stops the
+     * server it gets at once, unless another pane uses it.
      */
-    void release(PreviewPane pane) {
-        announceStopped(rebindAndStopUnused(pane, Binding.CLOSED));
+    synchronized void release(PreviewPane pane) {
+        rebind(pane, Binding.CLOSED);
+        Set<ManagedPreviewServer> used = usedServers();
+        serversByKey.values().stream()
+                .filter(server -> !used.contains(server) && !lingering.containsKey(server))
+                .forEach(this::linger);
+    }
+
+    /** Keeps the unused {@code server} running until a timer ends its lingering (see {@link #release}). */
+    private void linger(ManagedPreviewServer server) {
+        Object token = new Object();
+        lingering.put(server, token);
+        scheduler.accept(() -> announceStopped(endLingering(server, token)), IDLE_SERVER_GRACE);
+    }
+
+    /**
+     * Unless {@code server} was used or stopped since the lingering of {@code token} began, stops it with
+     * every other server no pane uses; returns the ports those had reported.
+     */
+    private synchronized List<Integer> endLingering(ManagedPreviewServer server, Object token) {
+        if (!lingering.remove(server, token)) {
+            return List.of();
+        }
+        return stopUnusedServers();
     }
 
     /**
@@ -379,12 +430,20 @@ public final class ZulPreviewServerService implements Disposable {
         return stopServers((key, server) -> current.supersedes(key));
     }
 
-    /** Stops and forgets every server no pane uses (#144); returns the ports those had reported. */
+    /**
+     * Stops and forgets every server no pane uses (#144), except one lingering after its last pane
+     * closed; returns the ports those had reported. A lingering server a pane uses again stops lingering.
+     */
     private List<Integer> stopUnusedServers() {
-        Set<ManagedPreviewServer> used = bindings.values().stream()
+        Set<ManagedPreviewServer> used = usedServers();
+        lingering.keySet().removeAll(used);
+        return stopServers((key, server) -> !used.contains(server) && !lingering.containsKey(server));
+    }
+
+    private Set<ManagedPreviewServer> usedServers() {
+        return bindings.values().stream()
                 .flatMap(binding -> binding.server().stream())
                 .collect(Collectors.toSet());
-        return stopServers((key, server) -> !used.contains(server));
     }
 
     /** Stops and forgets every server {@code stale} accepts; returns the ports those had reported. */
@@ -396,6 +455,7 @@ public final class ZulPreviewServerService implements Disposable {
             if (stale.test(entry.getKey(), entry.getValue())) {
                 reportedPort(entry.getValue()).ifPresent(stoppedPorts::add);
                 entry.getValue().destroy();
+                lingering.remove(entry.getValue());
                 entries.remove();
             }
         }
@@ -886,6 +946,7 @@ public final class ZulPreviewServerService implements Disposable {
             server.destroy();
         }
         serversByKey.clear();
+        lingering.clear();
     }
 
     /** Immutable resolution result for one preview request. */
