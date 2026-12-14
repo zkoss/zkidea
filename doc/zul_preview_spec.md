@@ -469,7 +469,8 @@ a survey of ZK's `ConfigParser`, `Devices` and every library-property reader (ZK
     `[zk-preview]` stderr line (checked against ZK 10.1.0's source). So is a file whose
     `<device-type>` is not one ZK's own jars define: `ajax` (zk jar) or `xml` (zml jar), the only
     `<device-config>` with a `<device-class>` in ZK's `metainfo/zk/config.xml` files (checked in the
-    8.0.5, 9.6.6 and 10.1.0 sources of zk and zkcml, and with `unzip` in the released jars). Any
+    8.0.5, 9.6.6 and 10.1.0 sources of zk and zkcml; with `unzip`, `ajax` in those releases' zk jars
+    and `xml` only in the 10.1.0 zml jar, the only one of those releases available locally). Any
     other device type exists only through a project's `<device-class>`, which the preview never
     creates (FR-26 and #118 drop it), so ZK's `LanguageDefinition` would throw
     `DeviceNotFoundException` and stop the launcher even where the project's own app starts. The

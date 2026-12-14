@@ -56,9 +56,10 @@ final class ProjectLangXmlOverlay {
     /**
      * The device types ZK's own jars define, each with its {@code <device-class>} in
      * {@code metainfo/zk/config.xml}: {@code ajax} in the zk jar and {@code xml} in the zml jar
-     * (checked in the 8.0.5, 9.6.6 and 10.1.0 sources and jars). Any other type is defined by a
-     * project's {@code <device-class>}, which the preview never creates, so ZK would stop on a
-     * language for it ({@code DeviceNotFoundException}).
+     * (checked in the zk and zkcml 8.0.5, 9.6.6 and 10.1.0 sources; in the jars, {@code ajax} for each
+     * of those releases and {@code xml} for 10.1.0 only). Any other type needs a
+     * {@code <device-class>} that the preview may not have created, and ZK stops on a language for a
+     * device it lacks ({@code DeviceNotFoundException}).
      */
     private static final Set<String> ZK_DEVICE_TYPES = Set.of("ajax", "xml");
 
@@ -142,8 +143,8 @@ final class ProjectLangXmlOverlay {
         }
         String deviceType = ProjectZkXmlOverlay.text(firstChild(projectRoot, DEVICE_TYPE).orElseThrow());
         if (!ZK_DEVICE_TYPES.contains(deviceType)) {
-            return Optional.of(" is for the device type " + deviceType + ", which only a project <device-class>"
-                    + " defines; the preview does not create that class");
+            return Optional.of(" is for the device type " + deviceType + ", which ZK does not define;"
+                    + " the preview does not create a project <device-class>");
         }
         return Optional.empty();
     }
