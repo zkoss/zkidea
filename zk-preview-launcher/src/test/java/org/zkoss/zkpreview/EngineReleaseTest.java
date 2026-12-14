@@ -55,15 +55,18 @@ class EngineReleaseTest {
         List<File> jars = jarsOf(variant);
         try (RenderEngine engine = RenderEngineFactory.create(jars, FIXTURES)) {
             ClassLoader loader = zkLoaderOf(engine);
-            int afterStartup = threadsOf(loader).size();
+            // The baseline follows one render because the EE evaluation jars start threads of their
+            // own a little after startup (2 to 4 seen right after it); the claim is no growth per render.
+            assertTrue(engine.renderZul(PAGE).isSuccess(), "the first render of " + PAGE + " failed");
+            int afterFirstRender = threadsOf(loader).size();
 
             for (int i = 0; i < RENDERS; i++) {
                 assertTrue(engine.renderZul(PAGE).isSuccess(), "render " + i + " of " + PAGE + " failed");
             }
 
-            assertTrue(settlesWithin(() -> threadsOf(loader).size() <= afterStartup),
-                    afterStartup + " thread(s) after startup, but after " + RENDERS + " renders: "
-                            + threadsOf(loader));
+            assertTrue(settlesWithin(() -> threadsOf(loader).size() <= afterFirstRender),
+                    afterFirstRender + " thread(s) after the first render, but after " + RENDERS
+                            + " more: " + threadsOf(loader));
         }
     }
 
