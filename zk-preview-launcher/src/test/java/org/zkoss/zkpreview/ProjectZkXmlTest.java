@@ -901,10 +901,10 @@ class ProjectZkXmlTest {
      * Not in {@link #categoryCases()}, and on the CE rows of {@link PreferredThemeTest} rather than on
      * {@link Variants}: on the EE classpaths {@code Variants} resolves, disabling ZK's own
      * {@code ~./zul/css/zk.wcs} fails the render with an {@code IndexOutOfBoundsException} from
-     * zkmax's {@code TabletThemeURIHandler}, and Jetty answers the same page with the same 500
-     * (measured with {@code manual-test}'s ZK 10.1.0-jakarta-Eval), so the preview is faithful
-     * there. {@code disable-theme-uri} also does not apply to the
-     * {@code theme-uri} entries of the same file, so a CE core is the one place to see it work. The
+     * zkmax's {@code TabletThemeURIHandler} (measured with {@code manual-test}'s ZK 10.1.0-jakarta, both
+     * the evaluation build and not), and Jetty answers the same page with the same 500 (measured with
+     * the evaluation build), so the preview is faithful there. {@code disable-theme-uri} also does not
+     * apply to the {@code theme-uri} entries of the same file, so a CE core is the one place to see it work. The
      * marker was measured on these classpaths: the link is there without the setting, gone with it.
      */
     @ParameterizedTest(name = "T10 disable-theme-uri [{0}]")

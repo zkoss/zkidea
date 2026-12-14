@@ -38,15 +38,10 @@ class EngineReleaseTest {
     private static final long SETTLE_MILLIS = 10_000;
     private static final long POLL_MILLIS = 100;
 
-    /** Pins exact releases: 9.6.0.2 (no desktop-cache timer), 10.1.0-jakarta-Eval, and the
+    /** Pins exact releases: 9.6.0.2 (no desktop-cache timer), 10.1.0-jakarta, and the
      * 11.0.0-Beta of the issue's report (both start one timer per session). */
     static Stream<Variants.Named> variants() {
-        return Variants.listenerMatrix();
-    }
-
-    /** Not the EE evaluation build: see {@link Variants#releaseMatrix}. */
-    static Stream<Variants.Named> releasableVariants() {
-        return Variants.releaseMatrix();
+        return Variants.pinnedReleases();
     }
 
     @ParameterizedTest(name = "[{0}]")
@@ -55,8 +50,9 @@ class EngineReleaseTest {
         List<File> jars = jarsOf(variant);
         try (RenderEngine engine = RenderEngineFactory.create(jars, FIXTURES)) {
             ClassLoader loader = zkLoaderOf(engine);
-            // The baseline follows one render because the EE evaluation jars start threads of their
-            // own a little after startup (2 to 4 seen right after it); the claim is no growth per render.
+            // The baseline follows one render because a ZK build may start threads of its own a little
+            // after startup (the EE evaluation jars: 2 to 4 seen right after it); the claim is no growth
+            // per render.
             assertTrue(engine.renderZul(PAGE).isSuccess(), "the first render of " + PAGE + " failed");
             int afterFirstRender = threadsOf(loader).size();
 
@@ -71,7 +67,7 @@ class EngineReleaseTest {
     }
 
     @ParameterizedTest(name = "[{0}]")
-    @MethodSource("releasableVariants")
+    @MethodSource("variants")
     void closingAnEngineThatRenderedReleasesItsClassLoader(Variants.Named variant) throws Exception {
         WeakReference<ClassLoader> loader = renderThenClose(jarsOf(variant), RENDERS);
 
@@ -79,7 +75,7 @@ class EngineReleaseTest {
     }
 
     @ParameterizedTest(name = "[{0}]")
-    @MethodSource("releasableVariants")
+    @MethodSource("variants")
     void closingAnEngineThatNeverRenderedReleasesItsClassLoader(Variants.Named variant) throws Exception {
         WeakReference<ClassLoader> loader = renderThenClose(jarsOf(variant), 0);
 

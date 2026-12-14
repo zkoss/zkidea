@@ -39,7 +39,7 @@ class ListenerListingTest {
     private static final String PROBE_PROPERTY = "zkpreview.listenerFixture.initialized";
 
     static Stream<Variants.Named> versions() {
-        return Variants.listenerMatrix();
+        return Variants.pinnedReleases();
     }
 
     @ParameterizedTest(name = "isolated listing of every listener source [{0}]")
