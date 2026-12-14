@@ -22,6 +22,20 @@ public final class Variants {
                 new Named("ZK 11.0.0-Beta javax", () -> ZkClasspathResolver.resolveManualTest("11.0.0-Beta")));
     }
 
+    /**
+     * Releases whose closed render engine can let go of its class loader (#142): the oldest supported
+     * javax, a jakarta release that predates ZK-6102 (so its session timers stop only when the session
+     * ends), and ZK 11. The jakarta one is not the evaluation build {@link #listenerMatrix} pins: the EE
+     * evaluation jars start a licence-quota {@code Timer} and a shutdown hook that no web-app shutdown
+     * stops, so an evaluation engine's loader stays reachable however it is closed.
+     */
+    public static Stream<Named> releaseMatrix() {
+        return Stream.of(
+                new Named("ZK 9.6.0.2 javax", () -> ZkClasspathResolver.resolveManualTest("9.6.0.2")),
+                new Named("ZK 10.1.0-jakarta", () -> ZkClasspathResolver.resolveManualTest("10.1.0-jakarta")),
+                new Named("ZK 11.0.0-Beta javax", () -> ZkClasspathResolver.resolveManualTest("11.0.0-Beta")));
+    }
+
     public static final class Named {
         private final String label;
         private final java.util.function.Supplier<ZkClasspathResolver.Resolution> resolver;

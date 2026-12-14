@@ -2,7 +2,11 @@ package org.zkoss.zkpreview;
 
 import org.zkoss.zkpreview.mockcore.ClasspathZkXml;
 
+import javax.management.JMException;
+import javax.management.MBeanServer;
+import javax.management.ObjectName;
 import java.io.IOException;
+import java.lang.management.ManagementFactory;
 import java.net.URL;
 import java.net.URLClassLoader;
 import java.util.ArrayList;
@@ -126,5 +130,30 @@ public final class ScopedZkClassLoader extends URLClassLoader {
             return Optional.of(url);
         }
         return previewCopies.computeIfAbsent(url.toExternalForm(), key -> filter.apply(url));
+    }
+
+    /**
+     * Also unregisters the MBeans whose classes this loader defined. The MBean server is JVM-wide, so
+     * one left behind keeps the closed loader reachable for the life of the process (#142). A library
+     * on the render classpath may register some and unregister them only on a shutdown nothing here
+     * signals: log4j-core, on {@code manual-test}'s classpath, registers its {@code LoggerContextAdmin}.
+     */
+    @Override
+    public void close() throws IOException {
+        unregisterOwnMBeans();
+        super.close();
+    }
+
+    private void unregisterOwnMBeans() {
+        MBeanServer server = ManagementFactory.getPlatformMBeanServer();
+        for (ObjectName name : server.queryNames(null, null)) {
+            try {
+                if (server.getClassLoaderFor(name) == this) {
+                    server.unregisterMBean(name);
+                }
+            } catch (JMException e) {
+                System.err.println("[zk-preview] failed to unregister MBean " + name + ": " + e);
+            }
+        }
     }
 }
