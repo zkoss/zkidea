@@ -534,7 +534,9 @@ final class ZulPreviewFileEditor extends UserDataHolderBase implements FileEdito
     public void dispose() {
         // See the class Javadoc: child resources are torn down via Disposer parenting.
         disposed = true;
-        if (!project.isDisposed()) {
+        // A pane that never prepared has no server to release, and must not create the service (#73).
+        boolean prepared = prepareGeneration > 0;
+        if (prepared && !project.isDisposed()) {
             ZulPreviewServerService.getInstance(project).release(pane);
         }
     }
