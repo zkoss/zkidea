@@ -74,8 +74,8 @@ learn a new test or verification lesson, add it to the matching section.
     throws before any assertion; render through `assertDoesNotThrow` with a message that lists the
     tracker's attempts (`ProjectZkXmlTest.renderReportingAskedClasses`). A logback probe needs a
     logback classpath (`ZkClasspathResolver.resolveLogback()`); the jakarta variant resolves log4j2.
-    The jakarta variant has log4j2 2.19.0 and the javax variant log4j 1.2.17; the log4j 1.x probes
-    use `resolveLog4j1()` so they do not depend on the javax variant's choice. Give each hidden
+    The jakarta variant has log4j2 2.19.0. The javax variant has log4j 1.x only when it resolves
+    from the local `zk9support` project, so the log4j 1.x probes use `resolveLog4j1()` instead. Give each hidden
     log4j file its own case with that file as the only project file, or the first rule to work
     turns every case green. A log4j2 `packages=` attribute cannot carry a canary: log4j2 scans
     only `.class` files that exist, so it never asks for a canary name. Name the canary through a

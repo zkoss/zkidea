@@ -510,7 +510,8 @@ a survey of ZK's `ConfigParser`, `Devices` and every library-property reader (ZK
     unchanged, also when the directory comes first on the classpath. Other logging libraries'
     files (`commons-logging.properties`, slf4j-simple's `simplelogger.properties`) are not
     covered, and neither is a jar's `log4j2.xml` whose `packages=` makes log4j2 scan a project
-    directory's classes.
+    directory's classes, nor the `log4j-test.*` and `log4j<context>.*` names log4j2 also reads
+    through log4j-1.2-api when `log4j1.compatibility` is on (read from source, not measured).
   - After bootstrap the engine checks that ZK registered the hooks' `PreviewUiFactory` and refuses
     to start otherwise. A `metainfo/zk/zk.xml` or `metainfo/zk/config.xml` inside a dependency
     jar is still applied unfiltered, and a library property set there outranks the system
