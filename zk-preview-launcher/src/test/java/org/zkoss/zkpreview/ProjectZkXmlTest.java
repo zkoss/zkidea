@@ -923,7 +923,7 @@ class ProjectZkXmlTest {
      * the language, and stops on a language without one; the template keeps working with ZK's own
      * macro class in place of the project's.
      */
-    @ParameterizedTest(name = "T14 a project lang.xml macro component renders with ZK's macro class [{0}]")
+    @ParameterizedTest(name = "T14 a project lang.xml macro component renders with ZK''s macro class [{0}]")
     @MethodSource("variants")
     void projectLangXmlMacroComponentRendersWithZksMacroClass(Variants.Named variant, @TempDir Path temp)
             throws Exception {
