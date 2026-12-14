@@ -250,8 +250,8 @@ preview" cards report everything else.
   isolation hooks and your module's compiled output, so the page's own inline code resolves
   your classes.
 - **One helper JVM per `(docroot, classpath)` pair**, shared by every preview tab that
-  resolves to it, kept alive for the project session and killed when the project closes (no
-  orphan processes).
+  resolves to it, stopped as soon as no open preview uses it, and killed when the project
+  closes (no orphan processes).
 
 Full details: [feature_overview.md §10](feature_overview.md) and
 [zul_preview_spec.md](zul_preview_spec.md).
@@ -266,10 +266,11 @@ Full details: [feature_overview.md §10](feature_overview.md) and
   values are placeholders and `@command` is unwired. This will not change; it is the isolation
   guarantee.
 - **Compiled classes are read once per helper process** — a page rendered before you rebuild
-  keeps the classes it started with; restart the IDE to pick up a rebuild.
+  keeps the classes it started with; close every preview tab of that webapp, or restart the
+  IDE, to pick up a rebuild.
 - **Refresh on save**, not on keystroke (≈300 ms after the file is written).
-- **Idle helper JVMs** — one per distinct `(docroot, classpath)` stays up until the project
-  closes (no idle timeout).
+- **Helper JVMs stop when unused** — a helper JVM stops once no open preview uses it, so reopening a
+  preview tab starts a new one.
 
 The full, itemized limitation list (L-1 … L-15) lives in
 [zul_preview_spec.md §4](zul_preview_spec.md); the still-open review findings — bugs, not
