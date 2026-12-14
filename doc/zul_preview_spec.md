@@ -445,7 +445,9 @@ a survey of ZK's `ConfigParser`, `Devices` and every library-property reader (ZK
     for an add-on, so the copy keeps the language's `<language-name>`, `<device-type>`,
     `<namespace>`, `<extension>` and `<depends>`, and the add-on's kept body under the same checks
     (through the same code), plus `<case-insensitive>`, `<native-namespace>` and the first
-    `<label-template>`, which name no class. The classes ZK creates or loads while it loads the
+    `<label-template>` and `<dynamic-tag>`, which name no class (`parseDynamicTag` reads only the
+    tag's `<component-name>` and `<reserved-attribute>`s; same method in the 8.0.5, 9.6.6 and
+    10.1.0 sources). The classes ZK creates or loads while it loads the
     language are replaced by the ones ZK's own zul and zhtml languages name, so the language, its
     components and its templates still work: `<renderer-class>` by `org.zkoss.zul.impl.PageRenderer`
     (zul jar), and a `<macro-template>`, `<native-template>` or `<shadow-template>`, if the file has
@@ -456,20 +458,33 @@ a survey of ZK's `ConfigParser`, `Devices` and every library-property reader (ZK
     language fails on `xmlns:n="native"`. A `<version>` keeps only its `<zk-version>`:
     `ConfigParser.checkVersion` compares it before it reads `version-class` and needs no class, so ZK
     still skips a language that needs a newer ZK; the `version-uid` check is lost, since it needs
-    the class initialised. Dropped as in an add-on: `<message-loader-class>`, `version-class`,
-    `<system-property>`, `treebuilder-class` (ZK then uses its default tree builder), `dynamic-tag`
-    and the processing instructions. Unlike an add-on, a `lang.xml` ZK refuses stops the launcher
+    the class initialised. So a stale `lang.xml` whose `version-uid` no longer matches its
+    `version-class`'s `UID`, which the project's own app skips ("version not matched"), is loaded
+    in the preview, and its language and components exist there. Dropped as in an add-on:
+    `<message-loader-class>`, `version-class`, `<system-property>`, `treebuilder-class` (ZK then
+    uses its default tree builder) and the processing instructions. Unlike an add-on, a `lang.xml` ZK refuses stops the launcher
     (`DefinitionLoaders.load0` rethrows), so a file without a non-empty `<language-name>`,
     `<device-type>`, `<namespace>` or `<renderer-class>`, or without at least one non-empty
     `<extension>`, or with one that is not only letters and digits, is left out as a whole with a
-    `[zk-preview]` stderr line (checked against ZK 10.1.0's source). A `<label-template>` without a
-    non-empty `<component-name>` and `<component-attribute>`, which ZK refuses the same way, is left
-    out with a stderr line. A kept element in another shape ZK throws on (an unknown device type, a
-    namespace another language has, a `<stylesheet>` with neither `href` nor content) still stops
-    the launcher, as it stops the project's own app. `ProjectZkXmlTest` T14 checks that a
+    `[zk-preview]` stderr line (checked against ZK 10.1.0's source). So is a file whose
+    `<device-type>` is not one ZK's own jars define: `ajax` (zk jar) or `xml` (zml jar), the only
+    `<device-config>` with a `<device-class>` in ZK's `metainfo/zk/config.xml` files (checked in the
+    8.0.5, 9.6.6 and 10.1.0 sources of zk and zkcml, and with `unzip` in the released jars). Any
+    other device type exists only through a project's `<device-class>`, which the preview never
+    creates (FR-26 and #118 drop it), so ZK's `LanguageDefinition` would throw
+    `DeviceNotFoundException` and stop the launcher even where the project's own app starts. The
+    cost: a language for a custom device that a dependency jar's `config.xml` defines is left out
+    too, although that jar's device would exist in the preview. A `<label-template>` without a
+    non-empty `<component-name>` and `<component-attribute>`, or a `<dynamic-tag>` without a
+    `<component-name>` element (an empty one passes `IDOMs.getRequiredElementValue`), which ZK
+    refuses the same way, is left out with a stderr line. A kept element in another shape ZK throws
+    on (a namespace another language has, a `<stylesheet>` with neither `href` nor content) still
+    stops the launcher, as it stops the project's own app. `ProjectZkXmlTest` T14 checks that a
     lang-addon component in the project's language, a component the `lang.xml` itself defines, a
-    `<macro-uri>` component, and text and native elements on a page in that language still render,
-    and that a `lang.xml` needing a newer ZK is skipped.
+    `<macro-uri>` component, and text, native and undefined (dynamic-tag) elements on a page in
+    that language still render, that a `lang.xml` needing a newer ZK is skipped by ZK's own check
+    and not by the launcher, and that one for a project device type is left out while pages still
+    render.
   - Two kinds of file are not handed out from a project directory at all (#143), by the same
     loader: logback's configuration files (`logback-test.scmo`, `logback.scmo`, `logback-test.xml`,
     `logback.groovy`, `logback.xml`; the names logback 1.2 to 1.5 looks up), whose appenders logback

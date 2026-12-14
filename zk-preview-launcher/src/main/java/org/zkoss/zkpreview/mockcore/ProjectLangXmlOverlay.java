@@ -6,6 +6,7 @@ import org.w3c.dom.Element;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
+import java.util.function.Predicate;
 import java.util.regex.Pattern;
 
 /**
@@ -27,9 +28,10 @@ import java.util.regex.Pattern;
  *
  * <p>ZK rethrows any failure of a {@code lang.xml}, which stops the whole launcher, where it only
  * logs a failed add-on. So a file without a non-empty {@code <language-name>}, {@code <device-type>},
- * {@code <namespace>} or {@code <renderer-class>}, or without an {@code <extension>} that ZK
- * accepts, is dropped as a whole, like one that does not parse, and a {@code <label-template>}
- * without a non-empty {@code <component-name>} and {@code <component-attribute>} is left out.
+ * {@code <namespace>} or {@code <renderer-class>}, without an {@code <extension>} that ZK accepts,
+ * or for a device type ZK's own jars do not define ({@link #ZK_DEVICE_TYPES}), is dropped as a
+ * whole, like one that does not parse. Of the {@link #SINGLE_ELEMENTS}, which ZK reads only the
+ * first of, one ZK would refuse is left out.
  */
 final class ProjectLangXmlOverlay {
 
@@ -39,14 +41,26 @@ final class ProjectLangXmlOverlay {
     private static final String RENDERER_CLASS = "renderer-class";
     private static final String EXTENSION = "extension";
     private static final String LABEL_TEMPLATE = "label-template";
+    private static final String DYNAMIC_TAG = "dynamic-tag";
+    private static final String COMPONENT_NAME = "component-name";
+    private static final String DEVICE_TYPE = "device-type";
     private static final String VERSION = "version";
     private static final String ZK_VERSION = "zk-version";
 
     /** {@code LanguageDefinition}'s label template refuses an empty one of these. */
-    private static final List<String> LABEL_TEMPLATE_REQUIRED = List.of("component-name", "component-attribute");
+    private static final List<String> LABEL_TEMPLATE_REQUIRED = List.of(COMPONENT_NAME, "component-attribute");
 
     private static final List<String> REQUIRED_ELEMENTS =
-            List.of("language-name", "device-type", "namespace", RENDERER_CLASS);
+            List.of("language-name", DEVICE_TYPE, "namespace", RENDERER_CLASS);
+
+    /**
+     * The device types ZK's own jars define, each with its {@code <device-class>} in
+     * {@code metainfo/zk/config.xml}: {@code ajax} in the zk jar and {@code xml} in the zml jar
+     * (checked in the 8.0.5, 9.6.6 and 10.1.0 sources and jars). Any other type is defined by a
+     * project's {@code <device-class>}, which the preview never creates, so ZK would stop on a
+     * language for it ({@code DeviceNotFoundException}).
+     */
+    private static final Set<String> ZK_DEVICE_TYPES = Set.of("ajax", "xml");
 
     /** {@code DefinitionLoaders.parseExtensions} refuses any other character. */
     private static final Pattern ACCEPTED_EXTENSION = Pattern.compile("[A-Za-z0-9]+");
@@ -59,6 +73,22 @@ final class ProjectLangXmlOverlay {
     private static final Set<String> KEPT_ELEMENTS = Set.of("language-name", "device-type", "namespace", EXTENSION,
             "case-insensitive", "native-namespace", "depends", "component", "component-extends-language",
             "javascript", "javascript-module", "stylesheet", "zscript");
+
+    /**
+     * An element ZK reads only the first of ({@code getElement}), with what ZK requires of it and how
+     * a notice names that requirement.
+     */
+    private record SingleElement(String name, Predicate<Element> zkAccepts, String requirement) {
+    }
+
+    /**
+     * Elements that name no class. ZK's {@code IDOMs.getRequiredElementValue} refuses a dynamic tag
+     * without a {@code <component-name>}, but not an empty one.
+     */
+    private static final List<SingleElement> SINGLE_ELEMENTS = List.of(
+            new SingleElement(LABEL_TEMPLATE, ProjectLangXmlOverlay::hasRequiredLabelValues,
+                    "a <component-name> or <component-attribute>"),
+            new SingleElement(DYNAMIC_TAG, tag -> firstChild(tag, COMPONENT_NAME).isPresent(), "a <component-name>"));
 
     /** A template ZK reads from a language: its element, the child that names its class, and ZK's own class. */
     private record StockTemplate(String element, String classElement, String stockClass) {
@@ -83,12 +113,12 @@ final class ProjectLangXmlOverlay {
         Element projectRoot = project.get().getDocumentElement();
         Optional<String> refusal = whyZkRefuses(projectRoot);
         if (refusal.isPresent()) {
-            problems.add(refusal.get() + ", which ZK refuses in a lang.xml, so the preview ignores it");
+            problems.add(refusal.get() + ", so the preview ignores it");
             return new ProjectZkXmlOverlay.FilteredClasspathFile(Optional.empty(), problems.summary());
         }
         Document out = ProjectZkXmlOverlay.newDocument(ROOT);
         ProjectLangAddonOverlay.appendKeptElements(projectRoot, out, problems, KEPT_ELEMENTS);
-        appendLabelTemplate(projectRoot, out, problems);
+        SINGLE_ELEMENTS.forEach(single -> appendFirstIfZkAccepts(projectRoot, out, problems, single));
         appendStockTemplates(projectRoot, out);
         appendZkVersionRequirement(projectRoot, out);
         out.getDocumentElement().appendChild(textElement(out, RENDERER_CLASS, STOCK_RENDERER));
@@ -96,15 +126,24 @@ final class ProjectLangXmlOverlay {
                 Optional.of(ProjectZkXmlOverlay.serialize(out)), problems.summary());
     }
 
-    /** Why ZK would refuse the whole language, continuing a sentence that starts with the file's name. */
+    /**
+     * Why ZK would refuse the whole language in the preview, continuing a sentence that starts with
+     * the file's name.
+     */
     private static Optional<String> whyZkRefuses(Element projectRoot) {
         for (String required : REQUIRED_ELEMENTS) {
             if (!ProjectZkXmlOverlay.hasText(projectRoot, required)) {
-                return Optional.of(" has no <" + required + ">");
+                return Optional.of(" has no <" + required + ">, which ZK refuses in a lang.xml");
             }
         }
         if (!hasOnlyAcceptedExtensions(projectRoot)) {
-            return Optional.of(" has no <extension>, or one that is not only letters and digits");
+            return Optional.of(" has no <extension>, or one that is not only letters and digits,"
+                    + " which ZK refuses in a lang.xml");
+        }
+        String deviceType = ProjectZkXmlOverlay.text(firstChild(projectRoot, DEVICE_TYPE).orElseThrow());
+        if (!ZK_DEVICE_TYPES.contains(deviceType)) {
+            return Optional.of(" is for the device type " + deviceType + ", which only a project <device-class>"
+                    + " defines; the preview does not create that class");
         }
         return Optional.empty();
     }
@@ -118,17 +157,18 @@ final class ProjectLangXmlOverlay {
         return !extensions.isEmpty() && extensions.stream().allMatch(ext -> ACCEPTED_EXTENSION.matcher(ext).matches());
     }
 
-    /** ZK reads only the first label template, and stops on one without either required value. */
-    private static void appendLabelTemplate(Element projectRoot, Document out, ProjectZkXmlOverlay.Problems problems) {
-        Optional<Element> template = firstChild(projectRoot, LABEL_TEMPLATE);
-        if (template.isEmpty()) {
+    /** The first {@code single} element of {@code projectRoot}, left out with a notice if ZK would stop on it. */
+    private static void appendFirstIfZkAccepts(Element projectRoot, Document out,
+            ProjectZkXmlOverlay.Problems problems, SingleElement single) {
+        Optional<Element> first = firstChild(projectRoot, single.name());
+        if (first.isEmpty()) {
             return;
         }
-        if (hasRequiredLabelValues(template.get())) {
-            out.getDocumentElement().appendChild(ProjectZkXmlOverlay.copy(template.get(), out, any -> true));
+        if (single.zkAccepts().test(first.get())) {
+            out.getDocumentElement().appendChild(ProjectZkXmlOverlay.copy(first.get(), out, any -> true));
         } else {
-            problems.add(" has a <label-template> without a <component-name> or <component-attribute>,"
-                    + " which ZK requires, so the preview ignores that template");
+            problems.add(" has a <" + single.name() + "> without " + single.requirement()
+                    + ", which ZK requires, so the preview ignores it");
         }
     }
 
