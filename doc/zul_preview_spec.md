@@ -137,7 +137,7 @@ explanatory message with a "Report on GitHub" link (see FR-19).
   project on a JDK 8 SDK (still common for ZK 9.x) would break identically.
   — `resolveJavaExecutable` / `canRunLauncherJar`
 - **FR-11 (sharing)** One helper JVM per server key, shared by every open preview tab that resolves
-  to the same key; kept alive for the whole project session (L-8). The key
+  to the same key; kept alive while an open preview pane uses it (L-8). The key
   (`ZulPreviewServerService.ServerKey`) has three parts:
   - the docroot;
   - the launcher classpath: its entries, and the `signature()`, SHA-256 over each entry's
@@ -153,9 +153,10 @@ explanatory message with a "Report on GitHub" link (see FR-19).
   gets it, and the service starts again; after three starts in all the pane shows an error. A new key with the same docroot and
   the same classpath entries stops the running launcher of the old key, whether the fingerprint or
   only the signature moved (FR-25, L-8).
-- **FR-12 (teardown)** Closing a tab disposes only that editor's resources (browser, listeners,
-  refresh queue) via `Disposer` parenting; the shared server keeps running. Closing the project
-  (`ZulPreviewServerService.dispose()`) kills **every** spawned process — no orphan JVMs.
+- **FR-12 (teardown)** Closing a tab disposes that editor's resources (browser, listeners,
+  refresh queue) via `Disposer` parenting and tells the service that its pane closed; the shared
+  server keeps running while another open pane uses it, and is stopped otherwise (L-8). Closing the
+  project (`ZulPreviewServerService.dispose()`) kills **every** spawned process — no orphan JVMs.
 - **FR-13 (bundling)** The launcher jar is bundled in the plugin **distribution** at
   `<plugin>/lib/zk-preview-launcher.jar` (`prepareSandbox`/`buildPlugin`) and located at runtime
   via the plugin descriptor path. No build tool is invoked at runtime. Note the corollary: the
@@ -455,7 +456,8 @@ a survey of ZK's `ConfigParser`, `Devices` and every library-property reader (ZK
     entries reuses the running launcher and reloads the page, after a build too: a page that named
     a class the build has only now compiled then renders (inferred: `ScopedZkClassLoader` keeps no
     record of a class it did not find). A changed file or classpath entry gives a new key and a new
-    launcher, whose page the pane loads, and stops the launcher of the old key (FR-11, L-8).
+    launcher, whose page the pane loads. The launcher of the old key stops at once when it has the
+    same classpath entries, and otherwise once no open pane uses it (FR-11, L-8).
   - **Which copy applies.** A project usually holds two copies of such a file: the source in a
     resource root and the built copy in the output root. ZK keeps one file per `<config-name>`
     (per `<addon-name>` for `lang-addon.xml`): the one its class loader lists last
@@ -616,27 +618,37 @@ resolved and is kept here only so the ID does not get reused.
   docroot may 404.
 
 ### 4.3 Behavior / lifecycle
-- **L-8 Idle JVMs.** One helper JVM per distinct `(docroot, classpath)` pair stays alive until the
-  project closes (no idle timeout). The exception is a new key for the same docroot and the same
-  classpath entries (FR-11): a changed configuration file (FR-25), or an entry changed on disk -- a
-  build that adds or removes a direct child of an output root (the first `metainfo/` folder, a
-  Rebuild that recreates the root) changes the root's own size and mtime, and a jar can be replaced
-  in place. The launcher of the old key is stopped when a preview asks for the new one. Its port
+- **L-8 Idle JVMs.** A helper JVM stays alive while at least one open preview pane uses it, and is
+  stopped as soon as none does (#144): its last pane closed, moved to another key, or found no ZK
+  jars. There is no grace period, so reopening a tab starts a new JVM. The service records which
+  server a pane uses in the same hold of its lock that finds or registers that server, so no server
+  is stopped between being handed to a pane and being shown; the outcome of an older prepare of the
+  pane, or of a prepare that ends after the pane closed, does not count, and the server it got is
+  stopped if no other pane uses it. A stopped unused launcher's port is announced as below.
+  A new key for the same docroot and the same classpath entries (FR-11) also stops the launcher of
+  the old key while other panes still show it: a changed configuration file (FR-25), or an entry
+  changed on disk -- a build that adds or removes a direct child of an output root (the first
+  `metainfo/` folder, a Rebuild that recreates the root) changes the root's own size and mtime, and
+  a jar can be replaced in place. The launcher of the old key is stopped when a preview asks for the new one. Its port
   then goes out on `PreviewServerStoppedListener.TOPIC`, and every open pane showing that launcher
   prepares again: a jar replaced in place, or a tab opened after the change, would otherwise leave
   other panes on a page whose server is gone.
-  A classpath that gained or lost an entry keeps the old launcher until the project closes: the
-  first build, which creates the output root, or a dependency change. Stopping on the docroot alone
-  would cover those too, but a `.zul` in an excluded folder of the docroot resolves the project's
-  classpath, not its module's, so two such panes would stop each other's launcher on every build
-  (measured: `getModuleForFile` is null for a file in an excluded folder, in a 2023.3 fixture; the
-  docroot then comes from the same `WEB-INF`/`webapp` scan, unbounded).
+  A classpath that gained or lost an entry -- the first build, which creates the output root, or a
+  dependency change -- does not stop the old launcher by itself; it stops once no open pane uses it.
+  Stopping on the docroot alone would also cover those, but a `.zul` in an excluded folder of the
+  docroot resolves the project's classpath, not its module's, so two such panes would stop each
+  other's launcher on every build (measured: `getModuleForFile` is null for a file in an excluded
+  folder, in a 2023.3 fixture; the docroot then comes from the same `WEB-INF`/`webapp` scan,
+  unbounded).
+  Nothing prepares a pane again on a change of the project model alone, so after a dependency change
+  without a build the open pane keeps using the old launcher, and the launcher keeps running, until
+  the next build, a saved configuration file, or the tab is reopened.
 - **L-15 Compiled classes are loaded once per helper JVM.** The `ScopedZkClassLoader` lives as long
   as the process, and the classpath `signature()` hashes each *entry's* own size/mtime — editing a
   `.class` in place does not change its parent directory's mtime, so a rebuild usually neither
   reloads the class nor forces a new helper JVM. A preview open across a rebuild keeps rendering
-  with the classes as of its first render; restarting the IDE (or changing a dependency, which does
-  move the signature) picks them up. Deliberately not fixed by hashing the output tree: a key that
+  with the classes as of its first render; closing every tab that uses the launcher (L-8), restarting
+  the IDE, or changing a dependency, which does move the signature, picks them up. Deliberately not fixed by hashing the output tree: a key that
   moved on every build would start a new launcher, with its JVM spawn and ZK bootstrap, after every
   build, the build before each run included. The `metainfo/zk` configuration files are the exception:
   their content is in the server key (FR-11), and a change stops the old launcher (FR-25), so a
