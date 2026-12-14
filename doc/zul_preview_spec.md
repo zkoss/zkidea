@@ -148,7 +148,9 @@ explanatory message with a "Report on GitHub" link (see FR-19).
     file is absent. A jar's copies are not in it; a changed jar moves the signature instead.
 
   The classpath is read before the service lock is taken (`serverFor`), because `dispose()` takes
-  that lock on the EDT; only the fingerprint is read inside it. A new key with the same docroot and
+  that lock on the EDT; only the fingerprint is read inside it. The key is read again once the
+  launcher process is forked; a launcher whose key changed in between is destroyed before any pane
+  gets it, and the service starts again; after three starts in all the pane shows an error. A new key with the same docroot and
   the same classpath entries stops the running launcher of the old key, whether the fingerprint or
   only the signature moved (FR-25, L-8).
 - **FR-12 (teardown)** Closing a tab disposes only that editor's resources (browser, listeners,

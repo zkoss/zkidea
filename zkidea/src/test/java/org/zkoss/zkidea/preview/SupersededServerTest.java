@@ -7,6 +7,7 @@ import org.junit.jupiter.api.io.TempDir;
 
 import java.io.File;
 import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -26,6 +27,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Supplier;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.fail;
@@ -448,6 +450,111 @@ class SupersededServerTest {
             finishStart.countDown();
             threads.shutdownNow();
         }
+    }
+
+    /**
+     * A build that rewrites a classpath {@code metainfo/zk/zk.xml} while a launcher starts: the launcher
+     * may have read either content, so it must not be kept for the new one, where the re-prepare after
+     * the build would find it and only reload the page.
+     */
+    @Test
+    void aLauncherWhoseClasspathConfigFileChangedWhileItStartedIsNotKept(@TempDir Path classes) throws IOException {
+        List<File> classpath = List.of(classes.toFile());
+        writeClasspathZkXml(classes, "<zk><config-name>a</config-name></zk>");
+        StartRecorder start = new StartRecorder(
+                () -> writeClasspathZkXml(classes, "<zk><config-name>changed</config-name></zk>"));
+
+        ManagedPreviewServer first = service.serverFor(docroot, classpath, start);
+        ManagedPreviewServer next = service.serverFor(docroot, classpath, start);
+
+        assertNotSame(start.firstStarted(), next, "the launcher started before the change must not be reused");
+        verify(start.firstStarted(), times(1)).destroy();
+        assertSame(first, next);
+        assertEquals(2, start.count());
+    }
+
+    /** The same for a jar replaced in place while the launcher starts: only the classpath stamps move. */
+    @Test
+    void aLauncherWhoseJarWasReplacedWhileItStartedIsNotKept(@TempDir Path lib) throws IOException {
+        Path jar = Files.writeString(lib.resolve("zul.jar"), "a");
+        List<File> classpath = List.of(jar.toFile());
+        StartRecorder start = new StartRecorder(() -> Files.writeString(jar, "replaced"));
+
+        ManagedPreviewServer first = service.serverFor(docroot, classpath, start);
+        ManagedPreviewServer next = service.serverFor(docroot, classpath, start);
+
+        assertNotSame(start.firstStarted(), next,
+                "the launcher started before the jar was replaced must not be reused");
+        verify(start.firstStarted(), times(1)).destroy();
+        assertSame(first, next);
+        assertEquals(2, start.count());
+    }
+
+    /** Files that change during every start must not keep the pane starting launchers for ever. */
+    @Test
+    void filesThatChangeDuringEveryStartEndInAFailureAndLeaveNoLauncher() throws IOException {
+        writeZkXml(docroot, "<zk/>");
+        AtomicInteger saves = new AtomicInteger();
+        StartRecorder start = new StartRecorder(
+                () -> writeZkXml(docroot, "<zk><!-- save " + saves.incrementAndGet() + " --></zk>"));
+        start.changeOnEveryStart();
+
+        ManagedPreviewServer server = service.serverFor(docroot, CLASSPATH, start);
+
+        assertTrue(server.portFuture().isCompletedExceptionally(), "the pane must get a failure, not a stale server");
+        assertEquals(ZulPreviewServerService.START_ATTEMPTS, start.count());
+        start.started().forEach(candidate -> verify(candidate, times(1)).destroy());
+    }
+
+    /** A start that changes the launcher's files before it returns, as a build during the fork would. */
+    private static final class StartRecorder implements Supplier<ManagedPreviewServer> {
+
+        private final FileChange change;
+        private final List<ManagedPreviewServer> started = new CopyOnWriteArrayList<>();
+        private boolean changeOnEveryStart;
+
+        StartRecorder(FileChange change) {
+            this.change = change;
+        }
+
+        void changeOnEveryStart() {
+            changeOnEveryStart = true;
+        }
+
+        @Override
+        public ManagedPreviewServer get() {
+            ManagedPreviewServer server = aliveServer().get();
+            if (started.isEmpty() || changeOnEveryStart) {
+                applyChange();
+            }
+            started.add(server);
+            return server;
+        }
+
+        private void applyChange() {
+            try {
+                change.apply();
+            } catch (IOException e) {
+                throw new UncheckedIOException("could not change the launcher's files during a start", e);
+            }
+        }
+
+        ManagedPreviewServer firstStarted() {
+            return started.get(0);
+        }
+
+        List<ManagedPreviewServer> started() {
+            return started;
+        }
+
+        int count() {
+            return started.size();
+        }
+    }
+
+    @FunctionalInterface
+    private interface FileChange {
+        void apply() throws IOException;
     }
 
     /** Waits for another test thread; a timeout lets the caller go on, and its assertions then fail. */

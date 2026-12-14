@@ -82,6 +82,12 @@ public final class ZulPreviewServerService implements Disposable {
      * actual bytecode level and fails if the two drift apart.
      */
     static final JavaSdkVersion MINIMUM_LAUNCHER_SDK = JavaSdkVersion.JDK_17;
+    /**
+     * How many launchers one prepare starts before it gives up because their files keep changing
+     * under them (see {@link #serverFor}); a start returns once the process is forked, so each attempt
+     * is cheap.
+     */
+    static final int START_ATTEMPTS = 3;
 
     private final Project project;
     /**
@@ -182,18 +188,40 @@ public final class ZulPreviewServerService implements Disposable {
      * lock, again after {@code start} returns, so for the classpath stamps that order holds only up
      * to the short gap between that read and the lock.
      *
+     * <p>A start returns once the launcher process is forked, and the launcher reads its files and
+     * classpath afterwards. A launcher whose files or classpath stamps changed between the read before
+     * {@code start} and the read after it is destroyed before it is registered or handed out, so it
+     * can neither stop nor stand in for a server of the new key, and the lookup starts over. After
+     * {@link #START_ATTEMPTS} starts in all the pane gets a failure, and its next prepare (a build, a
+     * saved file) tries again. A change after the second read, while the launcher boots, leaves it
+     * registered under the older key, and the next prepare for the new key replaces it.
+     *
      * <p>After {@link #dispose()} nothing starts, and a server that was starting is destroyed: a
      * prepare still running when the project closed would otherwise leave a launcher JVM that
      * nobody stops.
      */
     ManagedPreviewServer serverFor(Path docroot, List<File> launcherClasspath, Supplier<ManagedPreviewServer> start) {
-        Claim claim = serverWithoutStarting(LauncherInputs.of(docroot, launcherClasspath))
-                .orElseGet(() -> {
-                    ManagedPreviewServer candidate = start.get();
-                    return registerOrDestroy(LauncherInputs.of(docroot, launcherClasspath), candidate);
-                });
+        Claim claim = claimServer(docroot, launcherClasspath, start);
         announceStopped(claim.stoppedPorts());
         return claim.server();
+    }
+
+    /** {@link #serverFor} up to the announcement of the stopped servers. */
+    private Claim claimServer(Path docroot, List<File> launcherClasspath, Supplier<ManagedPreviewServer> start) {
+        for (int attempt = 0; attempt < START_ATTEMPTS; attempt++) {
+            Lookup lookup = serverWithoutStarting(LauncherInputs.of(docroot, launcherClasspath));
+            if (lookup.running().isPresent()) {
+                return lookup.running().get();
+            }
+            ManagedPreviewServer candidate = start.get();
+            Optional<Claim> registered = registerOrDestroy(lookup.filesRead(),
+                    LauncherInputs.of(docroot, launcherClasspath), candidate);
+            if (registered.isPresent()) {
+                return registered.get();
+            }
+        }
+        return Claim.of(ManagedPreviewServer.failed(new IllegalStateException("the configuration files or the"
+                + " classpath of " + docroot + " changed during each of " + START_ATTEMPTS + " launcher starts")));
     }
 
     /** The server a preview gets, and the ports of the servers stopped on the way (see {@link #serverFor}). */
@@ -205,32 +233,47 @@ public final class ZulPreviewServerService implements Disposable {
     }
 
     /**
-     * The live server for the current {@link #configFiles}, or a failure once the project is
-     * closing; empty when a server must start.
+     * The key of the files and classpath a prepare read, and the claim it got without starting a
+     * server: the live server for that key, or a failure once the project is closing.
      */
-    private synchronized Optional<Claim> serverWithoutStarting(LauncherInputs inputs) {
-        if (disposed) {
-            return Optional.of(Claim.of(projectClosing()));
-        }
+    private record Lookup(ServerKey filesRead, Optional<Claim> running) {
+    }
+
+    /**
+     * The live server for the current {@link #configFiles}, or a failure once the project is
+     * closing; no claim when a server must start.
+     */
+    private synchronized Lookup serverWithoutStarting(LauncherInputs inputs) {
         ServerKey key = inputs.readKey();
+        if (disposed) {
+            return new Lookup(key, Optional.of(Claim.of(projectClosing())));
+        }
         ManagedPreviewServer server = serversByKey.get(key);
         if (server == null || !server.isAlive()) {
-            return Optional.empty();
+            return new Lookup(key, Optional.empty());
         }
-        return Optional.of(new Claim(server, stopServersSupersededBy(key)));
+        return new Lookup(key, Optional.of(new Claim(server, stopServersSupersededBy(key))));
     }
 
     /**
      * Registers {@code candidate} for the current {@link #configFiles} and returns it, unless
      * another caller registered a live server for that key while it started, or the project is
-     * closing; then {@code candidate} is destroyed and the winner or a failure is returned.
+     * closing; then {@code candidate} is destroyed and the winner or a failure is returned. Empty,
+     * with {@code candidate} destroyed, when the current key is not {@code filesRead}, the one read
+     * before it started (see {@link #serverFor}).
      */
-    private synchronized Claim registerOrDestroy(LauncherInputs inputs, ManagedPreviewServer candidate) {
+    private synchronized Optional<Claim> registerOrDestroy(ServerKey filesRead, LauncherInputs inputs,
+                                                           ManagedPreviewServer candidate) {
         if (disposed) {
             candidate.destroy();
-            return Claim.of(projectClosing());
+            return Optional.of(Claim.of(projectClosing()));
         }
         ServerKey key = inputs.readKey();
+        boolean changedWhileStarting = !key.equals(filesRead);
+        if (changedWhileStarting) {
+            candidate.destroy();
+            return Optional.empty();
+        }
         ManagedPreviewServer server = serversByKey.get(key);
         if (server != null && server.isAlive()) {
             candidate.destroy();
@@ -238,7 +281,7 @@ public final class ZulPreviewServerService implements Disposable {
             serversByKey.put(key, candidate);
             server = candidate;
         }
-        return new Claim(server, stopServersSupersededBy(key));
+        return Optional.of(new Claim(server, stopServersSupersededBy(key)));
     }
 
     private static ManagedPreviewServer projectClosing() {
