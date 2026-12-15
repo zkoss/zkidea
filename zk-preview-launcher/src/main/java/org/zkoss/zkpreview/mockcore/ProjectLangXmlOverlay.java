@@ -217,10 +217,14 @@ final class ProjectLangXmlOverlay {
         ProjectZkXmlOverlay.children(projectRoot, MESSAGE_LOADER_CLASS).stream()
                 .map(ProjectZkXmlOverlay::text)
                 .filter(ZK_MESSAGE_LOADERS::contains)
-                .forEach(loader -> out.getDocumentElement().appendChild(textElement(out, MESSAGE_LOADER_CLASS, loader)));
+                .forEach(loader -> out.getDocumentElement()
+                        .appendChild(textElement(out, MESSAGE_LOADER_CLASS, loader)));
     }
 
-    /** Each template the project defines, naming the project's class if ZK's own languages name it, else ZK's stock one. */
+    /**
+     * Each template the project defines, naming the project's class if ZK's own languages name it,
+     * else ZK's stock one.
+     */
     private static void appendStockTemplates(Element projectRoot, Document out) {
         for (StockTemplate template : STOCK_TEMPLATES) {
             firstChild(projectRoot, template.element()).ifPresent(project -> {
