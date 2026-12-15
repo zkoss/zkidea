@@ -210,6 +210,10 @@ learn a new test or verification lesson, add it to the matching section.
   concurrent runs reproduced the failure on the first attempt (`xmlWriteErrors=28`, `assertionFails=0`).
   Run Gradle sequentially, or copy the tree for each Gradle run (`rsync --exclude build`). Do not record this
   signature as a gap.
+- **Never run `./gradlew --stop` while other worktrees are active.** All zkidea worktrees share one Gradle
+  user home, so `--stop` ends every session's daemons, including another session's `runIde` and its
+  verification runs. Stop only the processes you started. When a run dies without a test failure, check
+  whether another session stopped the daemons, and rerun before you call it a failure.
 - **Read a file, not console output, when you debug a render.** `testLogging.showStandardStreams` interleaves
   and drops lines, so a trace from one fixture can appear under another. Write each render's HTML or trace to
   a scratch file and read that file. A throwaway probe that renders several fixtures through separate engines
