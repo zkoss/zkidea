@@ -37,7 +37,7 @@ class PreviewStartsOnlyWhenShownTest {
     void creatingThePreviewEditorDoesNotStartTheServer() {
         ZulPreviewFileEditor editor = new ZulPreviewFileEditor(project, file);
 
-        verify(server, never()).preparePreview(any(), any());
+        verify(server, never()).preparePreview(any(), any(), any());
         Disposer.dispose(editor);
     }
 
@@ -49,8 +49,18 @@ class PreviewStartsOnlyWhenShownTest {
         fireShowingChanged(pane);
         fireShowingChanged(pane);
 
-        verify(server, times(1)).preparePreview(any(), any());
+        verify(server, times(1)).preparePreview(any(), any(), any());
         Disposer.dispose(editor);
+    }
+
+    /** #144: the pane tells the service it closed only if it ever asked for a server. */
+    @Test
+    void closingAPreviewThatWasNeverShownDoesNotCreateTheService() {
+        ZulPreviewFileEditor editor = new ZulPreviewFileEditor(project, file);
+
+        Disposer.dispose(editor);
+
+        verify(project, never()).getService(ZulPreviewServerService.class);
     }
 
     /** Simulates the pane becoming visible; headless AWT cannot realize a window, so the event reports a showing source. */

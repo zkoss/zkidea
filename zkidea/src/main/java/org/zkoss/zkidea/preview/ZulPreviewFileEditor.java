@@ -33,6 +33,7 @@ import com.intellij.util.ui.update.MergingUpdateQueue;
 import com.intellij.util.ui.update.Update;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
+import org.zkoss.zkidea.preview.ZulPreviewServerService.PreviewRequest;
 
 import javax.swing.BorderFactory;
 import javax.swing.JComponent;
@@ -71,9 +72,9 @@ import java.util.List;
  * message-bus connection are all registered with {@code this} as their parent
  * {@link com.intellij.openapi.Disposable}, so the platform's
  * {@code Disposer.dispose(this)} (invoked when the tab closes, see
- * {@code FileEditorProvider.disposeEditor}) tears them down automatically. The shared
- * preview server itself is intentionally left running -- see
- * {@link ZulPreviewServerService}'s class-level lifetime-policy comment.
+ * {@code FileEditorProvider.disposeEditor}) tears them down automatically. The preview server is
+ * shared, so the pane only tells the service it has closed; the service stops the server once no
+ * open pane uses it -- see {@link ZulPreviewServerService}'s class-level lifetime-policy comment.
  */
 final class ZulPreviewFileEditor extends UserDataHolderBase implements FileEditor {
 
@@ -101,6 +102,8 @@ final class ZulPreviewFileEditor extends UserDataHolderBase implements FileEdito
      * re-prepare this pane; empty until a target resolves. Kept across a re-prepare whose target did
      * not resolve, so the next change tries again. */
     private volatile List<String> configFiles = List.of();
+    /** This pane to the server service, which stops a launcher once no open pane uses it (#144). */
+    private final PreviewPane pane = new PreviewPane();
     /** Counts prepare requests (EDT only); an outcome from an older request than the newest is dropped. */
     private int prepareGeneration;
     private volatile boolean disposed;
@@ -181,7 +184,8 @@ final class ZulPreviewFileEditor extends UserDataHolderBase implements FileEdito
      */
     private void startPreview() {
         int generation = ++prepareGeneration;
-        ZulPreviewServerService.getInstance(project).preparePreview(file, result -> {
+        PreviewRequest request = new PreviewRequest(pane, generation);
+        ZulPreviewServerService.getInstance(project).preparePreview(file, request, result -> {
             if (!disposed && generation == prepareGeneration) {
                 showResult(result);
             }
@@ -530,5 +534,10 @@ final class ZulPreviewFileEditor extends UserDataHolderBase implements FileEdito
     public void dispose() {
         // See the class Javadoc: child resources are torn down via Disposer parenting.
         disposed = true;
+        // A pane that never prepared has no server to release, and must not create the service (#73).
+        boolean prepared = prepareGeneration > 0;
+        if (prepared && !project.isDisposed()) {
+            ZulPreviewServerService.getInstance(project).release(pane);
+        }
     }
 }

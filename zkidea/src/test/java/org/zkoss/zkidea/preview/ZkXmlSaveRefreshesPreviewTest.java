@@ -264,10 +264,10 @@ public class ZkXmlSaveRefreshesPreviewTest extends BasePlatformTestCase {
         doAnswer(invocation -> {
             String name = ((VirtualFile) invocation.getArgument(0)).getName();
             preparesByFile.get(name).incrementAndGet();
-            ((Consumer<PreviewResult>) invocation.getArgument(1)).accept(PreviewResult
+            ((Consumer<PreviewResult>) invocation.getArgument(2)).accept(PreviewResult
                     .ready(portByFile.get(name), "/" + name).withConfigFiles(List.of("/src/WEB-INF/zk.xml")));
             return null;
-        }).when(service).preparePreview(any(), any());
+        }).when(service).preparePreview(any(), any(), any());
         ServiceContainerUtil.replaceService(getProject(), ZulPreviewServerService.class, service,
                 getTestRootDisposable());
         return preparesByFile;
@@ -340,8 +340,8 @@ public class ZkXmlSaveRefreshesPreviewTest extends BasePlatformTestCase {
     private List<Consumer<PreviewResult>> holdPrepares() {
         ZulPreviewServerService service = mock(ZulPreviewServerService.class);
         List<Consumer<PreviewResult>> pending = new CopyOnWriteArrayList<>();
-        doAnswer(invocation -> pending.add((Consumer<PreviewResult>) invocation.getArgument(1)))
-                .when(service).preparePreview(any(), any());
+        doAnswer(invocation -> pending.add((Consumer<PreviewResult>) invocation.getArgument(2)))
+                .when(service).preparePreview(any(), any(), any());
         ServiceContainerUtil.replaceService(getProject(), ZulPreviewServerService.class, service,
                 getTestRootDisposable());
         return pending;
@@ -379,10 +379,10 @@ public class ZkXmlSaveRefreshesPreviewTest extends BasePlatformTestCase {
         AtomicInteger prepares = new AtomicInteger();
         doAnswer(invocation -> {
             int port = FIRST_PORT + prepares.incrementAndGet();
-            ((Consumer<PreviewResult>) invocation.getArgument(1))
+            ((Consumer<PreviewResult>) invocation.getArgument(2))
                     .accept(PreviewResult.ready(port, "/index.zul").withConfigFiles(configFiles));
             return null;
-        }).when(service).preparePreview(any(), any());
+        }).when(service).preparePreview(any(), any(), any());
         ServiceContainerUtil.replaceService(getProject(), ZulPreviewServerService.class, service,
                 getTestRootDisposable());
         return prepares;
