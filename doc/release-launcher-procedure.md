@@ -308,6 +308,17 @@ ZUL_WRITER_LAUNCHER_JAR="$WORK/zk-preview-launcher-<VER>.jar" \
 > A1 golden page 反而會失敗 —— 「修好了才失敗」。
 > 現在 `BLOCK_ORDER` 已把 `WARNINGS` 改為選配，兩種情況都應該全數通過。
 > 若又看到 A1 因區塊順序失敗，先確認是不是同一類的過期期待，再懷疑真的壞了。
+>
+> **陷阱 3（2.0.0 踩過）**：在剛建立的 worktree 或剛 clone 的工作副本裡，`zulwriter-showcase`
+> 還沒編譯，`--run-controllers` 類的檢查（A4、A10 mode inversion、A25）會因為找不到 composer
+> 而失敗，看起來像 launcher 跑不了 controller。跑套件前先編譯示範專案：
+> ```bash
+> (cd "$SKILL/zulwriter-showcase" && mvn -q compile)
+> ```
+>
+> **陷阱 4（2.0.0 時的狀態）**：Chrome 會回報 ZK 自己的 `Permissions policy violation: unload`，
+> 讓 A1、A3、A10 失敗。agent-skill 的修正 `2c62567` 當時只在 `zk11-support`，從 `main`
+> 開分支跑會看到這 3 項失敗。判斷方法：換回上一版 launcher 跑一次，同樣失敗就不是這次發佈造成的。
 
 ### 步驟 8 — 提交消費者端的改動
 
