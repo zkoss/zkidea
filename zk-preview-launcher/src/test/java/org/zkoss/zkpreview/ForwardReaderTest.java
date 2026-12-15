@@ -36,7 +36,7 @@ class ForwardReaderTest {
     private static final String PRIVATE_FIELDS = "AbstractComponent._auxinf.forwards";
 
     static Stream<Variants.Named> versions() {
-        return Variants.listenerMatrix();
+        return Variants.pinnedReleases();
     }
 
     @ParameterizedTest(name = "forwards are read through the API this ZK offers [{0}]")

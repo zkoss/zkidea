@@ -264,6 +264,12 @@ Known limitations:
 The `jar` task's output name is fixed (`zk-preview-launcher.jar`) because the plugin looks it up by
 name; release assets are versioned *copies* under `build/release/`.
 
+The tests resolve real ZK classpaths with `mvn`. Their jakarta variant is `manual-test/pom.xml` on the
+non-evaluation ZK EE `10.1.0-jakarta`, so it needs credentials for the ZK EE repository
+(`https://maven.zkoss.org/repo/zk/ee`, server id `ZK EE`) in `~/.m2/settings.xml`; without them those
+tests skip. The evaluation build is avoided because it keeps every closed engine's class loader
+reachable: on it, a late full GC on Gradle's default 512m test heap still left 432m live (#142).
+
 ## Releasing
 
 The launcher version equals the IntelliJ plugin's version (`zkidea/build.gradle`): both release assets

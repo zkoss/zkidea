@@ -10,15 +10,21 @@ public final class Variants {
 
     public static Stream<Named> both() {
         return Stream.of(
-                new Named("jakarta (ZK 10.1.0-jakarta)", ZkClasspathResolver::resolveJakarta),
-                new Named("javax (ZK CE 9.6.0.2)", ZkClasspathResolver::resolveJavax));
+                new Named("jakarta (ZK EE " + ZkClasspathResolver.JAKARTA_ZK_VERSION + ")",
+                        ZkClasspathResolver::resolveJakarta),
+                new Named("javax (zk9support's ZK 9.x, else ZK CE 9.6.0.2)", ZkClasspathResolver::resolveJavax));
     }
 
-    /** The three releases ?listeners=json is pinned to: the oldest supported javax, a jakarta, and ZK 11 (javax). */
-    public static Stream<Named> listenerMatrix() {
+    /**
+     * Exact releases, for tests whose claim depends on the ZK version: the oldest supported javax, a
+     * jakarta release that predates ZK-6102 (so its session timers stop only when the session ends),
+     * and ZK 11. The jakarta one is the non-evaluation build: see
+     * {@link ZkClasspathResolver#JAKARTA_ZK_VERSION}.
+     */
+    public static Stream<Named> pinnedReleases() {
         return Stream.of(
                 new Named("ZK 9.6.0.2 javax", () -> ZkClasspathResolver.resolveManualTest("9.6.0.2")),
-                new Named("ZK 10.1.0-jakarta-Eval", () -> ZkClasspathResolver.resolveManualTest("10.1.0-jakarta-Eval")),
+                new Named("ZK " + ZkClasspathResolver.JAKARTA_ZK_VERSION, ZkClasspathResolver::resolveJakarta),
                 new Named("ZK 11.0.0-Beta javax", () -> ZkClasspathResolver.resolveManualTest("11.0.0-Beta")));
     }
 

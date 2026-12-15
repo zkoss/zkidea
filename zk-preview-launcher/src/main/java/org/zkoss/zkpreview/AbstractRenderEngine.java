@@ -83,6 +83,11 @@ public abstract class AbstractRenderEngine implements RenderEngine {
     private final Method listenerCollect;
     /** Shared mock context created by the subclass; downcast back to the adapter type inside the seams. */
     protected final MockServletContextCore servletContext;
+    /** ZK's {@code HttpSessionListener}, kept to end each render's session and, on {@link #close}, the
+     * web app: it is the one that created ZK's {@code WebManager}, so only its {@code contextDestroyed}
+     * destroys the web app ({@code DHtmlLayoutServlet.destroy} leaves a manager it did not create). */
+    private final Object sessionListener;
+    private final Method sessionDestroyedMethod;
     private final Object layoutServlet;
     private final Method layoutServiceMethod;
     private final Object updateServlet;
@@ -106,9 +111,10 @@ public abstract class AbstractRenderEngine implements RenderEngine {
         Thread.currentThread().setContextClassLoader(zkLoader);
         try {
             Class<?> listenerCls = zkLoader.loadClass("org.zkoss.zk.ui.http.HttpSessionListener");
-            Object listener = listenerCls.getConstructor().newInstance();
+            sessionListener = listenerCls.getConstructor().newInstance();
             listenerCls.getMethod("contextInitialized", servletContextEventClass())
-                    .invoke(listener, newServletContextEvent(servletContext));
+                    .invoke(sessionListener, newServletContextEvent(servletContext));
+            sessionDestroyedMethod = listenerCls.getMethod("sessionDestroyed", httpSessionEventClass());
 
             Class<?> layoutCls = zkLoader.loadClass("org.zkoss.zk.ui.http.DHtmlLayoutServlet");
             layoutServlet = layoutCls.getConstructor().newInstance();
@@ -228,11 +234,11 @@ public abstract class AbstractRenderEngine implements RenderEngine {
      */
     private RenderResult renderOnce(RenderRequest request, boolean isolated) {
         String zulPath = request.zulPath();
+        MockHttpServletRequestCore req = createRequest(zulPath, null, "GET");
         ClassLoader prev = Thread.currentThread().getContextClassLoader();
         Thread.currentThread().setContextClassLoader(zkLoader);
         try {
             isolationScopeSet.invoke(null, isolated);
-            MockHttpServletRequestCore req = createRequest(zulPath, null, "GET");
             // P2-8: the only call site of setHeader in the whole launcher -- the mock has always
             // had the setter and nothing ever called it, so ZK saw a request with no headers at
             // all. Applied here, after the subclass built the request and before service(), so
@@ -248,6 +254,7 @@ public abstract class AbstractRenderEngine implements RenderEngine {
         } catch (Exception e) {
             return RenderResult.failure(ErrorMapper.map(zulPath, e));
         } finally {
+            endSession(req);
             try {
                 isolationScopeClear.invoke(null);
             } catch (ReflectiveOperationException ignored) {
@@ -255,6 +262,21 @@ public abstract class AbstractRenderEngine implements RenderEngine {
                 // render on this thread sets it again before reading it.
             }
             Thread.currentThread().setContextClassLoader(prev);
+        }
+    }
+
+    /**
+     * Ends a render's session the way a container ends an expired one (#142): ZK's session listener
+     * drops the session's desktops and stops its desktop cache, which in ZK 10 and later runs a
+     * non-daemon {@code Timer} thread per session. Without it every render leaves one such thread
+     * running for the life of the process.
+     */
+    private void endSession(MockHttpServletRequestCore req) {
+        try {
+            sessionDestroyedMethod.invoke(sessionListener, newHttpSessionEvent(req));
+        } catch (ReflectiveOperationException e) {
+            System.err.println("[zk-preview] failed to end the session of " + req.getServletPath() + ": "
+                    + (e.getCause() != null ? e.getCause() : e));
         }
     }
 
@@ -624,9 +646,34 @@ public abstract class AbstractRenderEngine implements RenderEngine {
         return "{\"rid\":0,\"rs\":[]}".getBytes(StandardCharsets.UTF_8);
     }
 
+    /**
+     * Stops the web app the way a container undeploys one -- the servlets' {@code destroy}, then the
+     * listener's {@code contextDestroyed} -- before closing the class loader, so ZK releases what it
+     * holds for the web app (#142); since ZK-6102 (10.3.1, 11) that includes the timers of sessions
+     * still open, such as a render whose controllers never returned.
+     */
     @Override
     public void close() throws java.io.IOException {
-        zkLoader.close();
+        try {
+            stopWebApp();
+        } finally {
+            zkLoader.close();
+        }
+    }
+
+    private void stopWebApp() {
+        ClassLoader prev = Thread.currentThread().getContextClassLoader();
+        Thread.currentThread().setContextClassLoader(zkLoader);
+        try {
+            updateServlet.getClass().getMethod("destroy").invoke(updateServlet);
+            layoutServlet.getClass().getMethod("destroy").invoke(layoutServlet);
+            sessionListener.getClass().getMethod("contextDestroyed", servletContextEventClass())
+                    .invoke(sessionListener, newServletContextEvent(servletContext));
+        } catch (ReflectiveOperationException e) {
+            throw new IllegalStateException("Failed to stop the ZK mock webapp", e);
+        } finally {
+            Thread.currentThread().setContextClassLoader(prev);
+        }
     }
 
     // --- servlet-namespace seams (filled by the jakarta/javax subclasses) ---
@@ -639,6 +686,12 @@ public abstract class AbstractRenderEngine implements RenderEngine {
 
     /** {@code new ServletContextEvent(ctx)} of this namespace. */
     protected abstract Object newServletContextEvent(MockServletContextCore ctx);
+
+    /** {@code HttpSessionEvent.class} of this namespace, for the {@code sessionDestroyed} lookup. */
+    protected abstract Class<?> httpSessionEventClass();
+
+    /** {@code new HttpSessionEvent(session)} of this namespace, for the session {@code req} was built over. */
+    protected abstract Object newHttpSessionEvent(MockHttpServletRequestCore req);
 
     /** {@code ServletConfig.class} of this namespace, for the {@code Servlet.init} lookup. */
     protected abstract Class<?> servletConfigClass();

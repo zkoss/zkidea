@@ -40,8 +40,8 @@ learn a new test or verification lesson, add it to the matching section.
   (`value:'CP\-ONLY FRAGMENT CONTENT'`), while ZK 9.6 (javax) does not. Keep markers alphanumeric, or
   normalize `\-` to `-` before matching.
 - **Measure a marker on the classpath the test resolves, and keep a control render in the test.**
-  Launcher tests run on `Variants`, which resolve EE classpaths (`zk9support` 9.6.6 and the
-  `manual-test` 10.1.0-jakarta-Eval). A marker measured on CE classpaths did not carry over. On EE, an
+  Launcher tests run on `Variants`, which resolve EE classpaths (`zk9support` 9.6.6, and `manual-test`'s
+  pom on the non-evaluation 10.1.0-jakarta). A marker measured on CE classpaths did not carry over. On EE, an
   `<hbox>` renders `cssflex:false` by itself, so `org.zkoss.zul.css.flex=false` is not visible there.
   `<disable-theme-uri>~./zul/css/zk.wcs</disable-theme-uri>` fails an EE render with an
   `IndexOutOfBoundsException` from zkmax's `TabletThemeURIHandler`; Jetty fails the same page the same way.
@@ -82,8 +82,15 @@ learn a new test or verification lesson, add it to the matching section.
   class lives in another classloader.
 - **Pin the ZK release when the claim names one.** `Variants.both()` takes whatever 9.x
   `zk9support` resolves (9.6.6 EE here), not 9.6.0.2. A test that must cover exact releases uses
-  `ZkClasspathResolver.resolveManualTest(version)` (`Variants.listenerMatrix()`), which overrides
+  `ZkClasspathResolver.resolveManualTest(version)` (`Variants.pinnedReleases()`), which overrides
   `zk.version` in `manual-test/pom.xml`.
+- **Build in-process engines on non-evaluation ZK EE jars.** The evaluation jars (`-Eval`) start a
+  licence-quota `Timer` and a shutdown hook per engine that nothing stops, so every closed engine keeps
+  its class loader. With `manual-test`'s 10.1.0-jakarta-Eval as the jakarta variant, a mid-run heap
+  dump held 129 such loaders, and a late full GC on the default 512m heap still left 432m live (#142). `ZkClasspathResolver.resolveJakarta()`
+  therefore overrides `zk.version` to the non-evaluation build, which needs the ZK EE repository's
+  credentials. Keep an evaluation build only where the claim is about it, in a child process
+  (`CommandLineProcessTest`, #139).
 - **"Rendered HTML unchanged" needs a measured noise floor.** Two renders of the same page with the
   same jar differ in the desktop id (`dt:'…'`) and the four-character component-uuid prefix. Diff
   baseline against baseline first, normalize exactly what differs there, then diff baseline against

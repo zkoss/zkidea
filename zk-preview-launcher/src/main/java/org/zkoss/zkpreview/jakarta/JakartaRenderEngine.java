@@ -4,6 +4,7 @@ import jakarta.servlet.ServletConfig;
 import jakarta.servlet.ServletContextEvent;
 import jakarta.servlet.ServletRequest;
 import jakarta.servlet.ServletResponse;
+import jakarta.servlet.http.HttpSessionEvent;
 
 import org.zkoss.zkpreview.AbstractRenderEngine;
 import org.zkoss.zkpreview.ControllerPolicy;
@@ -55,6 +56,16 @@ public class JakartaRenderEngine extends AbstractRenderEngine {
     @Override
     protected Object newServletContextEvent(MockServletContextCore ctx) {
         return new ServletContextEvent((MockServletContext) ctx);
+    }
+
+    @Override
+    protected Class<?> httpSessionEventClass() {
+        return HttpSessionEvent.class;
+    }
+
+    @Override
+    protected Object newHttpSessionEvent(MockHttpServletRequestCore req) {
+        return new HttpSessionEvent(((MockHttpServletRequest) req).getSession());
     }
 
     @Override
