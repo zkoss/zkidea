@@ -268,6 +268,40 @@ explanatory message with a "Report on GitHub" link (see FR-19).
 - **FR-18 (session per render)** Each `renderZul`/`resource` call gets a fresh `MockHttpSession`,
   so ZK desktops do not accumulate in one session for the JVM's life and separate preview tabs do
   not share a session.
+- **FR-29 (render outcome as JSON — *proposed, not implemented*)** `GET *.zul?error=json` renders the
+  page exactly as `GET *.zul` does (same mode, `--controller-timeout` budget and isolated retry) and
+  answers with the outcome instead of the markup: the body is `RenderResult.toJson()` unchanged
+  (`SUCCESS`, `REDIRECTED`, `NOT_SERVED` with its `httpStatus`, or `FAILURE` with the structured
+  error, the same body `?listeners=json` sends for a failed render), with status `200`, `200`, the
+  not-served status, and `500` respectively. The redirect target stays off the body, as
+  `toJson()` already decides, and travels on the `X-ZK-Preview-Redirect` header as for the page.
+  Any other `error=` value is `400`, like an unknown `listeners=` format. The
+  `X-ZK-Preview-Controllers` headers are set as on the page. Why: a caller without a browser, or one that only wants to know whether a
+  page renders, currently has to parse `ErrorPageRenderer`'s HTML by its CSS classes (zul-writer's
+  `preview-zul.py` does), a contract nobody promised. The branch structure is
+  `PreviewHttpServer.handleListenerListing`'s.
+- **FR-30 (`@Wire` listing — *proposed, not implemented*)** `GET *.zul?wires=json` renders the page
+  as `?listeners=json` does and lists, for every composer that extends ZK's `SelectorComposer` and is
+  applied on the page, each `@Wire` field and setter: its name, declared type, the selector, and the
+  components it matches (`idPath`, `treePath`, `tag`). The rules mirror ZK's
+  `Selectors.wireVariables`:
+  - a non-empty `@Wire` value is a selector, matched with ZK's own `Selectors.find` from the applied
+    component, as `ComposerListeners` already does for `@Listen` (S4);
+  - an empty value wires the fellow whose id is the field name (or the setter's property name);
+  - for a single-valued target, ZK injects the **first match that is an instance of the declared
+    type** and otherwise injects `null` without any error (`Selectors.injectComponent`). That silent
+    `null` is what the listing exists to expose.
+  Two warnings: `wireMatchesNothing` (the selector or fellow name matches no component) and
+  `wireTypeMismatch` (components match, none is an instance of the declared type, so the field ends
+  up `null`). A declared type from ZK or the JDK is loaded to decide; a project type is decided from
+  its class files' superclass chain; anything still unknown is reported as `undetermined`, never
+  guessed. Composer classes are read as class files, never loaded, as for listeners; this needs
+  `ClassFactsReader` to collect field facts (name, descriptor, annotations), which it does not today.
+  Out of scope for v1: arrays and collections (reported with their matches, no type warning),
+  `Selectors.wireComponents` called from a ViewModel, and `GenericForwardComposer`'s auto-wiring.
+  Why: a misspelled or mistyped `@Wire` field fails silently as a later `NullPointerException`. In
+  zul-writer's evaluation run R3, an agent found one only by re-reading its composer; neither the
+  validator nor a render reports it.
 - **FR-31 (ZUL line of a runtime render failure, #155)** When a render fails while ZK is creating a
   component and the exception message names no position, the structured error names the ZUL file
   and line of the element being created:
