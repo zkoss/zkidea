@@ -448,20 +448,38 @@ a survey of ZK's `ConfigParser`, `Devices` and every library-property reader (ZK
     `<label-template>` and `<dynamic-tag>`, which name no class (`parseDynamicTag` reads only the
     tag's `<component-name>` and `<reserved-attribute>`s; same method in the 8.0.5, 9.6.6 and
     10.1.0 sources). The classes ZK creates or loads while it loads the
-    language are replaced by the ones ZK's own zul and zhtml languages name, so the language, its
+    language are replaced by the ones ZK's own languages name, so the language, its
     components and its templates still work: `<renderer-class>` by `org.zkoss.zul.impl.PageRenderer`
     (zul jar), and a `<macro-template>`, `<native-template>` or `<shadow-template>`, if the file has
     one, by one naming `org.zkoss.zk.ui.HtmlMacroComponent`, `HtmlNativeComponent` or
     `HtmlShadowElement` (zk jar; all four classes checked with `unzip -l` in the 8.0.5, 9.6.0.2,
-    9.6.2, 10.1.0 and 10.1.0-jakarta jars). Without the macro template a `<macro-uri>` component
+    9.6.2, 10.1.0 and 10.1.0-jakarta jars). The exception is a class that exactly equals one ZK's
+    own `lang.xml` files name, which is kept: the renderers `org.zkoss.zul.impl.PageRenderer`,
+    `org.zkoss.zhtml.impl.PageRenderer` and `org.zkoss.zml.impl.PageRenderer`, the message loader
+    `org.zkoss.zul.impl.ZulMessageLoader`, the macro and native classes `HtmlMacroComponent`,
+    `org.zkoss.zml.XmlMacroComponent`, `HtmlNativeComponent` and `org.zkoss.zml.XmlNativeComponent`,
+    and the shadow class `HtmlShadowElement` (a fixed list, not "any `org.zkoss.*` class"; the
+    zul, zhtml, `org.zkoss.zk.ui` and `org.zkoss.zul.impl` ones checked with `unzip -l` in the
+    8.0.5, 9.6.0.2, 9.6.2, 10.1.0 and 10.1.0-jakarta jars, the `org.zkoss.zml` ones only in the
+    10.1.0 zml jar, the only zml jar of those releases available locally). Why: a project that
+    copies one of ZK's own languages (e.g. zul's `xul/html` `lang.xml`) replaces it, because ZK keeps
+    the later loaded of two languages with one name (`LanguageDefinition`, "Replicated language
+    ... overriden"), and the plugin puts the project directories last on the launcher classpath;
+    with the stock renderer and no message loader the copy would drop `msgzul` from `zul.lang.wpd`
+    (measured with a copy of the zul lang.xml and the project directory last: 1498 bytes of
+    `zul.lang.wpd` without the exact-match rule, 4825 with `msgzul`), and a copy of zhtml's or zml's language would get zul's renderer or the Html*
+    templates. The `xml` device exists only when the zml jar (ZK EE) is on the classpath: without
+    it a project `lang.xml` for `<device-type>xml</device-type>` stops the launcher at startup with
+    `DeviceNotFoundException: xml not found.`, as the project's own app does without zml, so
+    the launcher passes such a file through. Without the macro template a `<macro-uri>` component
     stops ZK's bootstrap ("Macro not supported"), and without the native template a page in the
     language fails on `xmlns:n="native"`. A `<version>` keeps only its `<zk-version>`:
     `ConfigParser.checkVersion` compares it before it reads `version-class` and needs no class, so ZK
     still skips a language that needs a newer ZK; the `version-uid` check is lost, since it needs
     the class initialised. So a stale `lang.xml` whose `version-uid` no longer matches its
     `version-class`'s `UID`, which the project's own app skips ("version not matched"), is loaded
-    in the preview, and its language and components exist there. Dropped as in an add-on:
-    `<message-loader-class>`, `version-class`, `<system-property>`, `treebuilder-class` (ZK then
+    in the preview, and its language and components exist there. Dropped as in an add-on
+    (except the kept classes above): `<message-loader-class>`, `version-class`, `<system-property>`, `treebuilder-class` (ZK then
     uses its default tree builder) and the processing instructions. Unlike an add-on, a `lang.xml` ZK refuses stops the launcher
     (`DefinitionLoaders.load0` rethrows), so a file without a non-empty `<language-name>`,
     `<device-type>`, `<namespace>` or `<renderer-class>`, or without at least one non-empty
