@@ -241,6 +241,26 @@ class ListenerListingTest {
         }
     }
 
+    // #150: ZK's Path.getPath throws "ID required" when an ID space owner above the component has
+    // no id, as a plain <window> does. Such a component is listed by its tree path instead, and the
+    // rest of the page is still listed.
+    @ParameterizedTest(name = "a component in an id-less ID space is listed by tree path [{0}]")
+    @MethodSource("versions")
+    void componentInIdlessIdSpaceIsListedByTreePath(Variants.Named version) throws Exception {
+        try (RenderEngine engine = engine(version, null, ControllerPolicy.fromProcessDefault())) {
+            JsonObject listing = listing(engine, "/listeners/listeners-idless-owner.zul");
+
+            assertEquals(0, listing.getAsJsonArray("undetermined").size(), () -> "listing: " + listing);
+            JsonObject export = componentWithId(listing, "export");
+            assertFalse(export.has("idPath"), () -> "no id path without the owner's id: " + export);
+            assertEquals("/window[0]/hlayout[0]/button[0]", export.get("treePath").getAsString());
+            assertEquals(1, export.getAsJsonArray("listeners").size(), () -> "listing: " + listing);
+            JsonObject ok = componentWithId(listing, "ok");
+            String target = ok.getAsJsonArray("listeners").get(0).getAsJsonObject().get("target").getAsString();
+            assertEquals("/window[0].onSubmit", target, () -> "listing: " + listing);
+        }
+    }
+
     // ------------------------------------------------------------------------------- helpers
 
     private static RenderEngine engine(Variants.Named version, ForbiddenLoadTracker tracker,
@@ -270,6 +290,17 @@ class ListenerListingTest {
     private static void assertListingEquals(String expectedFile, JsonObject actual) throws Exception {
         JsonElement expected = JsonParser.parseString(Files.readString(EXPECTED.resolve(expectedFile)));
         assertEquals(expected, actual, () -> "expected " + expectedFile + "\n  but got: " + actual);
+    }
+
+    /** The listed component whose {@code id} is {@code id}. */
+    private static JsonObject componentWithId(JsonObject listing, String id) {
+        for (JsonElement component : listing.getAsJsonArray("components")) {
+            JsonObject c = component.getAsJsonObject();
+            if (c.has("id") && id.equals(c.get("id").getAsString())) {
+                return c;
+            }
+        }
+        return fail("no component with id " + id + " in " + listing);
     }
 
     /** The handler of the only listener on the component at {@code idPath}. */

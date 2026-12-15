@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- ListenerListingTest (#150): components with ids inside an ID space owner that has none. -->
+<zk>
+    <window title="No id">
+        <hlayout>
+            <button id="export" label="Export" onClick='Clients.showNotification("export")'/>
+            <button id="ok" label="OK" forward="onClick=onSubmit"/>
+        </hlayout>
+    </window>
+</zk>

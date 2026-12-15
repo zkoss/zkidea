@@ -200,7 +200,7 @@ omitted rather than `null`.
 | Component field | Meaning |
 |---|---|
 | `tag` | ZUL tag name |
-| `id`, `idPath` | only when the component has an id; `idPath` is ZK's `Path.getPath` (`/orderWin/save`) |
+| `id`, `idPath` | `id` only when the component has an id. `idPath` is ZK's `Path.getPath` (`/orderWin/save`), and only when every ID space owner above the component has an id too; inside a `<window>` without one, use `treePath` |
 | `treePath` | always: tag and **0-based index among all component children** per level, from the page root (`button[1]` is the second child, not the second button). `<zk>`, `<attribute>`, `<template>` and other non-components are not counted. |
 | `line` | the ZUL line the start tag **ends** on; present only when ZK recorded one, i.e. on a component that also carries a binding annotation |
 
