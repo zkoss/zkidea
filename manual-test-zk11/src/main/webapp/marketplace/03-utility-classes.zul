@@ -1,0 +1,6 @@
+<zk xmlns="http://www.zkoss.org/2005/zul">
+    <div sclass="z-p-">
+        <label value="Name"/>
+        <textbox hflex="1"/>
+    </div>
+</zk>

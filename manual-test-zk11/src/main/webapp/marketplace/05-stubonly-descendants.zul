@@ -1,0 +1,7 @@
+<zk xmlns="http://www.zkoss.org/2005/zul">
+    <div stubonlyDescendants="label, lable, sep">
+        <label value="Quarterly report"/>
+        <separator/>
+        <label value="Read-only summary"/>
+    </div>
+</zk>

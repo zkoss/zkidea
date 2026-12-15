@@ -1,3 +1,4 @@
 # Tools
 
 - `custom-attributes/generate_catalog.py` — regenerates `zkidea/src/main/resources/org/zkoss/zkidea/completion/custom-attributes.json` (the `<custom-attributes>` completion list, issue #65) from a local zkdoc checkout: `python3 tool/custom-attributes/generate_catalog.py <zkdoc> > zkidea/src/main/resources/org/zkoss/zkidea/completion/custom-attributes.json`. Run it after the Configuration Reference changes and commit the script and the JSON together; the build never needs zkdoc.
+- `marketplace/compose-screenshot.sh` — frames a 2400×1184 IDE capture with the title band of the Marketplace screenshots and writes the 2400×1520 PNG plus a 325 px thumbnail: `tool/marketplace/compose-screenshot.sh <shot.png> "<title>" "<subtitle>" <out.png>`. It needs Google Chrome and refuses a title over 32 or a subtitle over 70 characters. The rules it follows are in `doc/marketplace-screenshot-standard.md`.

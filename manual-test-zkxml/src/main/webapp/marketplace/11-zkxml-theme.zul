@@ -1,0 +1,24 @@
+<zk xmlns="http://www.zkoss.org/2005/zul">
+    <window title="New Order" border="normal" width="440px">
+        <grid>
+            <columns>
+                <column align="right" hflex="min"/>
+                <column/>
+            </columns>
+            <rows>
+                <row>Customer <textbox hflex="1" value="Acme Corp."/></row>
+                <row>Ship by <datebox hflex="1"/></row>
+                <row>Priority
+                    <radiogroup>
+                        <radio label="Normal" checked="true"/>
+                        <radio label="Rush"/>
+                    </radiogroup>
+                </row>
+            </rows>
+        </grid>
+        <hlayout style="margin-top: 12px">
+            <button label="Place order"/>
+            <button label="Cancel"/>
+        </hlayout>
+    </window>
+</zk>

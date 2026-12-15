@@ -1,0 +1,12 @@
+<zk xmlns="http://www.zkoss.org/2005/zul">
+    <window title="Team" border="normal" width="520px">
+        <vlayout spacing="12px">
+            <label value="This module uses ZK 10"/>
+            <carousel>
+                <carouselitem>
+                    <image src="/img/slide1.png"/>
+                </carouselitem>
+            </carousel>
+        </vlayout>
+    </window>
+</zk>

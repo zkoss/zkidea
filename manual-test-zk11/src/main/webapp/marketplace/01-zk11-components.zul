@@ -1,0 +1,13 @@
+<zk xmlns="http://www.zkoss.org/2005/zul">
+    <window title="Team" border="normal" width="520px">
+        <vlayout spacing="12px">
+            <c
+            <hlayout>
+                <avatar label="Ada Lovelace"/>
+                <badge value="3">
+                    <button label="Inbox"/>
+                </badge>
+            </hlayout>
+        </vlayout>
+    </window>
+</zk>

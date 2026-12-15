@@ -1,0 +1,6 @@
+/* Brand overrides for the ZK theme */
+:root {
+    --zk-container-background: #f7f9fc;
+    --zk-input-disable-color: #9aa5b1;
+    --zk-button-border-radius: 6px;
+}

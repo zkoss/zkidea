@@ -27,8 +27,8 @@ zkidea 在 JetBrains Marketplace 的輪播圖（Media）都依這份標準製作
 | 標題條 | 放在頂部，高 336 px（22%），背景用 ZK 品牌藍的深色版。白字對背景的對比至少 4.5:1，製作時用腳本量 |
 | 標題 | 英文，Inter SemiBold 104 px，**一行，最多 32 個字元**，只講使用者得到什麼（例如 "See every event listener"），不放 issue 編號 |
 | 副標 | 英文，Inter Regular 52 px，一行，最多 70 個字元。說明怎麼觸發或補充限制；它只在網頁和文件裡讀得到，所以不能承載主要訊息 |
-| 截圖區 | 下方 2400×1184，來自 Retina 螢幕的 2 倍截圖，也就是 1200×592 pt 的 IDE 區域，直接貼上、不縮放 |
-| 焦點 | 每張只講一個功能。焦點元素（彈出框、gutter、提示框、預覽）至少佔截圖區面積的三成，放在上半部 |
+| 截圖區 | 下方 2400×1184，來自 Retina 螢幕的 2 倍截圖，也就是 1200×592 pt 的 IDE 區域，直接貼上、不縮放。放大靠 IDE 的 Zoom IDE，不靠放大圖片，文字才會清晰 |
+| 焦點 | 每張只講一個功能。裁切框住焦點元素（彈出框、gutter、提示框、預覽）和它所在的那一行，前後最多各留兩行；不需要整個檔案，也不留大片空白的編輯區。焦點元素至少佔截圖區面積的三成 |
 | 標示 | 不加箭頭、光暈、漸層或外框。需要強調時，靠裁切和 IDE 本身的選取或高亮狀態 |
 | 檔名 | `marketplace-NN-<feature>.png`，`NN` 是輪播順序 |
 
@@ -39,11 +39,13 @@ zkidea 在 JetBrains Marketplace 的輪播圖（Media）都依這份標準製作
 | IDE | Hawk 日常使用的 IntelliJ IDEA 2024.3.7（243.28141.18），裝 `zkidea-2.0.0.zip` | 比 runIde 用的 2023.3 新，也是使用者實際看到的樣子 |
 | 主題 | 2024.3 新 UI 的預設 **Dark** 主題 | JetBrains 建議用預設主題；也跟現有 hero 一致 |
 | 螢幕 | 內建 Retina 螢幕（3024×1964），IDE 視窗固定大小與位置 | 取得 2 倍解析度 |
-| 編輯器字型 | JetBrains Mono 16 pt | 程式碼在網頁上要讀得到 |
+| 縮放與字型 | Zoom IDE 150%（`other.xml` 的 `NotRoamableUiSettings` › `ideScale` = 1.5），編輯器字型 JetBrains Mono 14 pt | 2026-12-15 實測：175% 時補全清單比截圖區還高；150% 剛好放得下 |
 | 畫面整理 | 收起 Project tool window、關閉通知氣泡，只開一個編輯器分頁；不出現使用者名稱、絕對路徑或 Git 分支 | JetBrains 不允許截圖出現個人資訊 |
+| AI 補全 | 拍攝期間停用 GitHub Copilot、Full Line completion、AI Assistant 等會插入灰色建議程式碼的外掛，拍完恢復 | 建議程式碼看起來像 ZK 外掛的功能，會誤導 |
+| 游標定位 | 用 `idea --line L --column C <file>` 開檔；`--column` 從 0 起算 | 2026-12-15 實測 |
 | 示範專案 | ZK 10 功能用 `manual-test`；ZK 11 功能用 `manual-test-zk11`。拍攝專用的檔案放在 `preview/` 或新的 `marketplace/` 目錄，完成後要確認 fixture 已還原 | 畫面內容是真的程式碼，不是修圖 |
 | 操作 | AppleScript 全自動：用 `unix id` 指定 IDE 程序、以選單項目為主，在每批按鍵前重新把視窗切到前景。拍攝期間 Hawk 不使用電腦 | 先前曾有按鍵打到別的程式 |
-| 合成 | 截圖區和標題條用 HTML 排版，再用 headless Chrome 輸出 PNG | 字型和尺寸可以精確控制 |
+| 合成 | `tool/marketplace/compose-screenshot.sh`：截圖區和標題條用 HTML 排版，再用 headless Chrome 輸出 PNG 和 325 px 縮圖 | 字型和尺寸可以精確控制 |
 
 ## 4. 驗收
 
@@ -59,6 +61,8 @@ zkidea 在 JetBrains Marketplace 的輪播圖（Media）都依這份標準製作
 縮圖並排成一張總覽表，交給 Hawk 判斷。
 
 ## 5. 拍攝清單（2.0.0，11 張，依 change notes 順序）
+
+成品在 [doc/marketplace/](marketplace/)。示範頁在 `manual-test-zk11/src/main/webapp/marketplace/`、`manual-test/src/main/webapp/marketplace/` 和 `manual-test-zkxml/src/main/webapp/marketplace/`，檔名開頭的數字就是這裡的編號。
 
 | # | 功能 | 標題（草稿） | 畫面 |
 |---|---|---|---|

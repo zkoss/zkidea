@@ -1,0 +1,9 @@
+<zk xmlns="http://www.zkoss.org/2005/zul">
+    <grid width="520px">
+        <custom-attributes />
+        <columns>
+            <column label="Product"/>
+            <column label="Qty"/>
+        </columns>
+    </grid>
+</zk>

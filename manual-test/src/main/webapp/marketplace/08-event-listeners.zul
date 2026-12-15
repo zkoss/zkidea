@@ -1,0 +1,11 @@
+<zk xmlns="http://www.zkoss.org/2005/zul">
+    <window id="checkout" title="Checkout" border="normal" width="520px"
+            apply="com.example.plugin.test.marketplace.CheckoutComposer">
+        <hlayout>
+            <textbox id="coupon" placeholder="Coupon"/>
+            <button id="pay" label="Pay"
+                    onClick='Clients.showNotification("Processing")'/>
+            <button id="cancel" label="Cancel" forward="onClick=checkout.onCancel"/>
+        </hlayout>
+    </window>
+</zk>

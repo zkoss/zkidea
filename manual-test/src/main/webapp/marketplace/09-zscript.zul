@@ -1,0 +1,8 @@
+<window id="orderWin" title="Order" border="normal" width="520px">
+    <hlayout>
+        <textbox id="keyword" placeholder="Search"/>
+        <button id="search" label="Search"
+                onClick=""/>
+    </hlayout>
+    <listbox id="results" rows="4"/>
+</window>

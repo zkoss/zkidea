@@ -1,0 +1,4 @@
+<zk xmlns="http://www.zkoss.org/2005/zul">
+    <textbox ctrlKeys="^k#pageup"/>
+    <textbox ctrlKeys="^s#f"/>
+</zk>

@@ -1,0 +1,7 @@
+<zk xmlns="http://www.zkoss.org/2005/zul">
+    <window title="Customer" border="normal"
+            viewModel="@id('vm') @init(arg.viewModel)">
+        <!-- @init('com.example.crm.CustomerViewModel') -->
+        <textbox value="@bind(vm.)"/>
+    </window>
+</zk>
