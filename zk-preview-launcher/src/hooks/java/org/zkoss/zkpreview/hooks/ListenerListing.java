@@ -1,12 +1,13 @@
 package org.zkoss.zkpreview.hooks;
 
 import org.zkoss.zk.ui.Component;
-import org.zkoss.zk.ui.Path;
+import org.zkoss.zk.ui.IdSpace;
 
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 
 /**
  * The listing being collected: one entry per component in document order, each with its
@@ -64,7 +65,7 @@ final class ListenerListing {
         entry.put("tag", tagOf(comp));
         if (hasId(comp)) {
             entry.put("id", comp.getId());
-            entry.put("idPath", Path.getPath(comp));
+            idPath(comp).ifPresent(path -> entry.put("idPath", path));
         }
         entry.put("treePath", treePath);
         if (line > 0) {
@@ -105,7 +106,7 @@ final class ListenerListing {
         if (entry != null) {
             return (String) entry.getOrDefault("idPath", entry.get("treePath"));
         }
-        return hasId(comp) ? Path.getPath(comp) : tagOf(comp);
+        return idPath(comp).orElse(tagOf(comp));
     }
 
     /** The ZUL tag name of a component; its class's simple name when it has no definition. */
@@ -130,6 +131,31 @@ final class ListenerListing {
         listing.put("undetermined", undetermined);
         listing.put("warnings", warnings);
         return JsonWriter.write(listing);
+    }
+
+    /**
+     * The component's id path as ZK's {@code Path.getPath} spells it, or empty when the component or
+     * an ID space owner on the way up has no id: {@code Path.getPath} throws "ID required" there,
+     * and a plain {@code <window>} without an id is common (#150). Same walk as ZK 10's.
+     */
+    static Optional<String> idPath(Component comp) {
+        StringBuilder path = new StringBuilder();
+        Component current = comp;
+        while (true) {
+            if (!hasId(current)) {
+                return Optional.empty();
+            }
+            path.insert(0, '/' + current.getId());
+            IdSpace owner = current.getSpaceOwner();
+            if (owner == current) {
+                Component parent = current.getParent();
+                owner = parent == null ? null : parent.getSpaceOwner();
+            }
+            if (!(owner instanceof Component)) {
+                return Optional.of(path.toString());
+            }
+            current = (Component) owner;
+        }
     }
 
     private static boolean hasId(Component comp) {
