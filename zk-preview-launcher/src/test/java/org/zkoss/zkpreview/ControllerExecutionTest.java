@@ -125,6 +125,24 @@ class ControllerExecutionTest {
         }
     }
 
+    // G9: the isolated retry discards the stack, so the failure line is the only place the
+    // throwing line can reach the reader.
+    @ParameterizedTest(name = "a throwing project controller is reported with its file and line [{0}]")
+    @MethodSource("variants")
+    void throwingProjectControllerIsReportedWithItsFileAndLine(Variants.Named variant) throws Exception {
+        ZkClasspathResolver.Resolution res = variant.resolve();
+        Assumptions.assumeTrue(res.jars != null, "skip: " + res.skipReason);
+
+        try (RenderEngine engine = controllersOn(res.jars, 30)) {
+            RenderResult r = engine.renderZul("/controllers-failing-project.zul");
+            assertEquals(ControllerOutcome.FAILED, r.getControllers(), () -> describe(r));
+            String failure = r.getControllerFailure();
+            assertTrue(failure.matches("java\\.lang\\.IllegalStateException: project controller failure"
+                            + " \\(at com\\.acme\\.previewcanary\\.ThrowingViewModel\\.<init>\\(ThrowingViewModel\\.java:\\d+\\)\\)"),
+                    () -> "the failure line must name the throwing line: " + failure);
+        }
+    }
+
     // (d) AC-4 unit mirror: a controller that sleeps 60 s is abandoned at the budget.
     @ParameterizedTest(name = "(d) a hanging controller hits the budget [{0}]")
     @MethodSource("variants")
@@ -354,10 +372,43 @@ class ControllerExecutionTest {
                 + "\tat zk-preview-scoped//com.acme.MyComposer.doAfterCompose(MyComposer.java:27)\n"
                 + "\tat zk-preview-scoped//org.zkoss.zk.ui.impl.UiEngineImpl.doAfterCompose(UiEngineImpl.java:625)\n"
                 + "\tat java.base/java.lang.Thread.run(Thread.java:833)\n";
-        assertEquals("com.acme.MyComposer", AbstractRenderEngine.firstProjectFrame(trace));
+        assertEquals("com.acme.MyComposer.doAfterCompose(MyComposer.java:27)",
+                AbstractRenderEngine.firstProjectFrame(trace));
         // ZK-only frames (a zscript failure, a missing class) must not be reported as the culprit.
         assertNull(AbstractRenderEngine.firstProjectFrame(
                 "java.lang.ClassNotFoundException: x\n\tat zk-preview-scoped//org.zkoss.zk.ui.Page.resolveClass(Page.java:1)\n"));
+    }
+
+    // G9: the failure line must carry the project frame's file and line, because the isolated
+    // retry discards the stack -- without it the reader has to rerun with isolation off to learn
+    // which line of the controller threw.
+    private static final String COMPOSER_TRACE = "java.lang.NullPointerException: boom\n"
+            + "\tat zk-preview-scoped//com.acme.MyComposer.doAfterCompose(MyComposer.java:27)\n"
+            + "\tat zk-preview-scoped//org.zkoss.zk.ui.impl.UiEngineImpl.doAfterCompose(UiEngineImpl.java:625)\n";
+
+    @org.junit.jupiter.api.Test
+    void theFailureLineNamesTheProjectFramesFileAndLine() {
+        String line = AbstractRenderEngine.controllerFailureLine(
+                new RenderError(RenderPhase.COMPOSE, "java.lang.NullPointerException: boom", "/a.zul", null, null,
+                        COMPOSER_TRACE));
+        assertEquals("java.lang.NullPointerException: boom"
+                + " (at com.acme.MyComposer.doAfterCompose(MyComposer.java:27))", line);
+    }
+
+    @org.junit.jupiter.api.Test
+    void aLongMessageIsCutBeforeTheFrameSoTheLineSurvives() {
+        String longMessage = "java.lang.NullPointerException: " + "x".repeat(400);
+        String line = AbstractRenderEngine.controllerFailureLine(
+                new RenderError(RenderPhase.COMPOSE, longMessage, "/a.zul", null, null, COMPOSER_TRACE));
+        assertTrue(line.length() <= 300, () -> line.length() + ": " + line);
+        assertTrue(line.endsWith(" (at com.acme.MyComposer.doAfterCompose(MyComposer.java:27))"), line);
+    }
+
+    @org.junit.jupiter.api.Test
+    void aFrameWithoutLineInformationIsReportedAsTheJdkPrintsIt() {
+        assertEquals("com.acme.MyComposer.doAfterCompose(Unknown Source)",
+                AbstractRenderEngine.firstProjectFrame(
+                        "java.lang.NullPointerException\n\tat com.acme.MyComposer.doAfterCompose(Unknown Source)\n"));
     }
 
     private static RenderEngine controllersOn(List<java.io.File> jars, int timeoutSeconds) throws Exception {
