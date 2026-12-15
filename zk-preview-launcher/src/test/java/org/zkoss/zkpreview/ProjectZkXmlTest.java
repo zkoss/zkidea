@@ -30,7 +30,10 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.jar.JarEntry;
+import java.util.jar.JarFile;
 import java.util.jar.JarOutputStream;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -125,6 +128,12 @@ class ProjectZkXmlTest {
 
     /** The title of a native element in a page of the probe language. */
     private static final String PROBE_NATIVE_MARK = "PROBENATIVEMARK";
+
+    /** Reaches the zul.lang.wpd the page links, whatever the version path. */
+    private static final Pattern ZUL_LANG_WPD_URL = Pattern.compile("/zkau/web/[^\"']*/js/zul\\.lang\\.wpd");
+
+    /** A key from {@code msgzul}, which ZK's {@code ZulMessageLoader} adds to zul.lang.wpd. */
+    private static final String ZUL_MESSAGE_KEY = "DATE_REQUIRED";
 
     /** The system property a project {@code lang.xml} would set. */
     private static final String LANG_XML_PROPERTY_KEY = "zkpreview.probe.langXmlSystemProperty";
@@ -952,6 +961,30 @@ class ProjectZkXmlTest {
                 () -> assertRendered(r, PROBE_MACRO_MARK, "the macro component did not render its page"));
     }
 
+    /**
+     * A project that ships a copy of ZK's own zul language replaces it, since ZK keeps the later
+     * loaded of two languages with one name, and the plugin puts the project directories last on
+     * the launcher classpath (this test does the same, through {@link #plus}). The copy must keep
+     * zul's message loader, or the client loses the {@code msgzul} messages.
+     */
+    @ParameterizedTest(name = "T14 a project copy of ZK''s zul lang.xml keeps the zul messages [{0}]")
+    @MethodSource("variants")
+    void projectCopyOfZulLangXmlKeepsTheZulMessages(Variants.Named variant, @TempDir Path temp) throws Exception {
+        ZkClasspathResolver.Resolution res = resolve(variant);
+        Path docroot = temp.resolve("docroot");
+        write(docroot.resolve("page.zul"), "<zk><datebox/></zk>\n");
+        Path classes = temp.resolve("classes");
+        write(classes.resolve(CLASSPATH_LANG_XML), stockZulLangXml(res));
+
+        try (Served served = Served.start(plus(res, classes), docroot, null)) {
+            String page = served.get("/page.zul").body();
+            Matcher wpd = ZUL_LANG_WPD_URL.matcher(page);
+            assertTrue(wpd.find(), () -> "the page links no zul.lang.wpd: " + page);
+            String messages = served.get(wpd.group()).body();
+            assertTrue(messages.contains(ZUL_MESSAGE_KEY), () -> "zul.lang.wpd lacks the zul messages: " + messages);
+        }
+    }
+
     /** A page in the project's language gets its {@code native} elements from the language's native template. */
     @ParameterizedTest(name = "T14 a page in a project lang.xml language renders native elements [{0}]")
     @MethodSource("variants")
@@ -1498,6 +1531,26 @@ class ProjectZkXmlTest {
                 + "</config>";
     }
 
+    /** ZK's own {@code xul/html} {@code lang.xml}, as a project would copy it from the zul jar. */
+    private static String stockZulLangXml(ZkClasspathResolver.Resolution res) throws IOException {
+        for (File jar : res.jars) {
+            if (!jar.isFile()) {
+                continue;
+            }
+            try (JarFile jarFile = new JarFile(jar)) {
+                JarEntry entry = jarFile.getJarEntry(CLASSPATH_LANG_XML);
+                if (entry == null) {
+                    continue;
+                }
+                String xml = new String(jarFile.getInputStream(entry).readAllBytes(), StandardCharsets.UTF_8);
+                if (xml.contains("<language-name>xul/html</language-name>")) {
+                    return xml;
+                }
+            }
+        }
+        throw new AssertionError("no xul/html lang.xml in " + res.jars);
+    }
+
     private static String probeLangAddon(String content) {
         return "<language-addon><addon-name>zkpreviewprobe</addon-name><language-name>xul/html</language-name>"
                 + content + "</language-addon>";
@@ -1697,7 +1750,11 @@ class ProjectZkXmlTest {
 
         static Served start(ZkClasspathResolver.Resolution res, Path docroot, ForbiddenLoadTracker tracker)
                 throws Exception {
-            RenderEngine engine = RenderEngineFactory.create(res.jars, docroot, tracker);
+            return start(res.jars, docroot, tracker);
+        }
+
+        static Served start(List<File> classpath, Path docroot, ForbiddenLoadTracker tracker) throws Exception {
+            RenderEngine engine = RenderEngineFactory.create(classpath, docroot, tracker);
             PreviewHttpServer server = new PreviewHttpServer(engine, 0, null, docroot);
             server.start();
             return new Served(engine, server);
