@@ -79,6 +79,35 @@
     ]]></description>
 
      <change-notes><![CDATA[
+      <p>2.0.0</p>
+      <p><b>New features</b></p>
+      <ul>
+          <li><a href="https://github.com/zkoss/zkidea/issues/92">#92 ZK 11 schema</a> — the bundled <code>zul.xsd</code> and <code>zk.xsd</code> now cover ZK 11: its new components, <code>skeleton</code>, <code>stubonlyDescendants</code> and the <code>csp-*</code> elements of <code>zk.xml</code>.</li>
+          <li><a href="https://github.com/zkoss/zkidea/issues/96">#96 Completion follows your project's ZK version</a> — <code>zul.xsd</code> and <code>zk.xsd</code> are read from the ZK jar each module depends on, so a ZK 10 module is no longer offered ZK 11 components. The bundled schema is used only when no ZK jar is found.</li>
+          <li><a href="https://github.com/zkoss/zkidea/issues/89">#89 ZK 11 Marble utility classes</a> — completion, quick documentation and a spelling warning for <code>z-*</code> utility classes in <code>sclass</code> and <code>class</code> attributes of ZK 11 projects.</li>
+          <li><a href="https://github.com/zkoss/zkidea/issues/93">#93 CSS variables renamed in ZK 11</a> — a warning on a ZK 10 CSS variable name that ZK 11 renamed, with a quick fix to the new name.</li>
+          <li><a href="https://github.com/zkoss/zkidea/issues/94">#94 <code>stubonlyDescendants</code></a> — completion and checking of the component names in ZK 11's <code>stubonlyDescendants</code> attribute.</li>
+          <li><a href="https://github.com/zkoss/zkidea/issues/95">#95 <code>ctrlKeys</code></a> — completion and syntax checking of the <code>ctrlKeys</code> attribute.</li>
+          <li><a href="https://github.com/zkoss/zkidea/issues/57">#57 ViewModel hint comment</a> — when a ViewModel comes from a runtime expression such as <code>@init(arg.viewModel)</code>, a first-child comment <code>&lt;!-- @init('com.example.FooVM') --&gt;</code> names the class for the IDE, so navigation and completion of the ViewModel, its properties and its commands work.</li>
+          <li><a href="https://github.com/zkoss/zkidea/issues/97">#97 Event listeners in the gutter</a> — a component with event listeners gets a gutter icon; its popup lists every listener (ZUL attribute, <code>@command</code>, <code>forward</code>, <code>@Listen</code>, <code>GenericForwardComposer</code> method) and navigates to the handler. Two inspections flag an <code>@Listen</code> selector that matches nothing and a <code>forward</code> whose target does not exist.</li>
+          <li><a href="https://github.com/zkoss/zkidea/issues/4">#4 Implicit objects and component ids in zscript</a> — zscript code in <code>on*</code> attributes and <code>&lt;zscript&gt;</code> completes implicit objects (<code>self</code>, <code>page</code>, <code>event</code>, …) and the ids of the components the code can reach.</li>
+          <li><a href="https://github.com/zkoss/zkidea/issues/65">#65 <code>&lt;custom-attributes&gt;</code></a> — completion of attribute names and values in <code>&lt;custom-attributes&gt;</code>.</li>
+          <li><a href="https://github.com/zkoss/zkidea/issues/81">#81 Layout Preview applies <code>WEB-INF/zk.xml</code></a> — the preferred theme, <code>&lt;theme-uri&gt;</code> and <code>&lt;embed&gt;</code> of your project's <code>zk.xml</code> now apply to the preview, and a saved <code>zk.xml</code> refreshes it.</li>
+          <li><a href="https://github.com/zkoss/zkidea/issues/68">#68 Layout Preview explains a redirect</a> — a page that navigates away on its first paint now shows where it went and why, instead of a bare "not found".</li>
+          <li><a href="https://github.com/zkoss/zkidea/issues/76">#76 Report plugin errors to JetBrains Marketplace</a> — an exception from the plugin can be sent from the IDE's error dialog.</li>
+      </ul>
+      <p><b>Bug fixes</b></p>
+      <ul>
+          <li><a href="https://github.com/zkoss/zkidea/issues/116">#116</a>, <a href="https://github.com/zkoss/zkidea/issues/118">#118</a>, <a href="https://github.com/zkoss/zkidea/issues/143">#143 Layout Preview no longer runs your project's classes at startup</a> — listeners, renderers, appenders and service providers that your project names in <code>metainfo/zk/zk.xml</code>, <code>config.xml</code>, <code>lang-addon.xml</code>, <code>lang.xml</code>, logging configuration or <code>META-INF/services</code> are not executed by the preview.</li>
+          <li><a href="https://github.com/zkoss/zkidea/issues/120">#120 Layout Preview: an edited classpath <code>metainfo/zk/zk.xml</code> is applied after a build</a>, without reopening the project.</li>
+          <li><a href="https://github.com/zkoss/zkidea/issues/144">#144 Layout Preview stops helper JVMs that no open preview uses</a> — after a build or a dependency change, idle render processes no longer keep running until the project closes.</li>
+          <li><a href="https://github.com/zkoss/zkidea/issues/142">#142 Layout Preview: every render left a thread running</a> in the render process; each render now releases what ZK started for it.</li>
+          <li><a href="https://github.com/zkoss/zkidea/issues/139">#139 Layout Preview: the render process did not exit when its port was busy</a> with ZK EE evaluation jars.</li>
+          <li><a href="https://github.com/zkoss/zkidea/issues/112">#112 MVVM annotation completion accepts the <code>zul</code> shorthand namespace</a>.</li>
+          <li><a href="https://github.com/zkoss/zkidea/issues/132">#132 <code>@command</code> and <code>@global-command</code></a> — completion and navigation now offer only <code>@Command</code> or only <code>@GlobalCommand</code> methods, respectively.</li>
+          <li><a href="https://github.com/zkoss/zkidea/issues/128">#128 Picking a command name inside quotes no longer adds a second pair of quotes</a>.</li>
+          <li><a href="https://github.com/zkoss/zkidea/issues/129">#129 Typing <code>(</code> to pick a ViewModel method no longer gives <code>()(</code></a>.</li>
+      </ul>
       <p>1.0.8</p>
       <ul>
           <li>[bug] <a href="https://github.com/zkoss/zkidea/issues/79">#79 ZUL schema: ZK shorthand namespaces (native, client, client/attribute, xhtml) reported as "URI is not registered"</a> — <code>xmlns:n="native"</code>, <code>xmlns:w="client"</code>, <code>xmlns:ca="client/attribute"</code>, <code>xmlns:h="xhtml"</code>, and the full URLs of the first three, are no longer flagged. They have no schema to register, so the editor now ignores them instead of reporting an error.</li>
