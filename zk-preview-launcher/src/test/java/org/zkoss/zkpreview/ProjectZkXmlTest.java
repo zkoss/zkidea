@@ -1,6 +1,7 @@
 package org.zkoss.zkpreview;
 
 import org.junit.jupiter.api.Assumptions;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
@@ -10,7 +11,11 @@ import org.zkoss.zkpreview.mockcore.MockServletContextCore;
 import org.zkoss.zkpreview.testutil.Variants;
 import org.zkoss.zkpreview.testutil.ZkClasspathResolver;
 
+import java.io.ByteArrayOutputStream;
+import java.io.DataOutputStream;
 import java.io.File;
+import java.io.IOException;
+import java.io.PrintStream;
 import java.net.MalformedURLException;
 import java.net.URI;
 import java.net.URL;
@@ -25,7 +30,10 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.jar.JarEntry;
+import java.util.jar.JarFile;
 import java.util.jar.JarOutputStream;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -36,8 +44,10 @@ import static org.junit.jupiter.api.Assertions.*;
  * with a real {@code WEB-INF/zk.xml}, read through the production path (the mock servlet context).
  * The T9 control and the T11 cases also add a classpath {@code metainfo/zk/zk.xml} or a stand-in
  * context, each said so where it is used; T12 (#116) covers the project's own classpath
- * {@code metainfo/zk/zk.xml}, which gets the same filter, and T13 (#118) its
- * {@code metainfo/zk/config.xml} (the same filter) and {@code lang-addon.xml} (its own allow-list).
+ * {@code metainfo/zk/zk.xml}, which gets the same filter, T13 (#118) its
+ * {@code metainfo/zk/config.xml} (the same filter) and {@code lang-addon.xml} (its own allow-list),
+ * and T14 (#143) its {@code lang.xml}, logback, log4j2 and log4j 1.x configuration and
+ * {@code META-INF/services} files.
  *
  * <p>Each isolation test whose project settings can apply also puts an allowed, measured marker
  * ({@code <embed>}) in the same file, so it proves the file was read; a project file the launcher
@@ -99,6 +109,34 @@ class ProjectZkXmlTest {
 
     private static final String ZSCRIPT_PAGE = "<zk><zscript>String mark = \"" + PAGE_ZSCRIPT_MARK + "\";</zscript>"
             + "<label value=\"${mark}\"/></zk>\n";
+
+    private static final String CLASSPATH_LANG_XML = "metainfo/zk/lang.xml";
+
+    private static final String PROBE_LANGUAGE = "zkpreviewprobe/html";
+
+    private static final String PROBE_LANGUAGE_NAMESPACE = "http://zkpreview.example/probe";
+
+    /** Uses {@code <probebox>} from the probe language, which only a project {@code lang.xml} defines. */
+    private static final String PROBE_LANGUAGE_PAGE =
+            "<zk xmlns:p=\"" + PROBE_LANGUAGE_NAMESPACE + "\"><p:probebox/></zk>\n";
+
+    /** The label the probe language's macro component's page sets. */
+    private static final String PROBE_MACRO_MARK = "PROBEMACROMARK";
+
+    /** Text in a page of the probe language, which only its label template turns into a label. */
+    private static final String PROBE_LABEL_MARK = "PROBELABELMARK";
+
+    /** The title of a native element in a page of the probe language. */
+    private static final String PROBE_NATIVE_MARK = "PROBENATIVEMARK";
+
+    /** Reaches the zul.lang.wpd the page links, whatever the version path. */
+    private static final Pattern ZUL_LANG_WPD_URL = Pattern.compile("/zkau/web/[^\"']*/js/zul\\.lang\\.wpd");
+
+    /** A key from {@code msgzul}, which ZK's {@code ZulMessageLoader} adds to zul.lang.wpd. */
+    private static final String ZUL_MESSAGE_KEY = "DATE_REQUIRED";
+
+    /** The system property a project {@code lang.xml} would set. */
+    private static final String LANG_XML_PROPERTY_KEY = "zkpreview.probe.langXmlSystemProperty";
 
     static Stream<Variants.Named> variants() {
         return Variants.both();
@@ -798,6 +836,453 @@ class ProjectZkXmlTest {
                 () -> assertRendered(r, PROBEBOX_MARK, "the probebox definition did not apply"));
     }
 
+    // ---- T14: the project's lang.xml, logback configuration and META-INF/services (#143) -------
+
+    /**
+     * The issue's shape: ZK creates a language's renderer while it loads {@code lang.xml}, before
+     * any page. The language must still work: a lang-addon component in it still renders.
+     */
+    @ParameterizedTest(name = "T14 a project lang.xml defines its language, not its renderer [{0}]")
+    @MethodSource("variants")
+    void projectLangXmlDefinesItsLanguageButNotItsRenderer(Variants.Named variant, @TempDir Path temp)
+            throws Exception {
+        ZkClasspathResolver.Resolution res = resolve(variant);
+        Path docroot = temp.resolve("docroot");
+        write(docroot.resolve("page.zul"), PROBE_LANGUAGE_PAGE);
+        Path classes = temp.resolve("classes");
+        write(classes.resolve(CLASSPATH_LANG_XML), probeLangXml(
+                "<renderer-class>org.zkoss.zkpreview.testcanary.ProjectRenderer</renderer-class>"));
+        write(classes.resolve(CLASSPATH_LANG_ADDON), "<language-addon><addon-name>zkpreviewprobe</addon-name>"
+                + "<language-name>" + PROBE_LANGUAGE + "</language-name>" + probeLanguageBoxDefinition()
+                + "</language-addon>");
+        ForbiddenLoadTracker tracker = new ForbiddenLoadTracker(CANARY_PREFIX);
+
+        RenderResult r = renderReportingAskedClasses(plus(res, classes), docroot, tracker);
+
+        assertAll(() -> assertNoProjectClassLoaded(tracker),
+                () -> assertRendered(r, PROBEBOX_MARK, "the probe language's add-on component did not render"));
+    }
+
+    /**
+     * Everything else in a {@code lang.xml} that ZK creates, initialises or applies to the JVM while
+     * it loads the language, in the shape the plugin hands over (both roots hold the file). The
+     * component the file defines still renders.
+     */
+    @ParameterizedTest(name = "T14 a project lang.xml in both roots runs none of the classes it names [{0}]")
+    @MethodSource("variants")
+    void projectLangXmlInBothRootsRunsNoneOfTheClassesItNames(Variants.Named variant, @TempDir Path temp)
+            throws Exception {
+        ZkClasspathResolver.Resolution res = resolve(variant);
+        Path docroot = temp.resolve("docroot");
+        write(docroot.resolve("page.zul"), PROBE_LANGUAGE_PAGE);
+        String langXml = "<?taglib uri=\"http://zkpreview.example/probe.tld\" prefix=\"probe\"?>" + probeLangXml(
+                "<renderer-class>org.zkoss.zkpreview.testcanary.ProjectRenderer</renderer-class>"
+                        + "<version><version-class>org.zkoss.zkpreview.testcanary.ProjectVersion</version-class>"
+                        + "<version-uid>1.0</version-uid></version>"
+                        + "<message-loader-class>org.zkoss.zkpreview.testcanary.ProjectMessageLoader"
+                        + "</message-loader-class>"
+                        + "<treebuilder-class>org.zkoss.zkpreview.testcanary.ProjectTreeBuilder</treebuilder-class>"
+                        + "<macro-template><macro-class>org.zkoss.zkpreview.testcanary.ProjectMacro</macro-class>"
+                        + "</macro-template>"
+                        + "<native-template><native-class>org.zkoss.zkpreview.testcanary.ProjectNative</native-class>"
+                        + "</native-template>"
+                        + "<shadow-template><shadow-class>org.zkoss.zkpreview.testcanary.ProjectShadow</shadow-class>"
+                        + "</shadow-template>"
+                        + "<system-property><name>" + LANG_XML_PROPERTY_KEY + "</name><value>set</value>"
+                        + "</system-property>"
+                        + probeLanguageBoxDefinition());
+        List<File> classpath = new ArrayList<>(res.jars);
+        for (String root : List.of("classes", "resources")) {
+            write(temp.resolve(root).resolve(CLASSPATH_LANG_XML), langXml);
+            classpath.add(temp.resolve(root).toFile());
+        }
+        ForbiddenLoadTracker tracker = new ForbiddenLoadTracker(CANARY_PREFIX);
+        String before = System.getProperty(LANG_XML_PROPERTY_KEY);
+
+        RenderResult r;
+        String propertyAfterBootstrap;
+        try {
+            r = renderReportingAskedClasses(classpath, docroot, tracker);
+            propertyAfterBootstrap = System.getProperty(LANG_XML_PROPERTY_KEY);
+        } finally {
+            restoreSystemProperty(LANG_XML_PROPERTY_KEY, before);
+        }
+
+        assertAll(() -> assertNoProjectClassLoaded(tracker),
+                () -> assertRendered(r, PROBEBOX_MARK, "the probe language's component did not render"),
+                () -> assertNull(propertyAfterBootstrap, "the lang.xml system property must not be set"));
+    }
+
+    /**
+     * ZK's {@code DefinitionLoaders} rethrows a {@code lang.xml} it refuses, which stops the whole
+     * engine; the launcher leaves such a file out instead. This one lacks the renderer ZK requires.
+     */
+    @ParameterizedTest(name = "T14 a project lang.xml ZK would refuse is left out, pages still render [{0}]")
+    @MethodSource("variants")
+    void projectLangXmlThatZkWouldRefuseIsLeftOut(Variants.Named variant, @TempDir Path temp) throws Exception {
+        ZkClasspathResolver.Resolution res = resolve(variant);
+        Path docroot = temp.resolve("docroot");
+        write(docroot.resolve("page.zul"), VIEWMODEL_PAGE);
+        Path classes = temp.resolve("classes");
+        write(classes.resolve(CLASSPATH_LANG_XML), probeLangXml(""));
+        ForbiddenLoadTracker tracker = new ForbiddenLoadTracker(CANARY_PREFIX);
+
+        RenderResult r = renderReportingAskedClasses(plus(res, classes), docroot, tracker);
+
+        assertRendered(r, PLACEHOLDER, "the page did not render");
+    }
+
+    /**
+     * ZK builds a {@code <macro-uri>} component from the language's macro template while it loads
+     * the language, and stops on a language without one; the template keeps working with ZK's own
+     * macro class in place of the project's.
+     */
+    @ParameterizedTest(name = "T14 a project lang.xml macro component renders with ZK''s macro class [{0}]")
+    @MethodSource("variants")
+    void projectLangXmlMacroComponentRendersWithZksMacroClass(Variants.Named variant, @TempDir Path temp)
+            throws Exception {
+        ZkClasspathResolver.Resolution res = resolve(variant);
+        Path docroot = temp.resolve("docroot");
+        write(docroot.resolve("page.zul"),
+                "<zk xmlns:p=\"" + PROBE_LANGUAGE_NAMESPACE + "\"><p:probemacro/></zk>\n");
+        write(docroot.resolve("probe-macro.zul"), "<label value=\"" + PROBE_MACRO_MARK + "\"/>\n");
+        Path classes = temp.resolve("classes");
+        write(classes.resolve(CLASSPATH_LANG_XML), probeLangXml(
+                "<renderer-class>org.zkoss.zkpreview.testcanary.ProjectRenderer</renderer-class>"
+                        + "<macro-template><macro-class>org.zkoss.zkpreview.testcanary.ProjectMacro</macro-class>"
+                        + "</macro-template>"
+                        + "<component><component-name>probemacro</component-name>"
+                        + "<macro-uri>/probe-macro.zul</macro-uri></component>"));
+        ForbiddenLoadTracker tracker = new ForbiddenLoadTracker(CANARY_PREFIX);
+
+        RenderResult r = renderReportingAskedClasses(plus(res, classes), docroot, tracker);
+
+        assertAll(() -> assertNoProjectClassLoaded(tracker),
+                () -> assertRendered(r, PROBE_MACRO_MARK, "the macro component did not render its page"));
+    }
+
+    /**
+     * A project that ships a copy of ZK's own zul language replaces it, since ZK keeps the later
+     * loaded of two languages with one name, and the plugin puts the project directories last on
+     * the launcher classpath (this test does the same, through {@link #plus}). The copy must keep
+     * zul's message loader, or the client loses the {@code msgzul} messages.
+     */
+    @ParameterizedTest(name = "T14 a project copy of ZK''s zul lang.xml keeps the zul messages [{0}]")
+    @MethodSource("variants")
+    void projectCopyOfZulLangXmlKeepsTheZulMessages(Variants.Named variant, @TempDir Path temp) throws Exception {
+        ZkClasspathResolver.Resolution res = resolve(variant);
+        Path docroot = temp.resolve("docroot");
+        write(docroot.resolve("page.zul"), "<zk><datebox/></zk>\n");
+        Path classes = temp.resolve("classes");
+        write(classes.resolve(CLASSPATH_LANG_XML), stockZulLangXml(res));
+
+        try (Served served = Served.start(plus(res, classes), docroot, null)) {
+            String page = served.get("/page.zul").body();
+            Matcher wpd = ZUL_LANG_WPD_URL.matcher(page);
+            assertTrue(wpd.find(), () -> "the page links no zul.lang.wpd: " + page);
+            String messages = served.get(wpd.group()).body();
+            assertTrue(messages.contains(ZUL_MESSAGE_KEY), () -> "zul.lang.wpd lacks the zul messages: " + messages);
+        }
+    }
+
+    /** A page in the project's language gets its {@code native} elements from the language's native template. */
+    @ParameterizedTest(name = "T14 a page in a project lang.xml language renders native elements [{0}]")
+    @MethodSource("variants")
+    void pageInAProjectLangXmlLanguageRendersNativeElements(Variants.Named variant, @TempDir Path temp)
+            throws Exception {
+        ZkClasspathResolver.Resolution res = resolve(variant);
+        Path docroot = temp.resolve("docroot");
+        write(docroot.resolve("page.zul"), "<?page language=\"" + PROBE_LANGUAGE + "\"?>\n"
+                + "<probebox xmlns:n=\"native\"><n:fieldset title=\"" + PROBE_NATIVE_MARK + "\"/></probebox>\n");
+        Path classes = temp.resolve("classes");
+        write(classes.resolve(CLASSPATH_LANG_XML), probeLangXml(
+                "<renderer-class>org.zkoss.zkpreview.testcanary.ProjectRenderer</renderer-class>"
+                        + "<native-template><native-class>org.zkoss.zkpreview.testcanary.ProjectNative</native-class>"
+                        + "</native-template>"
+                        + probeLanguageBoxDefinition()));
+        ForbiddenLoadTracker tracker = new ForbiddenLoadTracker(CANARY_PREFIX);
+
+        RenderResult r = renderReportingAskedClasses(plus(res, classes), docroot, tracker);
+
+        assertAll(() -> assertNoProjectClassLoaded(tracker),
+                () -> assertRendered(r, PROBE_NATIVE_MARK, "the native element did not render"));
+    }
+
+    /** A page in the project's language gets its text from the language's label template. */
+    @ParameterizedTest(name = "T14 a page in a project lang.xml language renders its text as labels [{0}]")
+    @MethodSource("variants")
+    void pageInAProjectLangXmlLanguageRendersItsTextAsLabels(Variants.Named variant, @TempDir Path temp)
+            throws Exception {
+        ZkClasspathResolver.Resolution res = resolve(variant);
+        Path docroot = temp.resolve("docroot");
+        write(docroot.resolve("page.zul"), "<?page language=\"" + PROBE_LANGUAGE + "\"?>\n"
+                + "<probebox>" + PROBE_LABEL_MARK + "</probebox>\n");
+        Path classes = temp.resolve("classes");
+        write(classes.resolve(CLASSPATH_LANG_XML), probeLangXml(
+                "<renderer-class>org.zkoss.zkpreview.testcanary.ProjectRenderer</renderer-class>"
+                        + probeLabelTemplate("<component-attribute>value</component-attribute>")
+                        + probeLanguageBoxDefinition() + probeLanguageLabelDefinition()));
+        ForbiddenLoadTracker tracker = new ForbiddenLoadTracker(CANARY_PREFIX);
+
+        RenderResult r = renderReportingAskedClasses(plus(res, classes), docroot, tracker);
+
+        assertAll(() -> assertNoProjectClassLoaded(tracker),
+                () -> assertRendered(r, "value:'" + PROBE_LABEL_MARK + "'", "the text did not render as a label"));
+    }
+
+    /**
+     * ZK stops on a label template without a component attribute, which ZK requires; the launcher
+     * leaves that template out instead, and the rest of the language still works.
+     */
+    @ParameterizedTest(name = "T14 a project lang.xml label template ZK would refuse is left out [{0}]")
+    @MethodSource("variants")
+    void projectLangXmlLabelTemplateThatZkWouldRefuseIsLeftOut(Variants.Named variant, @TempDir Path temp)
+            throws Exception {
+        ZkClasspathResolver.Resolution res = resolve(variant);
+        Path docroot = temp.resolve("docroot");
+        write(docroot.resolve("page.zul"), PROBE_LANGUAGE_PAGE);
+        Path classes = temp.resolve("classes");
+        write(classes.resolve(CLASSPATH_LANG_XML), probeLangXml(
+                "<renderer-class>org.zkoss.zkpreview.testcanary.ProjectRenderer</renderer-class>"
+                        + probeLabelTemplate("") + probeLanguageBoxDefinition() + probeLanguageLabelDefinition()));
+        ForbiddenLoadTracker tracker = new ForbiddenLoadTracker(CANARY_PREFIX);
+
+        RenderResult r = renderReportingAskedClasses(plus(res, classes), docroot, tracker);
+
+        assertAll(() -> assertNoProjectClassLoaded(tracker),
+                () -> assertRendered(r, PROBEBOX_MARK, "the probe language's component did not render"));
+    }
+
+    /**
+     * ZK skips a {@code lang.xml} whose {@code <zk-version>} is newer than the running ZK
+     * ({@code ConfigParser.checkVersion}), so the preview does too: its language does not exist.
+     * The launcher hands ZK the file without a notice, so it is ZK's check that skipped it, not the
+     * launcher dropping it.
+     */
+    @ParameterizedTest(name = "T14 a project lang.xml that needs a newer ZK is skipped as ZK skips it [{0}]")
+    @MethodSource("variants")
+    void projectLangXmlThatNeedsANewerZkIsSkipped(Variants.Named variant, @TempDir Path temp) throws Exception {
+        ZkClasspathResolver.Resolution res = resolve(variant);
+        Path docroot = temp.resolve("docroot");
+        write(docroot.resolve("page.zul"), "<?page language=\"" + PROBE_LANGUAGE + "\"?>\n<probebox/>\n");
+        Path classes = temp.resolve("classes");
+        write(classes.resolve(CLASSPATH_LANG_XML), probeLangXml(
+                "<renderer-class>org.zkoss.zkpreview.testcanary.ProjectRenderer</renderer-class>"
+                        + "<version><zk-version>99.0.0</zk-version>"
+                        + "<version-class>org.zkoss.zkpreview.testcanary.ProjectVersion</version-class>"
+                        + "<version-uid>1.0</version-uid></version>"
+                        + probeLanguageBoxDefinition()));
+        ForbiddenLoadTracker tracker = new ForbiddenLoadTracker(CANARY_PREFIX);
+
+        RenderWithStderr rendered = renderCapturingStderr(plus(res, classes), docroot, tracker);
+
+        RenderResult r = rendered.result();
+        assertAll(() -> assertNoProjectClassLoaded(tracker),
+                () -> assertTrue(!r.isSuccess() && r.getError().getMessage().contains(PROBE_LANGUAGE),
+                        () -> "the page must fail on the missing language, but "
+                                + (r.isSuccess() ? "it rendered" : "got: " + r.getError().getMessage())),
+                () -> assertNoLangXmlNotice(rendered.stderr(), classes));
+    }
+
+    /**
+     * A {@code <dynamic-tag>} names only the component ZK creates for an element the language does
+     * not define ({@code DefinitionLoaders.parseDynamicTag}), so a page in the language keeps
+     * rendering such elements.
+     */
+    @ParameterizedTest(name = "T14 a project lang.xml dynamic tag renders unknown elements [{0}]")
+    @MethodSource("variants")
+    void projectLangXmlDynamicTagRendersUnknownElements(Variants.Named variant, @TempDir Path temp) throws Exception {
+        ZkClasspathResolver.Resolution res = resolve(variant);
+        Path docroot = temp.resolve("docroot");
+        write(docroot.resolve("page.zul"), "<?page language=\"" + PROBE_LANGUAGE + "\"?>\n"
+                + "<probebox><probeunknowntag/></probebox>\n");
+        Path classes = temp.resolve("classes");
+        write(classes.resolve(CLASSPATH_LANG_XML), probeLangXml(
+                "<renderer-class>org.zkoss.zkpreview.testcanary.ProjectRenderer</renderer-class>"
+                        + "<dynamic-tag><component-name>probebox</component-name></dynamic-tag>"
+                        + probeLanguageBoxDefinition()));
+        ForbiddenLoadTracker tracker = new ForbiddenLoadTracker(CANARY_PREFIX);
+
+        RenderResult r = renderReportingAskedClasses(plus(res, classes), docroot, tracker);
+
+        assertAll(() -> assertNoProjectClassLoaded(tracker),
+                () -> assertRendered(r, PROBEBOX_MARK, "the page with an unknown element did not render"));
+    }
+
+    /**
+     * ZK stops on a {@code <dynamic-tag>} without a {@code <component-name>}
+     * ({@code IDOMs.getRequiredElementValue}); the launcher leaves that tag out with a notice, and
+     * the rest of the language still works.
+     */
+    @ParameterizedTest(name = "T14 a project lang.xml dynamic tag ZK would refuse is left out [{0}]")
+    @MethodSource("variants")
+    void projectLangXmlDynamicTagThatZkWouldRefuseIsLeftOut(Variants.Named variant, @TempDir Path temp)
+            throws Exception {
+        ZkClasspathResolver.Resolution res = resolve(variant);
+        Path docroot = temp.resolve("docroot");
+        write(docroot.resolve("page.zul"), PROBE_LANGUAGE_PAGE);
+        Path classes = temp.resolve("classes");
+        write(classes.resolve(CLASSPATH_LANG_XML), probeLangXml(
+                "<renderer-class>org.zkoss.zkpreview.testcanary.ProjectRenderer</renderer-class>"
+                        + "<dynamic-tag><reserved-attribute>probe</reserved-attribute></dynamic-tag>"
+                        + probeLanguageBoxDefinition()));
+        ForbiddenLoadTracker tracker = new ForbiddenLoadTracker(CANARY_PREFIX);
+
+        RenderWithStderr rendered = renderCapturingStderr(plus(res, classes), docroot, tracker);
+
+        assertAll(() -> assertNoProjectClassLoaded(tracker),
+                () -> assertRendered(rendered.result(), PROBEBOX_MARK, "the probe language's component did not render"),
+                () -> assertLangXmlNotice(rendered.stderr(), classes, "<dynamic-tag>"));
+    }
+
+    /**
+     * A device type other than ZK's own exists only through a project's {@code <device-class>},
+     * which the preview never creates (#118), so ZK would stop on the language
+     * ({@code DeviceNotFoundException}); the launcher leaves the file out with a notice instead.
+     */
+    @ParameterizedTest(name = "T14 a project lang.xml for a project device type is left out [{0}]")
+    @MethodSource("variants")
+    void projectLangXmlForAProjectDeviceTypeIsLeftOut(Variants.Named variant, @TempDir Path temp) throws Exception {
+        ZkClasspathResolver.Resolution res = resolve(variant);
+        Path docroot = temp.resolve("docroot");
+        write(docroot.resolve("page.zul"), VIEWMODEL_PAGE);
+        Path classes = temp.resolve("classes");
+        write(classes.resolve(CLASSPATH_CONFIG_XML), "<config><config-name>zkpreviewprobe</config-name>"
+                + "<device-config><device-type>probedevice</device-type>"
+                + "<device-class>org.zkoss.zkpreview.testcanary.ProjectDevice</device-class></device-config>"
+                + "</config>");
+        write(classes.resolve(CLASSPATH_LANG_XML), probeLangXml(
+                "<renderer-class>org.zkoss.zkpreview.testcanary.ProjectRenderer</renderer-class>")
+                .replace("<device-type>ajax</device-type>", "<device-type>probedevice</device-type>"));
+        ForbiddenLoadTracker tracker = new ForbiddenLoadTracker(CANARY_PREFIX);
+
+        RenderWithStderr rendered = renderCapturingStderr(plus(res, classes), docroot, tracker);
+
+        assertAll(() -> assertNoProjectClassLoaded(tracker),
+                () -> assertRendered(rendered.result(), PLACEHOLDER, "the page did not render"),
+                () -> assertLangXmlNotice(rendered.stderr(), classes, "probedevice"));
+    }
+
+    /**
+     * ZK's idom {@code SAXBuilder} asks the JDK for a {@code SAXParserFactory} through the context
+     * class loader while ZK starts, and the JDK creates the provider a services file names.
+     */
+    @ParameterizedTest(name = "T14 a project META-INF/services file is not read [{0}]")
+    @MethodSource("variants")
+    void projectServicesFileIsNotRead(Variants.Named variant, @TempDir Path temp) throws Exception {
+        ZkClasspathResolver.Resolution res = resolve(variant);
+        Path docroot = temp.resolve("docroot");
+        write(docroot.resolve("page.zul"), VIEWMODEL_PAGE);
+        Path classes = temp.resolve("classes");
+        write(classes.resolve("META-INF/services/javax.xml.parsers.SAXParserFactory"),
+                "org.zkoss.zkpreview.testcanary.ProjectSaxParserFactory\n");
+        ForbiddenLoadTracker tracker = new ForbiddenLoadTracker(CANARY_PREFIX);
+
+        RenderResult r = renderReportingAskedClasses(plus(res, classes), docroot, tracker);
+
+        assertAll(() -> assertNoProjectClassLoaded(tracker),
+                () -> assertRendered(r, PLACEHOLDER, "the page did not render"));
+    }
+
+    /**
+     * Logback configures itself from the first configuration file on the classpath when ZK first
+     * logs, and creates the appenders it names. Only logback's own classpath has it, so this case
+     * runs on that one: ZK 10.1.0-jakarta with logback-classic 1.4.14
+     * ({@code src/test/resources/poms/logback-classpath.xml}). Both XML file names logback looks up
+     * are given, so hiding only the first one would load the second one's appender.
+     */
+    @Test
+    void projectLogbackConfigurationIsNotRead(@TempDir Path temp) throws Exception {
+        ZkClasspathResolver.Resolution res = ZkClasspathResolver.resolveLogback();
+        Assumptions.assumeTrue(res.jars != null, "skip: " + res.skipReason);
+        Path docroot = temp.resolve("docroot");
+        write(docroot.resolve("page.zul"), VIEWMODEL_PAGE);
+        Path classes = temp.resolve("classes");
+        write(classes.resolve("logback-test.xml"), logbackConfiguration("ProjectTestAppender"));
+        write(classes.resolve("logback.xml"), logbackConfiguration("ProjectAppender"));
+        ForbiddenLoadTracker tracker = new ForbiddenLoadTracker(CANARY_PREFIX);
+
+        RenderResult r = renderReportingAskedClasses(plus(res, classes), docroot, tracker);
+
+        assertAll(() -> assertNoProjectClassLoaded(tracker),
+                () -> assertRendered(r, PLACEHOLDER, "the page did not render"));
+    }
+
+    /**
+     * log4j2 starts when ZK first logs and loads the classes these files name: a configuration's
+     * plugin attribute, the plugin cache's every entry, a {@code log4j2.component.properties}
+     * class property and a provider's context factory. Each case's file is the project's only
+     * one. Only the jakarta variant's classpath has log4j2 (log4j-slf4j-impl 2.19.0, from
+     * {@code manual-test/pom.xml}), so these run on that one.
+     */
+    static Stream<Object[]> log4j2Files() throws IOException {
+        return Stream.of(
+                new Object[]{"log4j2.xml", utf8("<Configuration><Appenders><JDBC name=\"PROBE\" tableName=\"probe\">"
+                        + "<ConnectionFactory class=\"org.zkoss.zkpreview.testcanary.ProjectConnectionFactory\""
+                        + " method=\"getConnection\"/><Column name=\"message\" pattern=\"%m\"/></JDBC></Appenders>"
+                        + "<Loggers><Root level=\"info\"><AppenderRef ref=\"PROBE\"/></Root></Loggers>"
+                        + "</Configuration>")},
+                new Object[]{"META-INF/org/apache/logging/log4j/core/config/plugins/Log4j2Plugins.dat",
+                        log4j2PluginCache("org.zkoss.zkpreview.testcanary.ProjectLookup")},
+                new Object[]{"log4j2.component.properties",
+                        utf8("log4j2.loggerContextFactory=org.zkoss.zkpreview.testcanary.ProjectContextFactory\n")},
+                new Object[]{"META-INF/log4j-provider.properties", utf8("Log4jAPIVersion=2.6.0\nFactoryPriority=5\n"
+                        + "LoggerContextFactory=org.zkoss.zkpreview.testcanary.ProviderContextFactory\n")});
+    }
+
+    @ParameterizedTest(name = "T14 a project {0} is not read by log4j2")
+    @MethodSource("log4j2Files")
+    void projectLog4j2FileIsNotRead(String name, byte[] content, @TempDir Path temp) throws Exception {
+        ZkClasspathResolver.Resolution res = ZkClasspathResolver.resolveJakarta();
+        Assumptions.assumeTrue(res.jars != null, "skip: " + res.skipReason);
+        Path docroot = temp.resolve("docroot");
+        write(docroot.resolve("page.zul"), VIEWMODEL_PAGE);
+        Path classes = temp.resolve("classes");
+        write(classes.resolve(name), content);
+        ForbiddenLoadTracker tracker = new ForbiddenLoadTracker(CANARY_PREFIX);
+
+        RenderResult r = renderReportingAskedClasses(plus(res, classes), docroot, tracker);
+
+        assertAll(() -> assertNoProjectClassLoaded(tracker),
+                () -> assertRendered(r, PLACEHOLDER, "the page did not render"));
+    }
+
+    /**
+     * log4j 1.x configures itself from {@code log4j.xml}, else {@code log4j.properties}, when ZK
+     * first logs, and creates the appenders it names. Each case's file is the project's only one.
+     * The javax variant has log4j 1.x only when it resolves from the local zk9support project, so
+     * these run on a fixed classpath instead: ZK 10.1.0-jakarta with log4j 1.2.17 through
+     * slf4j-log4j12 1.7.25 ({@code src/test/resources/poms/log4j1-classpath.xml}).
+     */
+    static Stream<Object[]> log4j1Files() {
+        return Stream.of(
+                new Object[]{"log4j.xml", "<?xml version=\"1.0\" encoding=\"UTF-8\"?>"
+                        + "<!DOCTYPE log4j:configuration SYSTEM \"log4j.dtd\">"
+                        + "<log4j:configuration xmlns:log4j=\"http://jakarta.apache.org/log4j/\">"
+                        + "<appender name=\"PROBE\" class=\"org.zkoss.zkpreview.testcanary.ProjectXmlAppender\"/>"
+                        + "<root><priority value=\"info\"/><appender-ref ref=\"PROBE\"/></root>"
+                        + "</log4j:configuration>"},
+                new Object[]{"log4j.properties", "log4j.rootLogger=INFO, PROBE\n"
+                        + "log4j.appender.PROBE=org.zkoss.zkpreview.testcanary.ProjectPropertiesAppender\n"});
+    }
+
+    @ParameterizedTest(name = "T14 a project {0} is not read by log4j 1.x")
+    @MethodSource("log4j1Files")
+    void projectLog4j1FileIsNotRead(String name, String content, @TempDir Path temp) throws Exception {
+        ZkClasspathResolver.Resolution res = ZkClasspathResolver.resolveLog4j1();
+        Assumptions.assumeTrue(res.jars != null, "skip: " + res.skipReason);
+        Path docroot = temp.resolve("docroot");
+        write(docroot.resolve("page.zul"), VIEWMODEL_PAGE);
+        Path classes = temp.resolve("classes");
+        write(classes.resolve(name), content);
+        ForbiddenLoadTracker tracker = new ForbiddenLoadTracker(CANARY_PREFIX);
+
+        RenderResult r = renderReportingAskedClasses(plus(res, classes), docroot, tracker);
+
+        assertAll(() -> assertNoProjectClassLoaded(tracker),
+                () -> assertRendered(r, PLACEHOLDER, "the page did not render"));
+    }
+
     // ---- T6: no project file -------------------------------------------------------------------
 
     @ParameterizedTest(name = "T6 without a zk.xml the page renders as before, with no notice [{0}]")
@@ -1046,6 +1531,26 @@ class ProjectZkXmlTest {
                 + "</config>";
     }
 
+    /** ZK's own {@code xul/html} {@code lang.xml}, as a project would copy it from the zul jar. */
+    private static String stockZulLangXml(ZkClasspathResolver.Resolution res) throws IOException {
+        for (File jar : res.jars) {
+            if (!jar.isFile()) {
+                continue;
+            }
+            try (JarFile jarFile = new JarFile(jar)) {
+                JarEntry entry = jarFile.getJarEntry(CLASSPATH_LANG_XML);
+                if (entry == null) {
+                    continue;
+                }
+                String xml = new String(jarFile.getInputStream(entry).readAllBytes(), StandardCharsets.UTF_8);
+                if (xml.contains("<language-name>xul/html</language-name>")) {
+                    return xml;
+                }
+            }
+        }
+        throw new AssertionError("no xul/html lang.xml in " + res.jars);
+    }
+
     private static String probeLangAddon(String content) {
         return "<language-addon><addon-name>zkpreviewprobe</addon-name><language-name>xul/html</language-name>"
                 + content + "</language-addon>";
@@ -1057,6 +1562,106 @@ class ProjectZkXmlTest {
                 + extraSettings
                 + "<property><property-name>sclass</property-name><property-value>" + PROBEBOX_MARK
                 + "</property-value></property></component>";
+    }
+
+    /**
+     * {@link #render}, failing with the project classes asked for when the engine does not start:
+     * ZK aborts its bootstrap on a class a project file names, so a red run names that class.
+     */
+    private static RenderResult renderReportingAskedClasses(List<File> classpath, Path docroot,
+            ForbiddenLoadTracker tracker) {
+        return assertDoesNotThrow(() -> render(classpath, docroot, tracker),
+                () -> "the engine did not start; project classes asked for: " + tracker.getAttempts());
+    }
+
+    /** A render's result and what the engine's start and the render wrote to {@link System#err}. */
+    private record RenderWithStderr(RenderResult result, String stderr) {
+    }
+
+    /** {@link #renderReportingAskedClasses}, also capturing {@link System#err}, where the launcher's notices go. */
+    private static RenderWithStderr renderCapturingStderr(List<File> classpath, Path docroot,
+            ForbiddenLoadTracker tracker) {
+        PrintStream original = System.err;
+        ByteArrayOutputStream captured = new ByteArrayOutputStream();
+        System.setErr(new PrintStream(captured, true, StandardCharsets.UTF_8));
+        try {
+            RenderResult r = renderReportingAskedClasses(classpath, docroot, tracker);
+            return new RenderWithStderr(r, captured.toString(StandardCharsets.UTF_8));
+        } finally {
+            System.setErr(original);
+        }
+    }
+
+    /** A {@code [zk-preview]} notice about the {@code lang.xml} in {@code classes} that mentions {@code reason}. */
+    private static void assertLangXmlNotice(String stderr, Path classes, String reason) throws Exception {
+        String notice = "[zk-preview] " + classes.resolve(CLASSPATH_LANG_XML).toUri().toURL();
+        assertTrue(stderr.lines().anyMatch(line -> line.startsWith(notice) && line.contains(reason)),
+                () -> "expected a notice starting with " + notice + " about " + reason + ", stderr: " + stderr);
+    }
+
+    private static void assertNoLangXmlNotice(String stderr, Path classes) throws Exception {
+        String notice = "[zk-preview] " + classes.resolve(CLASSPATH_LANG_XML).toUri().toURL();
+        assertFalse(stderr.contains(notice), () -> "the launcher must not drop the file, stderr: " + stderr);
+    }
+
+    /** A {@code lang.xml} for {@link #PROBE_LANGUAGE}, without a renderer unless {@code content} has one. */
+    private static String probeLangXml(String content) {
+        return "<language><language-name>" + PROBE_LANGUAGE + "</language-name><device-type>ajax</device-type>"
+                + "<namespace>" + PROBE_LANGUAGE_NAMESPACE + "</namespace><extension>zkpreviewprobe</extension>"
+                + content + "</language>";
+    }
+
+    /**
+     * A {@code <probebox>} for the probe language, which has no {@code div} to extend: ZK's own
+     * {@code Div} with {@link #PROBEBOX_MARK} as its sclass.
+     */
+    private static String probeLanguageBoxDefinition() {
+        return "<component><component-name>probebox</component-name>"
+                + "<component-class>org.zkoss.zul.Div</component-class><widget-class>zul.wgt.Div</widget-class>"
+                + "<mold><mold-name>default</mold-name><mold-uri>mold/div.js</mold-uri></mold>"
+                + "<property><property-name>sclass</property-name><property-value>" + PROBEBOX_MARK
+                + "</property-value></property></component>";
+    }
+
+    /** A {@code <probelabel>} for the probe language: ZK's own {@code Label}. */
+    private static String probeLanguageLabelDefinition() {
+        return "<component><component-name>probelabel</component-name>"
+                + "<component-class>org.zkoss.zul.Label</component-class><widget-class>zul.wgt.Label</widget-class>"
+                + "<mold><mold-name>default</mold-name><mold-uri>mold/label.js</mold-uri></mold></component>";
+    }
+
+    /** A label template that names {@code <probelabel>}, followed by {@code attribute}. */
+    private static String probeLabelTemplate(String attribute) {
+        return "<label-template><component-name>probelabel</component-name>" + attribute + "</label-template>";
+    }
+
+    /** A logback configuration whose root logger writes to a canary appender named {@code appenderClass}. */
+    private static String logbackConfiguration(String appenderClass) {
+        return "<configuration><appender name=\"PROBE\" class=\"org.zkoss.zkpreview.testcanary." + appenderClass
+                + "\"/><root level=\"INFO\"><appender-ref ref=\"PROBE\"/></root></configuration>";
+    }
+
+    /**
+     * A log4j2 plugin cache, in the format {@code PluginCache.loadCacheFiles} reads, holding one
+     * {@code Lookup} plugin of {@code pluginClass}.
+     */
+    private static byte[] log4j2PluginCache(String pluginClass) throws IOException {
+        ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+        try (DataOutputStream out = new DataOutputStream(bytes)) {
+            out.writeInt(1);
+            out.writeUTF("lookup");
+            out.writeInt(1);
+            out.writeUTF("zkpreviewprobe");
+            out.writeUTF(pluginClass);
+            out.writeUTF("zkpreviewprobe");
+            out.writeBoolean(false);
+            out.writeBoolean(false);
+        }
+        return bytes.toByteArray();
+    }
+
+    private static byte[] utf8(String text) {
+        return text.getBytes(StandardCharsets.UTF_8);
     }
 
     private static RenderResult render(List<File> classpath, Path docroot, ForbiddenLoadTracker tracker)
@@ -1119,6 +1724,11 @@ class ProjectZkXmlTest {
         Files.writeString(file, content, StandardCharsets.UTF_8);
     }
 
+    private static void write(Path file, byte[] content) throws Exception {
+        Files.createDirectories(file.getParent());
+        Files.write(file, content);
+    }
+
     private static void writeWithMtime(Path file, String content, long mtimeMillis) throws Exception {
         write(file, content);
         Files.setLastModifiedTime(file, FileTime.fromMillis(mtimeMillis));
@@ -1140,7 +1750,11 @@ class ProjectZkXmlTest {
 
         static Served start(ZkClasspathResolver.Resolution res, Path docroot, ForbiddenLoadTracker tracker)
                 throws Exception {
-            RenderEngine engine = RenderEngineFactory.create(res.jars, docroot, tracker);
+            return start(res.jars, docroot, tracker);
+        }
+
+        static Served start(List<File> classpath, Path docroot, ForbiddenLoadTracker tracker) throws Exception {
+            RenderEngine engine = RenderEngineFactory.create(classpath, docroot, tracker);
             PreviewHttpServer server = new PreviewHttpServer(engine, 0, null, docroot);
             server.start();
             return new Served(engine, server);

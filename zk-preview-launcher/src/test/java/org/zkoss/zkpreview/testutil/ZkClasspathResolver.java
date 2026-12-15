@@ -42,11 +42,40 @@ public final class ZkClasspathResolver {
     public static final String JAKARTA_ZK_VERSION = "10.1.0-jakarta";
 
     private static volatile Resolution cachedJavax;
+    private static volatile Resolution cachedLogback;
+    private static volatile Resolution cachedLog4j1;
     private static final java.util.Map<String, Resolution> cachedManualTestVersions = new java.util.HashMap<>();
 
     /** Jakarta variant: manual-test/pom.xml on {@link #JAKARTA_ZK_VERSION}. Memoized per JVM. */
     public static Resolution resolveJakarta() {
         return resolveManualTest(JAKARTA_ZK_VERSION);
+    }
+
+    /**
+     * The jakarta variant's dependencies with logback-classic 1.4.14 in place of log4j2, from the
+     * fixture pom {@code src/test/resources/poms/logback-classpath.xml} (#143). Memoized per JVM.
+     */
+    public static synchronized Resolution resolveLogback() {
+        if (cachedLogback != null) return cachedLogback;
+        File pom = new File(repoRoot(), "zk-preview-launcher/src/test/resources/poms/logback-classpath.xml");
+        if (!pom.isFile()) {
+            return cachedLogback = skip("logback-classpath.xml not found at " + pom.getAbsolutePath());
+        }
+        return cachedLogback = runMvnBuildClasspath(pom, false);
+    }
+
+    /**
+     * The jakarta variant's dependencies with log4j 1.2.17 (through slf4j-log4j12 1.7.25) in place
+     * of log4j2, from the fixture pom {@code src/test/resources/poms/log4j1-classpath.xml} (#143).
+     * Memoized per JVM.
+     */
+    public static synchronized Resolution resolveLog4j1() {
+        if (cachedLog4j1 != null) return cachedLog4j1;
+        File pom = new File(repoRoot(), "zk-preview-launcher/src/test/resources/poms/log4j1-classpath.xml");
+        if (!pom.isFile()) {
+            return cachedLog4j1 = skip("log4j1-classpath.xml not found at " + pom.getAbsolutePath());
+        }
+        return cachedLog4j1 = runMvnBuildClasspath(pom, false);
     }
 
     /**

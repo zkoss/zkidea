@@ -68,6 +68,23 @@ learn a new test or verification lesson, add it to the matching section.
     (`ProjectZkXmlTest.projectLangAddonComponentComposerIsNotLoaded`). On the red run the message loader's
     `ClassNotFoundException` aborts the whole add-on, so the page fails on the unknown component too;
     assert the tracker in the same `assertAll` so the failure names the canary class.
+  - A directory probe `metainfo/zk/lang.xml` gets ZK's stock renderer and template classes and
+    loses its other classes, and a directory logback, log4j2 or log4j 1.x file or `META-INF/services` file is hidden (#143). On the red
+    run a class a project `lang.xml` or services file names aborts ZK's bootstrap, so the engine
+    throws before any assertion; render through `assertDoesNotThrow` with a message that lists the
+    tracker's attempts (`ProjectZkXmlTest.renderReportingAskedClasses`). A logback probe needs a
+    logback classpath (`ZkClasspathResolver.resolveLogback()`); the jakarta variant resolves log4j2.
+    The jakarta variant has log4j2 2.19.0. The javax variant has log4j 1.x only when it resolves
+    from the local `zk9support` project, so the log4j 1.x probes use `resolveLog4j1()` instead. Give each hidden
+    log4j file its own case with that file as the only project file, or the first rule to work
+    turns every case green. A log4j2 `packages=` attribute cannot carry a canary: log4j2 scans
+    only `.class` files that exist, so it never asks for a canary name. Name the canary through a
+    class-valued attribute instead (a JDBC appender's `<ConnectionFactory class=...>`), or in a
+    `Log4j2Plugins.dat`, where log4j2 loads every listed class.
+    ZK takes a native element's template from the page's language (`Parser.parseItem`), so a probe
+    for a project language's native template starts with `<?page language="..."?>`; a `.zul` page
+    that reaches the language through `xmlns:p` stays in `xul/html` and passes whether or not the
+    template is kept. Text takes the label template of its parent component's language instead.
 - **Failure paths need the canary tracker.** A test that expects a render failure must pass
   `new ForbiddenLoadTracker(List.of("org.zkoss.zkpreview.testcanary."))`, as `StructuredFailureTest`
   does. With a null tracker, the canary class loads from the parent classloader and
@@ -125,6 +142,11 @@ learn a new test or verification lesson, add it to the matching section.
   jakarta and Eval builds) before you rely on a file in a versioned jar as a marker. Reading the version
   value itself (the `lang.xml` `<version-uid>`) was simpler and matched `Version` in every jar; list it as
   an alternative in the plan.
+
+- **Order a test classpath like the plugin: ZK jars first, project directories last.** A launcher test
+  that put the project directory first hid #143's regression: a project copy of zul's `lang.xml`
+  replaces the stock language only when it loads later, and then it lost `msgzul` (`plus` in
+  `ProjectZkXmlTest` appends the project directory, as `ZulPreviewServerService.launcherClasspath` does).
 
 ## 3. Plugin fixture tests
 

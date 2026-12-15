@@ -15,6 +15,7 @@ import java.util.Enumeration;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Function;
 
@@ -41,11 +42,15 @@ import java.util.function.Function;
  * burst of concurrent {@code /zkau/web/*} fetches a single page produces still loads
  * distinct classes in parallel.
  *
- * <p><b>Classpath configuration files (#116, #118).</b> ZK reads every {@code metainfo/zk/zk.xml},
- * {@code config.xml} and {@code lang-addon.xml} through this loader (the thread context loader during
- * bootstrap). One from a project directory -- a compiled output or resource root -- would otherwise
- * reach ZK unfiltered and run the classes it names, so ZK gets its filtered copy
- * ({@link ClasspathZkXml}) instead. {@code metainfo/zk/lang.xml} is not filtered.
+ * <p><b>Classpath configuration files (#116, #118, #143).</b> ZK reads every
+ * {@code metainfo/zk/zk.xml}, {@code config.xml}, {@code lang-addon.xml} and {@code lang.xml}
+ * through this loader (the thread context loader during bootstrap). One from a project directory --
+ * a compiled output or resource root -- would otherwise reach ZK unfiltered and run the classes it
+ * names, so ZK gets its filtered copy ({@link ClasspathZkXml}) instead. Two kinds of file are not handed out from a project
+ * directory at all: the configuration files of logback, log4j2 and log4j 1.x, whose appenders and
+ * other named classes the logging library loads when ZK first logs, and {@code META-INF/services}
+ * files, whose providers a {@code ServiceLoader} creates (the JDK's own XML factory lookup, which
+ * ZK's parser makes while it starts, included). A jar's copy of any of these files passes unchanged.
  */
 public final class ScopedZkClassLoader extends URLClassLoader {
 
@@ -57,7 +62,36 @@ public final class ScopedZkClassLoader extends URLClassLoader {
     private static final Map<String, Function<URL, Optional<URL>>> PROJECT_FILE_FILTERS = Map.of(
             "metainfo/zk/zk.xml", ClasspathZkXml::filteredCopy,
             "metainfo/zk/config.xml", ClasspathZkXml::filteredCopy,
-            "metainfo/zk/lang-addon.xml", ClasspathZkXml::filteredLangAddonCopy);
+            "metainfo/zk/lang-addon.xml", ClasspathZkXml::filteredLangAddonCopy,
+            "metainfo/zk/lang.xml", ClasspathZkXml::filteredLangCopy);
+
+    /**
+     * The files logback 1.2 to 1.5 configures itself from: {@code logback.groovy} in early 1.2
+     * releases (1.2.3, 1.2.4; not 1.2.11, 1.2.12), the {@code .scmo} ones in later 1.4 releases
+     * (1.4.11, 1.4.14, 1.5.21; not 1.3.0, 1.4.7), read from the jars' class files. Without them
+     * logback uses its default console configuration.
+     */
+    private static final Set<String> LOGBACK_CONFIGURATION_FILES = Set.of(
+            "logback-test.scmo", "logback.scmo", "logback-test.xml", "logback.groovy", "logback.xml");
+
+    /**
+     * The log4j files, other than log4j2's configuration files, that name classes log4j loads: log4j2's
+     * provider file and plugin cache, and log4j 1.x's configuration files. Checked on log4j 2.19.0
+     * and 1.2.17 only.
+     */
+    private static final Set<String> LOG4J_FILES = Set.of(
+            "META-INF/log4j-provider.properties",
+            "META-INF/org/apache/logging/log4j/core/config/plugins/Log4j2Plugins.dat",
+            "log4j.xml", "log4j.properties");
+
+    private static final String LOG4J2_FILE_PREFIX = "log4j2";
+
+    private static final List<String> LOG4J2_FILE_EXTENSIONS =
+            List.of(".properties", ".yaml", ".yml", ".json", ".jsn", ".xml");
+
+    private static final String SERVICES_PREFIX = "META-INF/services/";
+
+    private static final Function<URL, Optional<URL>> HIDDEN = projectFile -> Optional.empty();
 
     private static final String DIRECTORY_PROTOCOL = "file";
 
@@ -99,31 +133,64 @@ public final class ScopedZkClassLoader extends URLClassLoader {
     @Override
     public Enumeration<URL> findResources(String name) throws IOException {
         Enumeration<URL> found = super.findResources(name);
-        Function<URL, Optional<URL>> filter = PROJECT_FILE_FILTERS.get(name);
-        if (filter == null) {
+        Optional<Function<URL, Optional<URL>>> filter = projectFileFilter(name);
+        if (filter.isEmpty()) {
             return found;
         }
-        List<URL> forZk = new ArrayList<>();
-        for (URL url : Collections.list(found)) {
-            previewCopy(url, filter).ifPresent(forZk::add);
-        }
-        return Collections.enumeration(forZk);
-    }
-
-    @Override
-    public URL findResource(String name) {
-        URL url = super.findResource(name);
-        Function<URL, Optional<URL>> filter = PROJECT_FILE_FILTERS.get(name);
-        if (url == null || filter == null) {
-            return url;
-        }
-        return previewCopy(url, filter).orElse(null);
+        return Collections.enumeration(previewCopies(found, filter.get()));
     }
 
     /**
-     * What ZK reads for one classpath configuration file. A jar's passes unchanged: ZK's own jars
-     * set their theme provider, factories and components there. A project directory's is filtered,
-     * once per file.
+     * The first of {@link #findResources}, so a jar's copy passes even behind a hidden directory copy.
+     * Null when the lookup fails, as {@code ClassLoader.getResource} promises its callers (logback,
+     * {@code ServiceLoader}).
+     */
+    @Override
+    public URL findResource(String name) {
+        Optional<Function<URL, Optional<URL>>> filter = projectFileFilter(name);
+        if (filter.isEmpty()) {
+            return super.findResource(name);
+        }
+        try {
+            return previewCopies(super.findResources(name), filter.get()).stream().findFirst().orElse(null);
+        } catch (IOException e) {
+            System.err.println("[zk-preview] could not look up the classpath resource " + name + ": " + e);
+            return null;
+        }
+    }
+
+    /** How a project directory's copy of {@code name} is handed out, if it is not handed out as is. */
+    private static Optional<Function<URL, Optional<URL>>> projectFileFilter(String name) {
+        if (name.startsWith(SERVICES_PREFIX) || LOGBACK_CONFIGURATION_FILES.contains(name)
+                || LOG4J_FILES.contains(name) || isLog4j2File(name)) {
+            return Optional.of(HIDDEN);
+        }
+        return Optional.ofNullable(PROJECT_FILE_FILTERS.get(name));
+    }
+
+    /**
+     * Whether log4j2 may configure itself from {@code name}: a root-level {@code log4j2*} file of a
+     * configuration format. By prefix, since log4j2 also looks up names with a class loader's hash
+     * after {@code log4j2} or {@code log4j2-test}, and its {@code log4j2.component.properties} and
+     * {@code log4j2.system.properties} can name the classes it loads. Checked on log4j 2.19.0 only.
+     */
+    private static boolean isLog4j2File(String name) {
+        return name.startsWith(LOG4J2_FILE_PREFIX) && name.indexOf('/') < 0
+                && LOG4J2_FILE_EXTENSIONS.stream().anyMatch(name::endsWith);
+    }
+
+    private List<URL> previewCopies(Enumeration<URL> found, Function<URL, Optional<URL>> filter) {
+        List<URL> copies = new ArrayList<>();
+        for (URL url : Collections.list(found)) {
+            previewCopy(url, filter).ifPresent(copies::add);
+        }
+        return copies;
+    }
+
+    /**
+     * What the preview JVM reads for one such file. A jar's passes unchanged: ZK's own jars set
+     * their theme provider, factories and components there. A project directory's is filtered or
+     * hidden, once per file.
      */
     private Optional<URL> previewCopy(URL url, Function<URL, Optional<URL>> filter) {
         if (!DIRECTORY_PROTOCOL.equals(url.getProtocol())) {

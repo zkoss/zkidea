@@ -69,6 +69,19 @@ final class ProjectLangAddonOverlay {
             return new ProjectZkXmlOverlay.FilteredClasspathFile(Optional.empty(), problems.summary());
         }
         Document out = ProjectZkXmlOverlay.newDocument(ROOT);
+        appendKeptElements(projectRoot, out, problems, KEPT_ELEMENTS);
+        return new ProjectZkXmlOverlay.FilteredClasspathFile(
+                Optional.of(ProjectZkXmlOverlay.serialize(out)), problems.summary());
+    }
+
+    /**
+     * Copies to {@code out} each top-level element of {@code projectRoot} named in
+     * {@code keptElements}, with its subtree, and each look-only library property, leaving out a
+     * nameless {@code <component>} and a {@code <zscript>} with an empty language. ZK parses an
+     * add-on and a language definition ({@link ProjectLangXmlOverlay}) with the same method.
+     */
+    static void appendKeptElements(Element projectRoot, Document out, ProjectZkXmlOverlay.Problems problems,
+            Set<String> keptElements) {
         for (Element el : ProjectZkXmlOverlay.children(projectRoot)) {
             if (isNamelessComponent(el)) {
                 problems.add(" has a <component> without a <component-name>, which ZK requires,"
@@ -79,12 +92,10 @@ final class ProjectLangAddonOverlay {
             } else if (ProjectZkXmlOverlay.LIBRARY_PROPERTY.equals(el.getLocalName())) {
                 ProjectZkXmlOverlay.keptLibraryProperty(el, out, problems)
                         .ifPresent(out.getDocumentElement()::appendChild);
-            } else if (KEPT_ELEMENTS.contains(el.getLocalName())) {
+            } else if (keptElements.contains(el.getLocalName())) {
                 out.getDocumentElement().appendChild(ProjectZkXmlOverlay.copy(el, out, any -> true));
             }
         }
-        return new ProjectZkXmlOverlay.FilteredClasspathFile(
-                Optional.of(ProjectZkXmlOverlay.serialize(out)), problems.summary());
     }
 
     private static boolean isNamelessComponent(Element el) {
