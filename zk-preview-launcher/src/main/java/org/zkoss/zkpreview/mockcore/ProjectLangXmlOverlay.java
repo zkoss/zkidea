@@ -21,7 +21,12 @@ import java.util.regex.Pattern;
  * and applies {@code <system-property>} to the whole JVM. A language needs a renderer, and a
  * {@code <macro-uri>} component needs the macro template while ZK loads it, so the copy names the
  * classes ZK's own languages name: {@code org.zkoss.zul.impl.PageRenderer} (zul jar) and the
- * template classes in {@link #STOCK_TEMPLATES} (zk jar). A {@code <version>} keeps only its
+ * template classes in {@link #STOCK_TEMPLATES} (zk jar). A project class is kept only when it is
+ * exactly a class ZK's own {@code lang.xml} files name ({@link #ZK_RENDERERS},
+ * {@link #ZK_MESSAGE_LOADERS}, {@link StockTemplate#zkClasses}): a project that copies one of
+ * ZK's languages replaces it, since ZK keeps the later loaded language of a name and the plugin
+ * puts project directories last, so the copy must keep that language's renderer, message loader and
+ * templates. A {@code <version>} keeps only its
  * {@code <zk-version>}, so ZK still skips a language that needs a newer ZK
  * ({@code ConfigParser.checkVersion}). The rest is kept as {@link ProjectLangAddonOverlay} keeps it
  * in an add-on, through the same code: a language definition and an add-on share ZK's parser.
@@ -37,8 +42,16 @@ final class ProjectLangXmlOverlay {
 
     private static final String STOCK_RENDERER = "org.zkoss.zul.impl.PageRenderer";
 
+    /** The renderers ZK's zul, zhtml and zml languages name. */
+    private static final Set<String> ZK_RENDERERS =
+            Set.of(STOCK_RENDERER, "org.zkoss.zhtml.impl.PageRenderer", "org.zkoss.zml.impl.PageRenderer");
+
+    /** The message loader ZK's zul language names. */
+    private static final Set<String> ZK_MESSAGE_LOADERS = Set.of("org.zkoss.zul.impl.ZulMessageLoader");
+
     private static final String ROOT = "language";
     private static final String RENDERER_CLASS = "renderer-class";
+    private static final String MESSAGE_LOADER_CLASS = "message-loader-class";
     private static final String EXTENSION = "extension";
     private static final String LABEL_TEMPLATE = "label-template";
     private static final String DYNAMIC_TAG = "dynamic-tag";
@@ -91,15 +104,25 @@ final class ProjectLangXmlOverlay {
                     "a <component-name> or <component-attribute>"),
             new SingleElement(DYNAMIC_TAG, tag -> firstChild(tag, COMPONENT_NAME).isPresent(), "a <component-name>"));
 
-    /** A template ZK reads from a language: its element, the child that names its class, and ZK's own class. */
-    private record StockTemplate(String element, String classElement, String stockClass) {
+    /**
+     * A template ZK reads from a language: its element, the child that names its class, the class
+     * the preview names when the project's is not one of {@code zkClasses}, and the classes ZK's own
+     * languages name.
+     */
+    private record StockTemplate(String element, String classElement, String stockClass, Set<String> zkClasses) {
     }
 
-    /** The classes ZK's zul and zhtml languages name, in the zk jar of every release the launcher supports. */
+    /**
+     * The classes ZK's zul, zhtml and zml languages name: the Html* ones in the zk jar of every
+     * release the launcher supports, the Xml* ones in the zml jar.
+     */
     private static final List<StockTemplate> STOCK_TEMPLATES = List.of(
-            new StockTemplate("macro-template", "macro-class", "org.zkoss.zk.ui.HtmlMacroComponent"),
-            new StockTemplate("native-template", "native-class", "org.zkoss.zk.ui.HtmlNativeComponent"),
-            new StockTemplate("shadow-template", "shadow-class", "org.zkoss.zk.ui.HtmlShadowElement"));
+            new StockTemplate("macro-template", "macro-class", "org.zkoss.zk.ui.HtmlMacroComponent",
+                    Set.of("org.zkoss.zk.ui.HtmlMacroComponent", "org.zkoss.zml.XmlMacroComponent")),
+            new StockTemplate("native-template", "native-class", "org.zkoss.zk.ui.HtmlNativeComponent",
+                    Set.of("org.zkoss.zk.ui.HtmlNativeComponent", "org.zkoss.zml.XmlNativeComponent")),
+            new StockTemplate("shadow-template", "shadow-class", "org.zkoss.zk.ui.HtmlShadowElement",
+                    Set.of("org.zkoss.zk.ui.HtmlShadowElement")));
 
     private ProjectLangXmlOverlay() {
     }
@@ -122,7 +145,8 @@ final class ProjectLangXmlOverlay {
         SINGLE_ELEMENTS.forEach(single -> appendFirstIfZkAccepts(projectRoot, out, problems, single));
         appendStockTemplates(projectRoot, out);
         appendZkVersionRequirement(projectRoot, out);
-        out.getDocumentElement().appendChild(textElement(out, RENDERER_CLASS, STOCK_RENDERER));
+        appendRenderer(projectRoot, out);
+        appendZkMessageLoaders(projectRoot, out);
         return new ProjectZkXmlOverlay.FilteredClasspathFile(
                 Optional.of(ProjectZkXmlOverlay.serialize(out)), problems.summary());
     }
@@ -178,15 +202,39 @@ final class ProjectLangXmlOverlay {
         return LABEL_TEMPLATE_REQUIRED.stream().allMatch(required -> ProjectZkXmlOverlay.hasText(template, required));
     }
 
-    /** Each template the project defines, naming ZK's own class instead of the project's. */
+    /**
+     * The project's renderer if it is one ZK's own languages name, else the stock one. A project
+     * that copies one of ZK's languages replaces it, so it must keep that language's renderer.
+     */
+    private static void appendRenderer(Element projectRoot, Document out) {
+        String renderer = ProjectZkXmlOverlay.text(firstChild(projectRoot, RENDERER_CLASS).orElseThrow());
+        String kept = ZK_RENDERERS.contains(renderer) ? renderer : STOCK_RENDERER;
+        out.getDocumentElement().appendChild(textElement(out, RENDERER_CLASS, kept));
+    }
+
+    /** The message loaders the project names that ZK's own languages name; a copy of zul needs {@code msgzul}. */
+    private static void appendZkMessageLoaders(Element projectRoot, Document out) {
+        ProjectZkXmlOverlay.children(projectRoot, MESSAGE_LOADER_CLASS).stream()
+                .map(ProjectZkXmlOverlay::text)
+                .filter(ZK_MESSAGE_LOADERS::contains)
+                .forEach(loader -> out.getDocumentElement().appendChild(textElement(out, MESSAGE_LOADER_CLASS, loader)));
+    }
+
+    /** Each template the project defines, naming the project's class if ZK's own languages name it, else ZK's stock one. */
     private static void appendStockTemplates(Element projectRoot, Document out) {
         for (StockTemplate template : STOCK_TEMPLATES) {
-            if (firstChild(projectRoot, template.element()).isPresent()) {
+            firstChild(projectRoot, template.element()).ifPresent(project -> {
                 Element stock = out.createElementNS(null, template.element());
-                stock.appendChild(textElement(out, template.classElement(), template.stockClass()));
+                stock.appendChild(textElement(out, template.classElement(), templateClass(project, template)));
                 out.getDocumentElement().appendChild(stock);
-            }
+            });
         }
+    }
+
+    private static String templateClass(Element projectTemplate, StockTemplate template) {
+        String projectClass = firstChild(projectTemplate, template.classElement())
+                .map(ProjectZkXmlOverlay::text).orElse("");
+        return template.zkClasses().contains(projectClass) ? projectClass : template.stockClass();
     }
 
     /** The {@code <zk-version>} of the first {@code <version>}, which is the one ZK checks, without its class. */
