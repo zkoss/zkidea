@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<zk xmlns="http://www.zkoss.org/2005/zk/config">
+  <desktop-config>
+    <theme-uri>/css/brand.css</theme-uri>
+  </desktop-config>
+</zk>

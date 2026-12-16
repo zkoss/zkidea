@@ -42,8 +42,8 @@ zkidea 在 JetBrains Marketplace 的輪播圖（Media）都依這份標準製作
 | 縮放與字型 | Zoom IDE 150%（`other.xml` 的 `NotRoamableUiSettings` › `ideScale` = 1.5），編輯器字型 JetBrains Mono 14 pt | 2026-12-15 實測：175% 時補全清單比截圖區還高；150% 剛好放得下 |
 | 畫面整理 | 收起 Project tool window、關閉通知氣泡，只開一個編輯器分頁；不出現使用者名稱、絕對路徑或 Git 分支 | JetBrains 不允許截圖出現個人資訊 |
 | AI 補全 | 拍攝期間停用 GitHub Copilot、Full Line completion、AI Assistant 等會插入灰色建議程式碼的外掛，拍完恢復 | 建議程式碼看起來像 ZK 外掛的功能，會誤導 |
-| 游標定位 | 用 `idea --line L --column C <file>` 開檔；`--column` 從 0 起算 | 2026-12-15 實測 |
-| 示範專案 | ZK 10 功能用 `manual-test`；ZK 11 功能用 `manual-test-zk11`。拍攝專用的檔案放在 `preview/` 或新的 `marketplace/` 目錄，完成後要確認 fixture 已還原 | 畫面內容是真的程式碼，不是修圖 |
+| 游標定位 | 用 `idea --line L --column C <file>` 開檔；`--column` 從 0 起算。檔案若同時屬於另一個已開的專案（例如 `PLUGIN` 包含所有 `manual-test-*`），`idea` 會開到那個視窗；要在示範專案自己的視窗開檔，改用該視窗的 Navigate ▸ File… | 2026-12-15 實測；2026-12-16 檔案跑進使用者的 PLUGIN 視窗，接著的 Close Other Tabs 關掉了使用者的分頁 |
+| 示範專案 | ZK 10 功能用 `manual-test`；ZK 11 功能用 `manual-test-zk11`；需要 `zk.xml` 的 #11 用 `manual-test-zk11-zkxml`，避免它的 `theme-uri` 改到其他 ZK 11 頁面的配色。拍攝專用的檔案放在 `preview/` 或新的 `marketplace/` 目錄，完成後要確認 fixture 已還原 | 畫面內容是真的程式碼，不是修圖 |
 | 操作 | AppleScript 全自動：用 `unix id` 指定 IDE 程序、以選單項目為主，在每批按鍵前重新把視窗切到前景。拍攝期間 Hawk 不使用電腦 | 先前曾有按鍵打到別的程式 |
 | 合成 | `tool/marketplace/compose-screenshot.sh`：截圖區和標題條用 HTML 排版，再用 headless Chrome 輸出 PNG 和 325 px 縮圖 | 字型和尺寸可以精確控制 |
 
@@ -62,7 +62,7 @@ zkidea 在 JetBrains Marketplace 的輪播圖（Media）都依這份標準製作
 
 ## 5. 拍攝清單（2.0.0，11 張，依 change notes 順序）
 
-成品在 [doc/marketplace/](marketplace/)。示範頁在 `manual-test-zk11/src/main/webapp/marketplace/`、`manual-test/src/main/webapp/marketplace/` 和 `manual-test-zkxml/src/main/webapp/marketplace/`，檔名開頭的數字就是這裡的編號。
+成品在 [doc/marketplace/](marketplace/)。示範頁在 `manual-test-zk11/src/main/webapp/marketplace/`、`manual-test/src/main/webapp/marketplace/` 和 `manual-test-zk11-zkxml/src/main/webapp/marketplace/`，檔名開頭的數字就是這裡的編號。
 
 | # | 功能 | 標題（草稿） | 畫面 |
 |---|---|---|---|
@@ -76,7 +76,7 @@ zkidea 在 JetBrains Marketplace 的輪播圖（Media）都依這份標準製作
 | 08 | #97 事件 listener gutter | See every event listener | gutter 圖示加上 listener 清單的彈出框 |
 | 09 | #4 zscript 補全 | Complete zscript objects and ids | `onClick` 裡補全 `self`／元件 id |
 | 10 | #65 `<custom-attributes>` | Complete custom-attributes | `<custom-attributes>` 的屬性名稱補全 |
-| 11 | #81 Preview 套用 `zk.xml` | Preview with your zk.xml theme | `zk.xml` 指定主題後，Layout Preview 的左右分割畫面 |
+| 11 | #81 Preview 套用 `zk.xml` | Preview with your zk.xml theme | ZK 11 專案：左邊是 `zk.xml`（`theme-uri` 指向改 Marble 顏色變數的 `brand.css`），右邊是 Layout Preview 顯示改色後的 Marble。ZK 11 只有 Marble 一個主題，preferred theme 看不出差別，所以不用它示範 |
 
 ## 6. 上架順序（2026-12-15 決定）
 

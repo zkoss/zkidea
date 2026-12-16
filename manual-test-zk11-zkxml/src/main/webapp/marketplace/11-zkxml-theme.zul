@@ -1,12 +1,12 @@
 <zk xmlns="http://www.zkoss.org/2005/zul">
-    <window title="New Order" border="normal" width="440px">
+    <window title="New Order" border="normal" width="345px">
         <grid>
             <columns>
                 <column align="right" hflex="min"/>
                 <column/>
             </columns>
             <rows>
-                <row>Customer <textbox hflex="1" value="Acme Corp."/></row>
+                <row>Customer <textbox hflex="1" value="Sample Trading Co."/></row>
                 <row>Ship by <datebox hflex="1"/></row>
                 <row>Priority
                     <radiogroup>
@@ -16,7 +16,7 @@
                 </row>
             </rows>
         </grid>
-        <hlayout style="margin-top: 12px">
+        <hlayout style="margin-top: 6px">
             <button label="Place order"/>
             <button label="Cancel"/>
         </hlayout>
