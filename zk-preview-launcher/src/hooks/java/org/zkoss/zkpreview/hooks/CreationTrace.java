@@ -4,9 +4,9 @@ import org.zkoss.util.resource.Location;
 import org.zkoss.zk.ui.Component;
 import org.zkoss.zk.ui.metainfo.ComponentInfo;
 
-import java.util.ArrayDeque;
-import java.util.Deque;
+import java.util.ArrayList;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 
@@ -15,11 +15,13 @@ import java.util.Set;
  * launcher can put that element's file and line on a failure whose message has none (a duplicate
  * {@code id}, an {@code <include>} whose target does not exist).
  *
- * <p>{@link PreviewUiFactory#newComponent} reports each element as it starts ({@link #enter}) and
- * as it finishes ({@link #exit}). A failure is attributed to:
+ * <p>{@link PreviewUiFactory#newComponent} reports each element it creates ({@link #created}) and
+ * each one whose creation threw ({@link #failed}). A failure is attributed to:
  * <ul>
- *   <li>the innermost element still being created, when there is one: the failure came from
- *       building it (its properties, its parent check);</li>
+ *   <li>the element whose creation threw, when that exception is in the failure's cause chain: the
+ *       failure came from building it (its properties, its parent check). Tying it to the exception
+ *       keeps an element whose failure project code caught and survived from being blamed for a
+ *       later, unrelated one;</li>
  *   <li>otherwise the element finished last, but only when the failure's stack runs through that
  *       component's {@code afterCompose} and the element declares no child elements, so nothing
  *       else was created after it. This is the {@code <include>} case: ZK calls
@@ -39,21 +41,31 @@ public final class CreationTrace {
 
     private static final ThreadLocal<CreationTrace> CURRENT = ThreadLocal.withInitial(CreationTrace::new);
 
-    private final Deque<ComponentInfo> creating = new ArrayDeque<>();
+    /** The element whose creation threw most recently in this render, and what it threw. */
+    private ComponentInfo failedElement;
+    private Throwable failedWith;
     private ComponentInfo finishedLast;
     private Set<String> finishedLastClasses = Set.of();
 
     private CreationTrace() {
     }
 
-    static void enter(ComponentInfo compInfo) {
-        CURRENT.get().creating.push(compInfo);
+    static void created(ComponentInfo compInfo, Component comp) {
+        CreationTrace trace = CURRENT.get();
+        trace.finishedLast = compInfo;
+        trace.finishedLastClasses = classNamesOf(comp.getClass());
     }
 
-    static void exit(Component comp) {
+    /**
+     * Records that creating {@code compInfo} threw {@code error}. The innermost element sees the
+     * exception first; the enclosing elements it propagates through keep that attribution.
+     */
+    static void failed(ComponentInfo compInfo, Throwable error) {
         CreationTrace trace = CURRENT.get();
-        trace.finishedLast = trace.creating.pop();
-        trace.finishedLastClasses = classNamesOf(comp.getClass());
+        if (trace.failedWith == null || !causeChainOf(error).contains(trace.failedWith)) {
+            trace.failedElement = compInfo;
+            trace.failedWith = error;
+        }
     }
 
     /** Forgets this thread's trace; the launcher calls it before each render. */
@@ -74,8 +86,8 @@ public final class CreationTrace {
     }
 
     private Optional<ComponentInfo> failingElement(Throwable error) {
-        if (!creating.isEmpty()) {
-            return Optional.of(creating.peek());
+        if (failedWith != null && causeChainOf(error).contains(failedWith)) {
+            return Optional.of(failedElement);
         }
         if (finishedLast != null && finishedLast.getChildren().isEmpty() && failedInAfterCompose(error)) {
             return Optional.of(finishedLast);
@@ -83,8 +95,16 @@ public final class CreationTrace {
         return Optional.empty();
     }
 
+    private static List<Throwable> causeChainOf(Throwable error) {
+        List<Throwable> chain = new ArrayList<>();
+        for (Throwable t = error; t != null && !chain.contains(t); t = t.getCause()) {
+            chain.add(t);
+        }
+        return chain;
+    }
+
     private boolean failedInAfterCompose(Throwable error) {
-        for (Throwable t = error; t != null; t = t.getCause() == t ? null : t.getCause()) {
+        for (Throwable t : causeChainOf(error)) {
             for (StackTraceElement frame : t.getStackTrace()) {
                 if (AFTER_COMPOSE.equals(frame.getMethodName()) && finishedLastClasses.contains(frame.getClassName())) {
                     return true;

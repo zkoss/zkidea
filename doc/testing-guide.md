@@ -143,6 +143,14 @@ learn a new test or verification lesson, add it to the matching section.
   value itself (the `lang.xml` `<version-uid>`) was simpler and matched `Version` in every jar; list it as
   an alternative in the plan.
 
+- **Clear every hook `ThreadLocal` in the render's `finally`, not only before the next render.** A
+  per-render `ThreadLocal` in a hooks class (loaded by the engine's ZK class loader) that is merely
+  reset at the start of a render stays on the pooled thread afterwards, and its value keeps the closed
+  engine's class loader reachable. In #155 the new tests passed alone; the full suite then failed
+  `EngineReleaseTest` and ran out of heap in an unrelated test. Run the full launcher suite before
+  trusting a new hook, and pair any `ThreadLocal` with a `remove()` in `renderOnce`'s `finally`, as
+  `IsolationScope.clear` and `CreationTrace.reset` are.
+
 - **Order a test classpath like the plugin: ZK jars first, project directories last.** A launcher test
   that put the project directory first hid #143's regression: a project copy of zul's `lang.xml`
   replaces the stock language only when it loads later, and then it lost `msgzul` (`plus` in

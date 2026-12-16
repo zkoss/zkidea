@@ -279,27 +279,47 @@ public abstract class AbstractRenderEngine implements RenderEngine {
 
     /**
      * The structured error for a failed render, placed on the ZUL element ZK was creating when the
-     * message itself names no line (FR-31, #155). A line found in the message wins.
+     * message itself names no line (FR-31, #155). A line found in the message wins. The error is
+     * left as it is when the element's page is not in the docroot (a page from a jar): its location
+     * would be a local absolute path, which the error page puts into a prefilled GitHub issue.
      */
     private RenderError mapFailure(String zulPath, Throwable failure) {
         RenderError error = ErrorMapper.map(zulPath, failure);
         if (error.getLine() != null) {
             return error;
         }
-        try {
-            String[] pathAndLine = (String[]) creationTraceFailureLocation.invoke(null, failure);
-            return pathAndLine.length == 0 ? error
-                    : error.at(pagePath(pathAndLine[0]), Integer.valueOf(pathAndLine[1]));
-        } catch (ReflectiveOperationException e) {
-            System.err.println("[zk-preview] could not locate the failing element of " + zulPath + ": " + e);
-            return error;
-        }
+        return failingElementOf(failure).map(where -> error.at(where.page, where.line)).orElse(error);
     }
 
-    /** The docroot path of the page ZK parsed from {@code location}; the location itself when the
-     * page is not in the docroot (a page from a jar). */
-    private String pagePath(String location) {
-        return servletContext.docrootPathOf(location).orElse(location);
+    /** Where the element a failed render was creating was declared, when that is known and in the docroot. */
+    private Optional<ElementPosition> failingElementOf(Throwable failure) {
+        String[] pathAndLine;
+        try {
+            pathAndLine = (String[]) creationTraceFailureLocation.invoke(null, failure);
+        } catch (ReflectiveOperationException | RuntimeException e) {
+            // Never let locating the failure replace the failure itself.
+            System.err.println("[zk-preview] could not locate the element a render failed on: " + e);
+            return Optional.empty();
+        }
+        if (pathAndLine.length != 2 || pathAndLine[0] == null) {
+            return Optional.empty();
+        }
+        int line = Integer.parseInt(pathAndLine[1]);
+        if (line <= 0) {
+            return Optional.empty();
+        }
+        return servletContext.docrootPathOf(pathAndLine[0]).map(page -> new ElementPosition(page, line));
+    }
+
+    /** A ZUL element's declaration: its page as a docroot path, and the line ZK's parser recorded. */
+    private static final class ElementPosition {
+        final String page;
+        final int line;
+
+        ElementPosition(String page, int line) {
+            this.page = page;
+            this.line = line;
+        }
     }
 
     /**

@@ -95,9 +95,11 @@ keeping only the tail of stderr, as the IntelliJ plugin does, still sees it.
 a position (a parse error, a zscript). Otherwise, when the render failed while ZK was creating an
 element, they name that element: for example the second element of a duplicate `id`, or an
 `<include>` whose `src` does not exist. A failure inside an included page names the included file.
-The line is where the element's start tag **ends**, which is where ZK's parser records it. An element
-with no attributes at all has no recorded line, and a failure after every element exists (for
-example a ViewModel getter that throws) names none; `line` is then `null` rather than a guess.
+The line is where the element's start tag **ends**, which is where ZK's parser records it. `line` is
+`null` rather than a guess when the element has neither a binding annotation nor an ordinary
+attribute (only `if`, `forEach`, `apply` and the like, or none), when the failure came after every
+element exists (for example a ViewModel getter that throws), or when the element's page is not under
+`--webapp` (a page from a jar).
 
 **Deliberately not supported**, so please don't build on it: stdin.
 

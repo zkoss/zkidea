@@ -277,16 +277,22 @@ explanatory message with a "Report on GitHub" link (see FR-19).
     through that component's `afterCompose` and the element declares no child elements, as an
     `<include>` whose target does not exist (`Page not found`) does;
   - an element inside an included page names the included file, as a docroot path;
-  - otherwise `line` stays `null`, never guessed: an element with no attributes, or a failure after
-    every element exists (a composer, a ViewModel getter). A line `ErrorMapper` parsed from the
-    message wins.
+  - otherwise `line` stays `null`, never guessed: an element with neither a binding annotation nor
+    an ordinary un-prefixed attribute (ZK keeps `if`, `unless`, `forEach`, `apply`, `forward`,
+    `fulfill`, `use` and namespaced attributes from the `NamespaceParser`s), a failure after every
+    element exists (a composer, a ViewModel getter), or an element whose page is outside the docroot
+    (a page from a jar; its location would be a local absolute path, which the error page puts into
+    a prefilled GitHub issue). A line `ErrorMapper` parsed from the message wins.
+  - an element counts as the failing one only when the exception its creation threw is in the
+    reported failure's cause chain, so an element whose failure project code caught is not blamed
+    for a later one.
   The line is where ZK's SAX parser reports the start tag: the line of its closing `>`. ZK's
   `ComponentInfo` keeps no source position, so the hooks collect one while ZK parses: the `ZKLOC`
   annotation ZK adds to an annotated element, else the locator of the element's first plain
   attribute, which ZK hands to every registered `NamespaceParser` (`ElementLines`, registered in the
   bundled `zk.xml`, records it and declines the attribute). `PreviewUiFactory.newComponent` tracks
   which element is being created (`CreationTrace`). Not covered: a binding that fails to evaluate
-  with controllers run; ZK 9.6 and 10 report it without a position and after every element exists
+  with controllers run; ZK 9.6.0.2, 10.1.0 and 11.0.0-Beta all report it without a position, and after every element exists
   (evaluation case C3).
   — `ElementLines`, `CreationTrace`, `PreviewUiFactory`, `AbstractRenderEngine`, `MockServletContextCore`
 

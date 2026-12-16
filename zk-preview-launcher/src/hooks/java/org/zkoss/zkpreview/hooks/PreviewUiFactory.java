@@ -82,9 +82,14 @@ public class PreviewUiFactory extends SimpleUiFactory {
     /** Records which element is being created, so a failure can name its ZUL line (FR-31). */
     @Override
     public Component newComponent(Page page, Component parent, ComponentInfo compInfo, Component insertBefore) {
-        CreationTrace.enter(compInfo);
-        Component comp = super.newComponent(page, parent, compInfo, insertBefore);
-        CreationTrace.exit(comp);
+        Component comp;
+        try {
+            comp = super.newComponent(page, parent, compInfo, insertBefore);
+        } catch (RuntimeException | Error e) {
+            CreationTrace.failed(compInfo, e);
+            throw e;
+        }
+        CreationTrace.created(compInfo, comp);
         return comp;
     }
 

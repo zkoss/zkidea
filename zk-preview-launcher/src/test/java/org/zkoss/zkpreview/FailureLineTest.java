@@ -24,8 +24,10 @@ class FailureLineTest {
 
     private static final Path FIXTURES = Paths.get("src/test/resources/fixtures");
 
+    /** Exact releases, ZK 11 included: the line comes from ZK's parser, whose handling of plain
+     * attributes and of {@code ZKLOC} this relies on. */
     static Stream<Variants.Named> variants() {
-        return Variants.both();
+        return Variants.pinnedReleases();
     }
 
     @ParameterizedTest(name = "a duplicate id names the second element's line [{0}]")
