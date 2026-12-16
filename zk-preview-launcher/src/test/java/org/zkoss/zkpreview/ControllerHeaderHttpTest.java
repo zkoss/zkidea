@@ -85,6 +85,21 @@ class ControllerHeaderHttpTest {
                 });
     }
 
+    @ParameterizedTest(name = "the failure header carries the throwing project line [{0}]")
+    @MethodSource("variants")
+    void failureHeaderCarriesTheThrowingProjectLine(Variants.Named variant) throws Exception {
+        ZkClasspathResolver.Resolution res = variant.resolve();
+        Assumptions.assumeTrue(res.jars != null, "skip: " + res.skipReason);
+
+        serve(RenderEngineFactory.create(res.jars, FIXTURES, null, ControllerPolicy.of(true, 30)),
+                "/controllers-failing-project.zul", resp -> {
+                    String failure = header(resp, FAILURE_HEADER);
+                    assertNotNull(failure, "a failed render must say why");
+                    assertTrue(failure.matches(".*\\(at com\\.acme\\.previewcanary\\.ThrowingViewModel\\.<init>\\(ThrowingViewModel\\.java:\\d+\\)\\)"),
+                            () -> "the header must carry the throwing line (G9): " + failure);
+                });
+    }
+
     @ParameterizedTest(name = "a broken .zul still 500s, with the mode reported [{0}]")
     @MethodSource("variants")
     void brokenZulStillServesTheErrorPageWithTheModeReported(Variants.Named variant) throws Exception {

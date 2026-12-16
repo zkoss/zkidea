@@ -155,7 +155,12 @@ fail-soft: if the controllers throw, cannot be loaded, or overrun `--controller-
 is rendered again with isolation on and served normally, so a broken controller degrades the preview
 instead of destroying it. Every `.zul` response says which happened, on the
 `X-ZK-Preview-Controllers` header (`skipped` | `executed` | `failed`), with the cause on
-`X-ZK-Preview-Controller-Failure` when it failed.
+`X-ZK-Preview-Controller-Failure` when it failed. The cause is one line: the exception and its
+message, then the first frame of the project's own code with its file and line, e.g.
+`java.lang.NullPointerException: ... (at com.acme.OrderComposer.doAfterCompose(OrderComposer.java:20))`.
+The isolated retry discards the rest of the stack; to see all of it, start the launcher with
+`-Dzkpreview.isolation=false` instead, which has no retry, so a failing controller answers the 500
+error page with its stack trace.
 
 One binding is not placeholdered: a bound `src` (`<include>`, `<image>`, …) is a URI ZK *loads*
 rather than shows, so a constant literal is included for real and anything else leaves `src` unset —

@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- G9 fixture: a ViewModel outside org.zkoss. fails during execution, so the failure line
+     must name its file and line. -->
+<zk xmlns="http://www.zkoss.org/2005/zul">
+    <window title="Project controller failing" border="normal"
+            viewModel="@id('vm') @init('com.acme.previewcanary.ThrowingViewModel')">
+        <label value="@load(vm.greeting)"/>
+    </window>
+</zk>

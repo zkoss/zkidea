@@ -500,7 +500,7 @@ public abstract class AbstractRenderEngine implements RenderEngine {
 
     /**
      * The reported cause of a failed controllers-on attempt: ZK's own message, plus the first
-     * project frame from the stack when there is one.
+     * project frame from the stack -- class, method, file and line -- when there is one.
      *
      * <p>The frame matters because ZK's message frequently does not name the controller at all --
      * a composer throwing {@code IllegalStateException("...")} produces a message about the
@@ -509,6 +509,10 @@ public abstract class AbstractRenderEngine implements RenderEngine {
      * Infrastructure frames are skipped so the named class is the project's, not ZK's; when there
      * is no project frame at all (a {@code ClassNotFoundException}, a zscript failure) the message
      * already carries the class name and nothing is appended.
+     *
+     * <p>The file and line are here because the isolated retry that follows discards this stack:
+     * without them the reader must rerun with isolation off to learn which line threw (G9). A long
+     * message is therefore cut before the frame, never the frame itself.
      */
     static String controllerFailureLine(RenderError error) {
         if (error == null) {
@@ -519,27 +523,38 @@ public abstract class AbstractRenderEngine implements RenderEngine {
         if (frame == null) {
             return message == null ? "unknown controller failure" : message;
         }
-        return oneLine((message == null ? "controller failure" : message) + " (in " + frame + ")");
+        String suffix = " (at " + frame + ")";
+        String cause = message == null ? "controller failure" : message;
+        int room = FAILURE_LINE_LIMIT - suffix.length();
+        if (cause.length() > room) {
+            cause = cause.substring(0, Math.max(0, room - 3)) + "...";
+        }
+        return cause + suffix;
     }
 
     /** Frames of ZK, the JDK, the launcher and the script engines -- never the caller's own code. */
     private static final List<String> INFRASTRUCTURE_PACKAGES = List.of(
             "org.zkoss.", "java.", "javax.", "jakarta.", "jdk.", "sun.", "com.sun.", "bsh.");
 
-    /** One stack-trace frame's declaring class. The optional {@code <prefix>/} part is the module
-     * or classloader name the JDK prints for a class loaded outside the app loader -- every ZK and
-     * project frame here carries {@code zk-preview-scoped//}, so ignoring it is not optional. */
+    /** One stack-trace frame: group 1 is the frame without its prefix, group 2 its declaring class.
+     * The optional {@code <prefix>/} part is the module or classloader name the JDK prints for a
+     * class loaded outside the app loader -- every ZK and project frame here carries
+     * {@code zk-preview-scoped//}, so ignoring it is not optional. */
     private static final java.util.regex.Pattern STACK_FRAME =
-            java.util.regex.Pattern.compile("\\bat (?:\\S*/)?([A-Za-z_$][\\w.$]*)\\.[\\w$<>]+\\(");
+            java.util.regex.Pattern.compile("\\bat (?:\\S*/)?(([A-Za-z_$][\\w.$]*)\\.[\\w$<>]+\\([^)\\r\\n]*\\))");
 
-    /** First class named in {@code stackTrace} that is not infrastructure; {@code null} if none. */
+    /**
+     * First frame in {@code stackTrace} whose class is not infrastructure, as the JDK prints it
+     * minus the classloader prefix -- {@code com.acme.MyComposer.doAfterCompose(MyComposer.java:27)},
+     * or {@code (Unknown Source)} for a class compiled without line numbers; {@code null} if none.
+     */
     static String firstProjectFrame(String stackTrace) {
         if (stackTrace == null) {
             return null;
         }
         java.util.regex.Matcher m = STACK_FRAME.matcher(stackTrace);
         while (m.find()) {
-            String cls = m.group(1);
+            String cls = m.group(2);
             boolean infrastructure = false;
             for (String prefix : INFRASTRUCTURE_PACKAGES) {
                 if (cls.startsWith(prefix)) {
@@ -548,7 +563,7 @@ public abstract class AbstractRenderEngine implements RenderEngine {
                 }
             }
             if (!infrastructure) {
-                return cls;
+                return m.group(1);
             }
         }
         return null;
