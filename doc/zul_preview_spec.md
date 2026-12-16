@@ -268,6 +268,27 @@ explanatory message with a "Report on GitHub" link (see FR-19).
 - **FR-18 (session per render)** Each `renderZul`/`resource` call gets a fresh `MockHttpSession`,
   so ZK desktops do not accumulate in one session for the JVM's life and separate preview tabs do
   not share a session.
+- **FR-31 (ZUL line of a runtime render failure, #155)** When a render fails while ZK is creating a
+  component and the exception message names no position, the structured error names the ZUL file
+  and line of the element being created:
+  - a failure while one element is built (its properties, its parent check; e.g. `Not unique in ID
+    space` from a duplicate `id`) names that element;
+  - a failure raised after the element was created names it only when the failure's stack runs
+    through that component's `afterCompose` and the element declares no child elements, as an
+    `<include>` whose target does not exist (`Page not found`) does;
+  - an element inside an included page names the included file, as a docroot path;
+  - otherwise `line` stays `null`, never guessed: an element with no attributes, or a failure after
+    every element exists (a composer, a ViewModel getter). A line `ErrorMapper` parsed from the
+    message wins.
+  The line is where ZK's SAX parser reports the start tag: the line of its closing `>`. ZK's
+  `ComponentInfo` keeps no source position, so the hooks collect one while ZK parses: the `ZKLOC`
+  annotation ZK adds to an annotated element, else the locator of the element's first plain
+  attribute, which ZK hands to every registered `NamespaceParser` (`ElementLines`, registered in the
+  bundled `zk.xml`, records it and declines the attribute). `PreviewUiFactory.newComponent` tracks
+  which element is being created (`CreationTrace`). Not covered: a binding that fails to evaluate
+  with controllers run; ZK 9.6 and 10 report it without a position and after every element exists
+  (evaluation case C3).
+  — `ElementLines`, `CreationTrace`, `PreviewUiFactory`, `AbstractRenderEngine`, `MockServletContextCore`
 
 ### 2.6 Refresh
 - **FR-19** A `MergingUpdateQueue`-debounced (300 ms) `BulkFileListener` reloads the browser on VFS

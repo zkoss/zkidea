@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- FR-31 fixture, included by include-duplicate-id.zul: line 5 fails. -->
+<zk xmlns="http://www.zkoss.org/2005/zul">
+    <label id="dup" value="first"/>
+    <label id="dup" value="second"/>
+</zk>

@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- FR-31 fixture: the failing element carries an annotation, so ZK also records its line (ZKLOC). -->
+<zk xmlns="http://www.zkoss.org/2005/zul">
+    <window title="Annotated duplicate id">
+        <label id="dup" value="first"/>
+        <label id="dup" value="@init('second')"/>
+    </window>
+</zk>

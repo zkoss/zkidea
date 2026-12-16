@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- FR-31 fixture: the ViewModel's getter fails after every component exists, so no element is to blame. -->
+<zk xmlns="http://www.zkoss.org/2005/zul">
+    <window title="Getter throws" viewModel="@id('vm') @init('com.acme.previewcanary.ThrowingGetterViewModel')">
+        <label value="@load(vm.greeting)"/>
+    </window>
+</zk>

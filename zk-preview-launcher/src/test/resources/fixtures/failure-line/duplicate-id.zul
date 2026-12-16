@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- FR-31 fixture: the second id="dup" fails the render; line 6 must be reported. -->
+<zk xmlns="http://www.zkoss.org/2005/zul">
+    <window title="Duplicate id">
+        <label id="dup" value="first"/>
+        <label id="dup" value="second"/>
+    </window>
+</zk>

@@ -1,7 +1,9 @@
 package org.zkoss.zkpreview.hooks;
 
+import org.zkoss.zk.ui.Component;
 import org.zkoss.zk.ui.Page;
 import org.zkoss.zk.ui.http.SimpleUiFactory;
+import org.zkoss.zk.ui.metainfo.ComponentInfo;
 import org.zkoss.zk.ui.metainfo.PageDefinition;
 import org.zkoss.zk.ui.sys.RequestInfo;
 import org.zkoss.zk.ui.util.Composer;
@@ -75,6 +77,15 @@ public class PreviewUiFactory extends SimpleUiFactory {
             return new PreviewComposer(cls.getName());
         }
         return super.newComposer(page, cls);
+    }
+
+    /** Records which element is being created, so a failure can name its ZUL line (FR-31). */
+    @Override
+    public Component newComponent(Page page, Component parent, ComponentInfo compInfo, Component insertBefore) {
+        CreationTrace.enter(compInfo);
+        Component comp = super.newComponent(page, parent, compInfo, insertBefore);
+        CreationTrace.exit(comp);
+        return comp;
     }
 
     @Override

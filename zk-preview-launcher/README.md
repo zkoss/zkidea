@@ -91,6 +91,14 @@ keeping only the tail of stderr, as the IntelliJ plugin does, still sees it.
 | `POST /zkau` | A benign stub. The first paint never issues an AU round-trip. |
 | `GET /<any other path>` | The regular file at that path under `--webapp`. Otherwise `404 text/plain` with a fixed body listing the endpoints above. The body is the same for a missing file, a directory and a path refused for leaving the docroot, and it never repeats the request or names the docroot. A browser's document navigation (`Sec-Fetch-Dest: document`) gets an HTML card naming the path instead. |
 
+**Where a failure is.** The error's `file` and `line` come from the exception message when it names
+a position (a parse error, a zscript). Otherwise, when the render failed while ZK was creating an
+element, they name that element: for example the second element of a duplicate `id`, or an
+`<include>` whose `src` does not exist. A failure inside an included page names the included file.
+The line is where the element's start tag **ends**, which is where ZK's parser records it. An element
+with no attributes at all has no recorded line, and a failure after every element exists (for
+example a ViewModel getter that throws) names none; `line` is then `null` rather than a guess.
+
 **Deliberately not supported**, so please don't build on it: stdin.
 
 ## Choosing `--webapp`
