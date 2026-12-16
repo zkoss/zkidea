@@ -415,8 +415,8 @@ The itemized limitation list (L-1 … L-15) and the still-open review findings l
 
 ### What it does
 In a `.zul` file, the value of the `ctrlKeys` attribute (on any ZUL component) gets completion of
-navigation key names after `#` (`home`, `end`, …, `f1`–`f12`, `tab`, `space`; invoked with
-Ctrl+Space, no auto-popup), and a WARNING over each invalid token that names the token and the
+navigation key names after `#` (`home`, `end`, …, `f1`–`f12`, `tab`, `space`; the list pops
+up as you type, and Ctrl+Space also opens it), and a WARNING over each invalid token that names the token and the
 reason, e.g. `Unknown navigation key "#pageup"` or `Invalid ctrlKeys "$a": Shift ($) supports only
 navigation keys, e.g. $#f1`.
 
