@@ -87,6 +87,7 @@ keeping only the tail of stderr, as the IntelliJ plugin does, still sees it.
 |---|---|
 | `GET /<path>.zul` | `200 text/html` — the rendered first paint. On failure, `500 text/html` carrying a formatted error page (phase, message, `file:line`, collapsible stack trace). |
 | `GET /<path>.zul?listeners=json` | `200 application/json` — the page's event listeners, from the same render (same mode, budget and retry); see [Listener listing](#listener-listing-listenersjson). On failure, `500 application/json` with the structured error `{"status":"FAILURE","error":{…}}`; a missing page is the same `404 text/plain` as above. Any other `listeners=` value is `400`. |
+| `GET /<path>.zul?bindings=json` | `200 application/json` — the page's binding problems, read from its page definition without a render; see [Binding check](#binding-check-bindingsjson). A page ZK cannot parse is `500 application/json` with the structured error; a missing page is the same `404 text/plain` as above. Any other `bindings=` value is `400`. |
 | `GET /zkau/web/*` | ZK's own JS/CSS, extendlet-processed. |
 | `POST /zkau` | A benign stub. The first paint never issues an AU round-trip. |
 | `GET /<any other path>` | The regular file at that path under `--webapp`. Otherwise `404 text/plain` with a fixed body listing the endpoints above. The body is the same for a missing file, a directory and a path refused for leaving the docroot, and it never repeats the request or names the docroot. A browser's document navigation (`Sec-Fetch-Dest: document`) gets an HTML card naming the path instead. |
@@ -267,6 +268,44 @@ Known limitations:
 - `@global-command` handlers are looked up in the nearest ViewModel only.
 - `code` rows name a class, not a method; under isolation a composer's `addEventListener` calls
   are only `undetermined`.
+
+## Binding check (`?bindings=json`)
+
+`GET /<path>.zul?bindings=json` reports the MVVM binding annotations that ZK would reject, or that
+its binder would silently ignore. ZK's own parser reads the page into its page definition, so
+annotations inside a `<template>` or a shadow element, or on an element an `if`/`unless` skips, are
+checked too, although no first paint creates them. Nothing is rendered: no Composer or ViewModel runs
+in either isolation mode, and `controllers` is always `skipped`. The parser still loads the classes
+processing instructions name (`<?variable-resolver?>`, `<?xel-method?>`), so a missing one fails the
+check, as it fails a render.
+
+```json
+{"schemaVersion":1,"controllers":"skipped","mvvm":true,"problems":[
+  {"kind":"expressionSyntax","file":"/order.zul","line":114,"tag":"decimalbox","attribute":"onChange",
+   "annotation":"command","argument":"value","expression":"\\'amountChanged\\'","inTemplate":true,
+   "message":"Failed to parse the expression [${\\'amountChanged\\'}]"}]}
+```
+
+| `kind` | Reported when | What ZK does with it |
+|---|---|---|
+| `expressionSyntax` | An argument (`value` or a named one) of `@init`, `@load`, `@bind`, `@save`, `@ref`, `@command`, `@global-command`, `@converter`, `@validator` or `@template` that ZEL cannot build: a syntax error, or a function no declared taglib provides. | Throws once the element is created, or, with ZK EE's evaluator, once the binding is first evaluated. |
+| `missingValue` | `@init`, `@load`, `@bind`, `@save`, `@ref`, `@command` or `@global-command` without a `value`. ZK's annotation parser produces one from an `=` inside the expression (`@load(a += 'x')`), which it reads as a named argument. | Throws `loadExpr is null` (or the like) once the element is created. |
+| `misplacedAnnotation` | `@command`/`@global-command` on an attribute that is not an event (`selectedItem`, `value`), or `@init`/`@load`/`@bind`/`@save`/`@ref` on an event (`onClick`). An event is `on` followed by an upper-case letter, as the binder tests it. | Ignores it: the command never runs and nothing is reported. |
+
+- `file` is the requested page, `line` the line ZK's parser recorded for the annotation (the start
+  tag's closing `>`), or `null`. `argument` and `expression` are `null` for `missingValue`, and
+  `message` is ZEL's own for `expressionSyntax`. `inTemplate` is `true` inside a `<template>` and
+  inside a shadow element (`<forEach>`, `<if>`, ...), whose content ZK also keeps as a template;
+  shadow elements' own annotations (`<forEach items="@load(...)">`) are checked too.
+- An expression is compiled with ZK CE's binder evaluator and the page's taglib and
+  `<?xel-method?>` functions, and never evaluated: no function it names is called. ZK EE's
+  evaluator (`zkmax`) would defer parsing to the first evaluation; both use the same parser.
+- `mvvm` is `false`, with no problems, when the page carries none of these annotations.
+- Not checked: pages an `<include>` brings in (request them on their own), whether a `vm.` property
+  or a command exists on the ViewModel, and errors that only evaluation with real data shows.
+- Without zkbind on the classpath, ZK's parser cannot read any page with an annotation (it reads a
+  binder setting only zkbind configures), so such a page answers the structured error, as its render
+  fails too.
 
 ## Building
 

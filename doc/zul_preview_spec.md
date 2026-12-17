@@ -171,7 +171,8 @@ explanatory message with a "Report on GitHub" link (see FR-19).
   cannot freeze the other tabs sharing the JVM. It prints `PREVIEW_PORT=<n>` on stdout when bound,
   then serves: `GET *.zul` → page render; `GET *.zul?listeners=json` → the same render answered
   with the page's event listeners as JSON (for agents; schema and limits in
-  `zk-preview-launcher/README.md`); `GET /zkau/web/*` → ZK-extendlet-processed JS/CSS
+  `zk-preview-launcher/README.md`); `GET *.zul?bindings=json` → the page's binding problems, read
+  from its page definition without a render (FR-33); `GET /zkau/web/*` → ZK-extendlet-processed JS/CSS
   resources; `POST /zkau` → a benign stubbed AU response (`{"rid":0,"rs":[]}`); any other path →
   a regular file under the docroot, else a `404` whose fixed body lists these endpoints (a card
   for a document navigation, below).
@@ -307,8 +308,49 @@ explanatory message with a "Report on GitHub" link (see FR-19).
   `.zul` response says whether the controllers were skipped, ran, or failed, and for a failure
   names the exception and the first project source line it came from. Flags and headers are in
   `zk-preview-launcher/README.md`.
+- **FR-33 (binding problems, #159)** `GET *.zul?bindings=json` reports the MVVM binding annotations
+  that ZK will reject or silently ignore, without rendering the page: ZK's own parser reads the page
+  into its `PageDefinition`, so annotations inside a `<template>`, in and on shadow elements
+  (`<forEach>`, `<if>`, `<apply>`, a `ShadowInfo` whose content counts as `inTemplate`) and on
+  elements an `if`/`unless` would skip are checked too, and no Composer or ViewModel ever runs,
+  whatever the isolation mode. The parser does load the classes processing instructions name
+  (`<?variable-resolver?>`, `<?xel-method?>`), so a missing one fails the check as it fails a render.
+  The answer is `{"schemaVersion","controllers":"skipped","mvvm","problems":[…]}`; each problem
+  carries `kind`, `file` (the requested page), `line` (`Annotation.getLocation()`), `tag`,
+  `attribute`, `annotation`, `argument`, `expression` (both `null` for `missingValue`),
+  `inTemplate` and `message`. Three kinds:
+  - `expressionSyntax`: an argument of `@init`, `@load`, `@bind`, `@save`, `@ref`, `@command`,
+    `@global-command`, `@converter`, `@validator` or `@template` that ZEL's expression builder
+    rejects (a syntax error, an unknown function). The argument is compiled, never evaluated, by
+    ZK CE's `BindEvaluatorXImpl` with the page's taglib and `<?xel-method?>` functions, which builds
+    the expression at parse on every supported version; so no function it names is called. The
+    evaluator the configuration names is not used: ZK EE's `BindEvaluatorXImplEx` (zkmax 9.6.0.2,
+    10.1.0 and 11.0.0-Beta) returns a lazy expression that is parsed only on first evaluation.
+  - `missingValue`: `@init`, `@load`, `@bind`, `@save`, `@ref`, `@command` or `@global-command`
+    without a `value` argument; the binder then throws `loadExpr is null` (or the like) once the
+    element is created. ZK's annotation parser produces this from an expression containing `=`,
+    such as `@load(a += 'x')`, which it reads as a named argument. Such an annotation's arguments are
+    not checked again for `expressionSyntax`.
+  - `misplacedAnnotation`: `@command`/`@global-command` on an attribute that is not an event, or
+    `@init`/`@load`/`@bind`/`@save`/`@ref` on an event attribute. The binder handles each kind on
+    one side only (`AnnotateBinderHelper.processComponentBindings0`, which tests an event as `on`
+    followed by an upper-case letter) and silently ignores the other.
+  `mvvm` is `false`, with no problems, when the page carries none of these annotations. A page ZK
+  cannot parse is answered with the structured failure body, as a failed `?listeners=json` render
+  is; a missing page with the same `404`. Without zkbind on the classpath that includes every page
+  with an annotation: ZK's parser reads the binder's init attribute, which only zkbind configures
+  (`Parser`, measured on ZK 9.6.0.2, 10.1.0-jakarta and 11.0.0-Beta), so a render of it fails too. An `<include>`d page is
+  not read: request it on its own. The rest of the proposed FR-33 (a per-binding listing,
+  `templateNotFound`, evaluated values) stays in [zul_preview_proposals.md](zul_preview_proposals.md).
+  Why: pages written by AI agents shipped all three kinds inside an empty list's `<template>`,
+  where no first paint reaches them. The shipped endpoint was run over 143 distinct annotated
+  pages (19 from cleanroom agent output, 124 from the zkbooks reference apps) on ZK 9.6.0.2 and
+  11.0.0-Beta with EE jars and 10.1.0-jakarta CE: 136, 137 and 110 pages parsed (the rest name
+  classes or components outside those jars), and each version reported the same 16 problems in 4
+  agent pages, all real, with no false positive.
+  — `BindingCheck`, `BindExpressions`, `AbstractRenderEngine.checkBindings`, `PreviewHttpServer`
 - **Proposed endpoints.** Launcher features that are specified but not implemented yet
-  (`?error=json`, `?wires=json`, `?tree=json`, `?bindings=json`) are kept in
+  (`?error=json`, `?wires=json`, `?tree=json`, the rest of `?bindings=json`) are kept in
   [zul_preview_proposals.md](zul_preview_proposals.md), not here, so this section lists only what the
   launcher does today.
 

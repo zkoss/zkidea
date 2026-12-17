@@ -53,6 +53,20 @@ public interface RenderEngine extends Closeable {
         throw new UnsupportedOperationException(getClass().getName() + " does not list listeners");
     }
 
+    /**
+     * The page's binding problems (FR-33): the MVVM annotations ZK would reject or silently ignore,
+     * read from the page definition ZK parses. Nothing is rendered and no controller runs, so the
+     * answer ({@link RenderResult#getListing()}) always reports the controllers as skipped. A page
+     * ZK cannot parse is a failure, a missing one is not served, as for a render. Serves
+     * {@code GET /<path>.zul?bindings=json}; the schema is in README.md.
+     *
+     * @param zulPath servlet path of the ZUL, e.g. {@code "/plain.zul"}
+     * @throws UnsupportedOperationException if this engine cannot check bindings
+     */
+    default RenderResult checkBindings(String zulPath) {
+        throw new UnsupportedOperationException(getClass().getName() + " does not check bindings");
+    }
+
     /** @param pathInfo the part of the URL after the {@code /zkau} prefix, e.g. {@code "/web/foo/js/zk/zk.wpd"} */
     ResourceResult resource(String pathInfo);
 

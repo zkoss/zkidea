@@ -81,6 +81,11 @@ public abstract class AbstractRenderEngine implements RenderEngine {
      * for the same reason as {@link #isolationScopeSet}. JDK types only cross: a desktop in, a JSON
      * {@code String} out. */
     private final Method listenerCollect;
+    /** {@code BindingCheck.check(String path)} on the hooks classes (FR-33): an {@code Optional<String>}
+     *  JSON object back, empty for a missing page; JDK types only cross, as for the listing. */
+    private final Method bindingCheck;
+    /** The status ZK's renderer answers for a page it cannot find, and so the one a check answers too. */
+    private static final int HTTP_NOT_FOUND = 404;
     /** {@code CreationTrace.reset()} and {@code CreationTrace.failureLocation(Throwable)} on the hooks
      * classes (FR-31): which element a failed render was creating. A {@code Throwable} in, a
      * {@code String[]} out. */
@@ -142,6 +147,8 @@ public abstract class AbstractRenderEngine implements RenderEngine {
                     .getField("TARGET_ATTRIBUTE").get(null);
             listenerCollect = zkLoader.loadClass("org.zkoss.zkpreview.hooks.ListenerCollector")
                     .getMethod("collect", Object.class);
+            bindingCheck = zkLoader.loadClass("org.zkoss.zkpreview.hooks.BindingCheck")
+                    .getMethod("check", String.class);
             Class<?> traceCls = zkLoader.loadClass("org.zkoss.zkpreview.hooks.CreationTrace");
             creationTraceReset = traceCls.getMethod("reset");
             creationTraceFailureLocation = traceCls.getMethod("failureLocation", Throwable.class);
@@ -425,6 +432,31 @@ public abstract class AbstractRenderEngine implements RenderEngine {
     @Override
     public RenderResult renderListeners(String zulPath, Map<String, String> headers) {
         return render(new RenderRequest(zulPath, headers, Output.LISTENERS));
+    }
+
+    /**
+     * FR-33: reads the page definition on the calling thread, with ZK's class loader as the context
+     * one, as a render does. No render, no executor and no controller budget: nothing project-owned
+     * runs, so the controllers are reported as skipped in every mode. A parse failure is mapped the
+     * way a render's is, so the answer matches the page's own error.
+     */
+    @Override
+    public RenderResult checkBindings(String zulPath) {
+        ClassLoader prev = Thread.currentThread().getContextClassLoader();
+        Thread.currentThread().setContextClassLoader(zkLoader);
+        try {
+            Optional<?> answer = (Optional<?>) bindingCheck.invoke(null, zulPath);
+            RenderResult r = answer.isPresent()
+                    ? RenderResult.listing((String) answer.get())
+                    : pageNotServed(zulPath, HTTP_NOT_FOUND);
+            return r.withControllers(ControllerOutcome.SKIPPED, null);
+        } catch (InvocationTargetException e) {
+            return RenderResult.failure(ErrorMapper.map(zulPath, e.getCause() != null ? e.getCause() : e));
+        } catch (ReflectiveOperationException e) {
+            throw new IllegalStateException("the binding check of " + zulPath + " could not be called", e);
+        } finally {
+            Thread.currentThread().setContextClassLoader(prev);
+        }
     }
 
     private RenderResult render(RenderRequest request) {

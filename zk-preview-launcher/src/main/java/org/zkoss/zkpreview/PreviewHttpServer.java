@@ -32,6 +32,8 @@ import java.util.regex.Pattern;
  *       naming the target (#68)</li>
  *   <li>{@code GET *.zul?listeners=json} -> the same render, answered with the page's event
  *       listeners as JSON instead of its HTML</li>
+ *   <li>{@code GET *.zul?bindings=json} -> the page's binding problems as JSON, read from its
+ *       page definition without a render (FR-33)</li>
  *   <li>{@code GET /zkau/web/*} -> resource (extendlet-processed JS/CSS)</li>
  *   <li>{@code POST /zkau} -> benign AU stub (first paint never issues an AU round-trip)</li>
  *   <li>{@code GET|HEAD <anything else>} -> a regular file from the {@code --webapp} docroot,
@@ -67,6 +69,9 @@ public final class PreviewHttpServer {
     /** The query parameter that asks a {@code .zul} for its listener listing, and its one format. */
     private static final String LISTENERS_PARAMETER = "listeners";
     private static final String LISTENERS_FORMAT = "json";
+    /** The query parameter that asks a {@code .zul} for its binding check (FR-33); same one format. */
+    private static final String BINDINGS_PARAMETER = "bindings";
+    private static final String BINDINGS_FORMAT = "json";
     private static final String JSON_CONTENT_TYPE = "application/json;charset=UTF-8";
 
     /**
@@ -77,6 +82,7 @@ public final class PreviewHttpServer {
     private static final byte[] NOT_FOUND_BODY = ("Not found. This server answers:\n"
             + "  GET /<path>.zul                  a rendered ZUL page\n"
             + "  GET /<path>.zul?listeners=json   that page's event listeners as JSON\n"
+            + "  GET /<path>.zul?bindings=json    that page's binding problems as JSON\n"
             + "  GET /zkau/web/*                  ZK's own JavaScript and CSS\n"
             + "  GET /<any other path>            a regular file under the --webapp docroot\n"
             + "Run the launcher with --help for details.\n").getBytes(StandardCharsets.UTF_8);
@@ -168,6 +174,11 @@ public final class PreviewHttpServer {
             handleListenerListing(exchange, path, listingFormat.get());
             return;
         }
+        Optional<String> bindingsFormat = queryParameter(exchange, BINDINGS_PARAMETER);
+        if (bindingsFormat.isPresent()) {
+            handleBindingCheck(exchange, path, bindingsFormat.get());
+            return;
+        }
         RenderResult r = engine.renderZul(path, requestHeaders(exchange));
         noStore(exchange);
         reportControllers(exchange, r);
@@ -207,7 +218,25 @@ public final class PreviewHttpServer {
             send(exchange, 400, "text/plain;charset=UTF-8", refusal.getBytes(StandardCharsets.UTF_8));
             return;
         }
-        RenderResult r = engine.renderListeners(path, requestHeaders(exchange));
+        sendJsonAnswer(exchange, engine.renderListeners(path, requestHeaders(exchange)));
+    }
+
+    /**
+     * {@code ?bindings=json} (FR-33): the page's binding problems, answered like a listing -- the
+     * same headers, the same 404 for a missing page, and the structured error for a page ZK cannot
+     * parse. Any other format is refused, as for {@code ?listeners=}.
+     */
+    private void handleBindingCheck(HttpExchange exchange, String path, String format) throws IOException {
+        if (!BINDINGS_FORMAT.equals(format)) {
+            String refusal = "unsupported bindings format '" + format + "'; use ?bindings=json\n";
+            send(exchange, 400, "text/plain;charset=UTF-8", refusal.getBytes(StandardCharsets.UTF_8));
+            return;
+        }
+        sendJsonAnswer(exchange, engine.checkBindings(path));
+    }
+
+    /** A JSON answer about a page: the body on success, the structured error on failure. */
+    private void sendJsonAnswer(HttpExchange exchange, RenderResult r) throws IOException {
         noStore(exchange);
         reportControllers(exchange, r);
         if (r.isNotServed()) {

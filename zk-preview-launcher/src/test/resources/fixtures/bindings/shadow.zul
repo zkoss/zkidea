@@ -1,0 +1,10 @@
+<window viewModel="@id('vm') @init('com.example.zkpreview.listeners.OrderViewModel')">
+  <forEach items="@load(vm.rows +)">
+    <label value="@load(each.name ?)"/>
+  </forEach>
+  <if test="@load(vm.flag +)">
+    <label value="@load(vm.inner +)"/>
+  </if>
+  <apply templateURI="@load(vm.uri)"/>
+  <forEach items="@load(vm.rows)"><label value="@load(each.name)"/></forEach>
+</window>

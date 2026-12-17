@@ -1,0 +1,3 @@
+<window>
+  <label value="@load(vm.days += ' days')"/>
+</window>

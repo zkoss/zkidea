@@ -64,7 +64,10 @@
   element is not shown (C5: a `visible` bound to a `false` field) and whether a list was drawn from
   its template or by ZK's default renderer (C4); C6 and C7 asked for the ZUL line, which FR-31
   covers. The DOM shows only `uuid`s, and `?listeners=json` lists only components with listeners.
-- **FR-33 (binding listing)** `GET *.zul?bindings=json` renders the
+- **FR-33 (binding listing)** *The `problems` part of `?bindings=json` has shipped (#159, see
+  [zul_preview_spec.md](zul_preview_spec.md) §2.5); what follows is the part still proposed. It
+  would extend the same answer, and needs a render, which the shipped part does not.*
+  `GET *.zul?bindings=json` renders the
   page as `?listeners=json` does and lists, for every component with MVVM annotations, each binding:
   the component (`uuid`, `id`, `tag`), the attribute or event, the annotation (`init`, `load`,
   `bind`, `save`, `command`, `global-command`, `form`, `template`, …), its expression and its

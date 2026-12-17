@@ -1,0 +1,5 @@
+<?xel-method prefix="fx" name="shout" class="com.example.zkpreview.listeners.XelFunctions" signature="java.lang.String shout(java.lang.String)"?>
+<window viewModel="@id('vm') @init('com.example.zkpreview.listeners.OrderViewModel')">
+  <label value="@load(fx:shout(vm.name))"/>
+  <label value="@load(fx:whisper(vm.name))"/>
+</window>

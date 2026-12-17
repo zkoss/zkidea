@@ -1,0 +1,3 @@
+<window>
+  <label value="@load(vm.name)">
+</window>

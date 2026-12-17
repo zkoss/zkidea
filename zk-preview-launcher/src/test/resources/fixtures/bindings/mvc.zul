@@ -1,0 +1,3 @@
+<window apply="com.example.zkpreview.listeners.OrderComposer">
+  <button id="save" label="Save" onClick='alert("saved")'/>
+</window>
