@@ -9,6 +9,9 @@
   declares, and a project file ZK rejects cannot take them along.
   Isolation is the default and the only mode the IntelliJ plugin uses.
 
+  It also registers ElementLines, in every mode, which records the ZUL line of each
+  parsed element so a failed render can name the element it failed on (FR-31).
+
   It also registers RedirectRecorder, in every mode, which records where a page
   navigated to during its first paint so the launcher can explain it (#68).
 
@@ -33,5 +36,8 @@
     </listener>
     <listener>
         <listener-class>org.zkoss.zkpreview.hooks.RedirectRecorder</listener-class>
+    </listener>
+    <listener>
+        <listener-class>org.zkoss.zkpreview.hooks.ElementLines</listener-class>
     </listener>
 </zk>

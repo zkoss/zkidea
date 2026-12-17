@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- FR-31 fixture: the failing start tag spans lines 6-8; ZK's parser reports line 8, the closing '>'. -->
+<zk xmlns="http://www.zkoss.org/2005/zul">
+    <window title="Multi-line tag">
+        <label id="dup" value="first"/>
+        <label
+            id="dup"
+            value="second"/>
+    </window>
+</zk>

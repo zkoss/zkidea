@@ -7,10 +7,13 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.UncheckedIOException;
 import java.net.MalformedURLException;
+import java.net.URI;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.FileSystemNotFoundException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.Paths;
 import java.util.Collections;
 import java.util.Enumeration;
 import java.util.EventListener;
@@ -275,6 +278,23 @@ public class MockServletContextCore {
             return file.toUri().toURL();
         } catch (IOException e) {
             throw new UncheckedIOException("could not write the preview's zk.xml to a temp file", e);
+        }
+    }
+
+    /**
+     * The docroot path ({@code /dir/page.zul}) of a page ZK parsed from {@code location}, the URL
+     * {@link #getResource} handed it (FR-31); empty for a page from anywhere else, such as a jar.
+     */
+    public Optional<String> docrootPathOf(String location) {
+        try {
+            Path file = Paths.get(URI.create(location)).toAbsolutePath().normalize();
+            Path root = webappDir.toAbsolutePath().normalize();
+            if (!file.startsWith(root)) {
+                return Optional.empty();
+            }
+            return Optional.of("/" + root.relativize(file).toString().replace(File.separatorChar, '/'));
+        } catch (IllegalArgumentException | FileSystemNotFoundException e) {
+            return Optional.empty();
         }
     }
 

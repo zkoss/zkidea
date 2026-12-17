@@ -3,11 +3,11 @@ package org.zkoss.zkpreview;
 /**
  * Structured render failure. {@code message} must contain the offending fully-qualified
  * class name when a missing class is the cause. {@code zulFile}/{@code line}/{@code column}
- * are best-effort: they are populated only when the failing layer reports a position in its
- * own exception -- guaranteed for BeanShell/{@code <zscript>} failures, and structurally
- * absent for a component-hierarchy {@code UiException} (e.g. "Unsupported parent for row"),
- * whose chain carries no cause and no position-shaped message at all. A null line there is
- * therefore correct, not a mapper defect.
+ * are best-effort: they come from the failing layer's own message when it reports a position
+ * (guaranteed for BeanShell/{@code <zscript>} failures), else from the element ZK was creating
+ * when the render failed (FR-31, {@link #at}; no column then). Both can be absent, e.g. for
+ * "Unsupported parent for row" on a {@code <row>} with no attributes, whose element ZK recorded
+ * no position for. A null line there is correct, not a mapper defect.
  */
 public final class RenderError {
     private final RenderPhase phase;
@@ -31,6 +31,11 @@ public final class RenderError {
         this.line = line;
         this.column = column;
         this.stackTrace = stackTrace;
+    }
+
+    /** This error placed at {@code line} of {@code zulFile}, the element the render failed on (FR-31). */
+    public RenderError at(String zulFile, int line) {
+        return new RenderError(phase, message, zulFile, line, null, stackTrace);
     }
 
     public RenderPhase getPhase() {

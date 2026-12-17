@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- FR-31 fixture: the failure is inside the included page, so that file is reported. -->
+<zk xmlns="http://www.zkoss.org/2005/zul">
+    <window title="Include duplicate id">
+        <include src="/failure-line/duplicate-id-fragment.zul"/>
+    </window>
+</zk>

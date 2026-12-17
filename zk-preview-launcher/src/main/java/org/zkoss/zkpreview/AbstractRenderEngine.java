@@ -81,6 +81,11 @@ public abstract class AbstractRenderEngine implements RenderEngine {
      * for the same reason as {@link #isolationScopeSet}. JDK types only cross: a desktop in, a JSON
      * {@code String} out. */
     private final Method listenerCollect;
+    /** {@code CreationTrace.reset()} and {@code CreationTrace.failureLocation(Throwable)} on the hooks
+     * classes (FR-31): which element a failed render was creating. A {@code Throwable} in, a
+     * {@code String[]} out. */
+    private final Method creationTraceReset;
+    private final Method creationTraceFailureLocation;
     /** Shared mock context created by the subclass; downcast back to the adapter type inside the seams. */
     protected final MockServletContextCore servletContext;
     /** ZK's {@code HttpSessionListener}, kept to end each render's session and, on {@link #close}, the
@@ -137,6 +142,9 @@ public abstract class AbstractRenderEngine implements RenderEngine {
                     .getField("TARGET_ATTRIBUTE").get(null);
             listenerCollect = zkLoader.loadClass("org.zkoss.zkpreview.hooks.ListenerCollector")
                     .getMethod("collect", Object.class);
+            Class<?> traceCls = zkLoader.loadClass("org.zkoss.zkpreview.hooks.CreationTrace");
+            creationTraceReset = traceCls.getMethod("reset");
+            creationTraceFailureLocation = traceCls.getMethod("failureLocation", Throwable.class);
         } catch (ReflectiveOperationException e) {
             throw new IllegalStateException("Failed to bootstrap the ZK mock webapp", e);
         } finally {
@@ -239,6 +247,7 @@ public abstract class AbstractRenderEngine implements RenderEngine {
         Thread.currentThread().setContextClassLoader(zkLoader);
         try {
             isolationScopeSet.invoke(null, isolated);
+            creationTraceReset.invoke(null);
             // P2-8: the only call site of setHeader in the whole launcher -- the mock has always
             // had the setter and nothing ever called it, so ZK saw a request with no headers at
             // all. Applied here, after the subclass built the request and before service(), so
@@ -250,18 +259,66 @@ public abstract class AbstractRenderEngine implements RenderEngine {
             layoutServiceMethod.invoke(layoutServlet, req, resp);
             return servedOutcome(request, req, resp);
         } catch (InvocationTargetException e) {
-            return RenderResult.failure(ErrorMapper.map(zulPath, e.getCause() != null ? e.getCause() : e));
+            return RenderResult.failure(mapFailure(zulPath, e.getCause() != null ? e.getCause() : e));
         } catch (Exception e) {
-            return RenderResult.failure(ErrorMapper.map(zulPath, e));
+            return RenderResult.failure(mapFailure(zulPath, e));
         } finally {
             endSession(req);
             try {
                 isolationScopeClear.invoke(null);
+                // The trace holds the page's ComponentInfos, whose classes are the engine's ZK
+                // classes: left on a pooled thread, it keeps a closed engine's class loader alive.
+                creationTraceReset.invoke(null);
             } catch (ReflectiveOperationException ignored) {
                 // Nothing actionable: the thread-local is only read by the hooks, and the next
                 // render on this thread sets it again before reading it.
             }
             Thread.currentThread().setContextClassLoader(prev);
+        }
+    }
+
+    /**
+     * The structured error for a failed render, placed on the ZUL element ZK was creating when the
+     * message itself names no line (FR-31, #155). A line found in the message wins. The error is
+     * left as it is when the element's page is not in the docroot (a page from a jar): its location
+     * would be a local absolute path, which the error page puts into a prefilled GitHub issue.
+     */
+    private RenderError mapFailure(String zulPath, Throwable failure) {
+        RenderError error = ErrorMapper.map(zulPath, failure);
+        if (error.getLine() != null) {
+            return error;
+        }
+        return failingElementOf(failure).map(where -> error.at(where.page, where.line)).orElse(error);
+    }
+
+    /** Where the element a failed render was creating was declared, when that is known and in the docroot. */
+    private Optional<ElementPosition> failingElementOf(Throwable failure) {
+        String[] pathAndLine;
+        try {
+            pathAndLine = (String[]) creationTraceFailureLocation.invoke(null, failure);
+        } catch (ReflectiveOperationException | RuntimeException e) {
+            // Never let locating the failure replace the failure itself.
+            System.err.println("[zk-preview] could not locate the element a render failed on: " + e);
+            return Optional.empty();
+        }
+        if (pathAndLine.length != 2 || pathAndLine[0] == null) {
+            return Optional.empty();
+        }
+        int line = Integer.parseInt(pathAndLine[1]);
+        if (line <= 0) {
+            return Optional.empty();
+        }
+        return servletContext.docrootPathOf(pathAndLine[0]).map(page -> new ElementPosition(page, line));
+    }
+
+    /** A ZUL element's declaration: its page as a docroot path, and the line ZK's parser recorded. */
+    private static final class ElementPosition {
+        final String page;
+        final int line;
+
+        ElementPosition(String page, int line) {
+            this.page = page;
+            this.line = line;
         }
     }
 
