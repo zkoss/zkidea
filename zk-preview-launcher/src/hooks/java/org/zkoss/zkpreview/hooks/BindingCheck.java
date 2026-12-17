@@ -112,10 +112,13 @@ public final class BindingCheck {
     private void checkAnnotation(Site site) {
         String name = site.annotation.getName();
         boolean event = isEvent(site.attribute);
-        if ((EVENT_BINDINGS.contains(name) && !event) || (PROPERTY_BINDINGS.contains(name) && event)) {
+        boolean misplaced = (EVENT_BINDINGS.contains(name) && !event) || (PROPERTY_BINDINGS.contains(name) && event);
+        if (misplaced) {
             String value = site.annotation.getAttribute(VALUE_ARGUMENT);
             report(site, "misplacedAnnotation", VALUE_ARGUMENT, value,
                     "the binder ignores @" + name + " on " + (event ? "an event" : "a non-event attribute"));
+        } else {
+            checkSingleValue(site);
         }
         boolean needsValue = PROPERTY_BINDINGS.contains(name) || EVENT_BINDINGS.contains(name);
         if (needsValue && site.annotation.getAttribute(VALUE_ARGUMENT) == null) {
@@ -124,6 +127,17 @@ public final class BindingCheck {
             return;
         }
         checkArguments(site);
+    }
+
+    /**
+     * ZK's parser files an unnamed argument and one named {@code value} under the same key, so
+     * {@code @command('save', value=x)} holds two values; the binder takes exactly one and throws
+     * when the page loads. Several unnamed arguments never get here: the parser keeps the last.
+     */
+    private void checkSingleValue(Site site) {
+        String[] values = site.annotation.getAttributeValues(VALUE_ARGUMENT);
+        expressions().singleValueError(values, site.annotation).ifPresent(message ->
+                report(site, "multipleValues", VALUE_ARGUMENT, String.join(", ", values), message));
     }
 
     private void checkArguments(Site site) {

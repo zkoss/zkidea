@@ -335,6 +335,14 @@ explanatory message with a "Report on GitHub" link (see FR-19).
     `@init`/`@load`/`@bind`/`@save`/`@ref` on an event attribute. The binder handles each kind on
     one side only (`AnnotateBinderHelper.processComponentBindings0`, which tests an event as `on`
     followed by an upper-case letter) and silently ignores the other.
+  - `multipleValues`: a binding annotation, on the side the binder handles, whose `value` holds
+    more than one string. ZK's annotation parser files an unnamed argument and a named `value=`
+    argument under the same key (`AnnotationMap.AnnotImpl.addAttribute` concatenates them), so
+    `@command('save', value=item)` holds two; the binder's `AnnotationUtil.testString` then throws
+    `only allow one string of @command` once the element is created. The check calls that same
+    method, so its rule and message are the binder's. Several unnamed arguments alone
+    (`@command('save', item)`) are not reported: the parser keeps only the last, so the page
+    definition holds one value and the earlier ones are gone before the check could see them.
   `mvvm` is `false`, with no problems, when the page carries none of these annotations. A page ZK
   cannot parse is answered with the structured failure body, as a failed `?listeners=json` render
   is; a missing page with the same `404`. Without zkbind on the classpath that includes every page
