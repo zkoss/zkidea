@@ -299,6 +299,14 @@ explanatory message with a "Report on GitHub" link (see FR-19).
   with controllers run; ZK 9.6.0.2, 10.1.0 and 11.0.0-Beta all report it without a position, and after every element exists
   (evaluation case C3).
   — `ElementLines`, `CreationTrace`, `PreviewUiFactory`, `AbstractRenderEngine`, `MockServletContextCore`
+- **FR-34 (running the project's controllers, launcher only)** The standalone launcher can be
+  started with `--isolation off`; the plugin never does this. The page's own Composers and
+  ViewModels then run, so bound values and model-bound rows are real instead of placeholders. This
+  executes project code, so the mode is opt-in and fail-soft: when a controller throws, cannot be
+  loaded or overruns its time budget, the page is rendered again isolated and served normally. Each
+  `.zul` response says whether the controllers were skipped, ran, or failed, and for a failure
+  names the exception and the first project source line it came from. Flags and headers are in
+  `zk-preview-launcher/README.md`.
 - **Proposed endpoints.** Launcher features that are specified but not implemented yet
   (`?error=json`, `?wires=json`, `?tree=json`, `?bindings=json`) are kept in
   [zul_preview_proposals.md](zul_preview_proposals.md), not here, so this section lists only what the
@@ -573,7 +581,8 @@ a survey of ZK's `ConfigParser`, `Devices` and every library-property reader (ZK
   - **Read once, followed by the open pane (#81, #120).** ZK reads `WEB-INF/zk.xml` and the
     project directories' classpath files once, when the launcher starts, so an edit shows only in a
     new launcher. The pane follows every file in the server key's fingerprint (FR-11), existing or
-    not: a write, create, delete, rename, move or copy of the file or of a directory above it
+    not, which a project `lang.xml` is not: an edit to it shows only once a new launcher starts for
+    another reason (L-15). For the fingerprinted files: a write, create, delete, rename, move or copy of the file or of a directory above it
     prepares the preview again. So does every build the IDE runs (Build Project, Build Module,
     Rebuild, and the build before a run, debug or test configuration; `ProjectTaskListener.finished`,
     whatever its outcome), because a build need not refresh the VFS under its output roots. A goal
@@ -588,7 +597,8 @@ a survey of ZK's `ConfigParser`, `Devices` and every library-property reader (ZK
     resource root and the built copy in the output root. ZK keeps one file per `<config-name>`
     (per `<addon-name>` for `lang-addon.xml`): the one its class loader lists last
     (`ClassLocator.getDependentXMLResources`). The resource roots come after the output roots on
-    the launcher classpath (FR-7), so a saved source copy applies at once, before any build.
+    the launcher classpath (FR-7), so a saved source copy applies at once, before any build
+    (not for `lang.xml`, which the pane does not follow).
     Measured for `zk.xml` and `config.xml` on ZK 9.6.0.2 and 10.1.0-jakarta (`ProjectZkXmlTest`
     T12) and with the packaged launcher on a copy of `manual-test-springboot` given a
     `metainfo/zk/zk.xml`; for `lang-addon.xml` inferred,
