@@ -85,11 +85,11 @@ class ServerEventsTest {
             awaitWidgets(page);
 
             String input = "#" + uuid(page, "name");
-            page.fill(input, "Ann");
+            page.fill(input, "Ann 王小明");
             page.waitForResponse(r -> r.url().endsWith("/zkau"), () -> page.press(input, "Tab"));
             awaitSettled(page);
 
-            assertEquals("hello Ann", text(page, "status"));
+            assertEquals("hello Ann 王小明", text(page, "status"));
         }
     }
 

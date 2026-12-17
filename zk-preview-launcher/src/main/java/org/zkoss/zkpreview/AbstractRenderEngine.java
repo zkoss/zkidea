@@ -816,6 +816,7 @@ public abstract class AbstractRenderEngine implements RenderEngine {
         Thread.currentThread().setContextClassLoader(zkLoader);
         try {
             isolationScopeSet.invoke(null, false);
+            creationTraceReset.invoke(null);
             MockHttpServletResponseCore resp = createResponse();
             updateServiceMethod.invoke(updateServlet, req, resp);
             String type = resp.getContentType() == null ? AU_CONTENT_TYPE : resp.getContentType();
@@ -828,6 +829,9 @@ public abstract class AbstractRenderEngine implements RenderEngine {
         } finally {
             try {
                 isolationScopeClear.invoke(null);
+                // An event can create components (a template re-rendered), which the trace records;
+                // as after a render, a pooled thread must not keep them.
+                creationTraceReset.invoke(null);
             } catch (ReflectiveOperationException ignored) {
                 // As after a render: the next request on this thread sets the scope before reading it.
             }

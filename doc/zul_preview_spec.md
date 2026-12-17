@@ -377,7 +377,11 @@ explanatory message with a "Report on GitHub" link (see FR-19).
   - **Settle signal for callers:** the `POST /zkau` response, then `!zAu.processing()`. Waiting for
     `!zAu.processing()` alone ends before the client has sent the request (measured with
     Playwright, 20 clicks: 20 stale reads alone, 0 with the response wait first).
-  - Not covered: a time budget for an event handler, server push, file upload.
+  - A controllers attempt that exceeded `--controller-timeout` and finished later, after its
+    isolated retry was served, still keeps its desktop: no browser holds it, and it only takes one
+    of the 8 places until newer renders push it out.
+  - Not covered: a time budget for an event handler (a hung one holds an HTTP thread), server
+    push, file upload.
   Why: agents writing ZUL pages could see only the first paint, while most remaining defects of
   their pages were in states after an interaction (a stale error message, counts that ignore a
   filter). Measured on ZK 9.6.0.2, 10.1.0-jakarta and 11.0.0-Beta: a `@Listen` click and change and
