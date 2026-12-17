@@ -1,0 +1,4 @@
+<window viewModel="@id('vm') @init('com.example.zkpreview.listeners.CounterViewModel')">
+  <label id="count" value="@load(vm.count)"/>
+  <button id="inc" label="+" onClick="@command('increment')"/>
+</window>

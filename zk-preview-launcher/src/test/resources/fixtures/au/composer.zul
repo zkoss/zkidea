@@ -1,0 +1,5 @@
+<window apply="com.example.zkpreview.listeners.ClickComposer">
+  <label id="status" value="idle"/>
+  <button id="go" label="Go"/>
+  <textbox id="name"/>
+</window>

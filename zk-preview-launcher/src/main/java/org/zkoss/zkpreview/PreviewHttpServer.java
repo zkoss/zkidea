@@ -35,7 +35,8 @@ import java.util.regex.Pattern;
  *   <li>{@code GET *.zul?bindings=json} -> the page's binding problems as JSON, read from its
  *       page definition without a render (FR-33)</li>
  *   <li>{@code GET /zkau/web/*} -> resource (extendlet-processed JS/CSS)</li>
- *   <li>{@code POST /zkau} -> benign AU stub (first paint never issues an AU round-trip)</li>
+ *   <li>{@code POST /zkau} -> a server event, processed by ZK for a page whose controllers ran
+ *       (FR-34), otherwise the empty AU envelope</li>
  *   <li>{@code GET|HEAD <anything else>} -> a regular file from the {@code --webapp} docroot,
  *       confined to it; other methods on such a file get {@code 405}</li>
  *   <li>anything left -> {@code 404}: a card saying nothing is served there for a document
@@ -152,9 +153,16 @@ public final class PreviewHttpServer {
         }
     }
 
+    /**
+     * A server event (FR-34). The engine decides whether a live desktop answers it or the empty
+     * envelope does; either way the body is read in full, as the client expects of the request.
+     */
     private void handleAuPost(HttpExchange exchange) throws IOException {
-        byte[] body = engine.auStub();
-        send(exchange, 200, "text/plain;charset=UTF-8", body);
+        byte[] request = exchange.getRequestBody().readAllBytes();
+        String contentType = exchange.getRequestHeaders().getFirst("Content-Type");
+        ResourceResult r = engine.au(request, contentType, requestHeaders(exchange));
+        r.getHeaders().forEach((name, value) -> exchange.getResponseHeaders().set(name, value));
+        send(exchange, r.getStatus(), r.getContentType(), r.getBody());
     }
 
     private void handleZkResource(HttpExchange exchange, String path) throws IOException {
@@ -190,6 +198,7 @@ public final class PreviewHttpServer {
             // Likewise before isSuccess(): a page that redirected has no error to render (#68).
             sendRedirected(exchange, new ErrorPageRenderer.Redirect(path, r.getRedirectTarget().orElseThrow()));
         } else if (r.isSuccess()) {
+            reportServerEvents(exchange, r);
             sendHtml(exchange, HTTP_OK, withCanvasBackground(r.getHtml()));
         } else {
             // Serve a formatted HTML error page so the browser shows a readable error,
@@ -588,6 +597,17 @@ public final class PreviewHttpServer {
         String failure = headerSafe(r.getControllerFailure());
         if (failure != null) {
             exchange.getResponseHeaders().set("X-ZK-Preview-Controller-Failure", failure);
+        }
+    }
+
+    /**
+     * {@code X-ZK-Preview-AU: live} on a page whose controllers ran (FR-34): the engine kept its
+     * desktop, so the page's server events reach its Composer or ViewModel. Absent on an isolated
+     * render and on a controller failure's isolated retry, whose clicks get the empty envelope.
+     */
+    private static void reportServerEvents(HttpExchange exchange, RenderResult r) {
+        if (r.getControllers() == ControllerOutcome.EXECUTED) {
+            exchange.getResponseHeaders().set("X-ZK-Preview-AU", "live");
         }
     }
 

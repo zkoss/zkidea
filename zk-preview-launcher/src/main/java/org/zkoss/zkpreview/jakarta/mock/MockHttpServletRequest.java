@@ -75,7 +75,7 @@ public class MockHttpServletRequest extends MockHttpServletRequestCore implement
 
     @Override
     public ServletInputStream getInputStream() throws IOException {
-        return new MockServletInputStream(new byte[0]);
+        return new MockServletInputStream(body());
     }
 
     @Override

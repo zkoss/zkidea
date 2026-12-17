@@ -59,6 +59,14 @@ public abstract class AbstractRenderEngine implements RenderEngine {
      * the request under this name (the same string in the jakarta builds), still alive after
      * {@code service} returns. */
     private static final String DESKTOP_ATTRIBUTE = "javax.zkoss.zk.ui.desktop";
+    /** How many desktops of controllers-on renders stay live for server events; the oldest goes first. */
+    static final int LIVE_DESKTOP_LIMIT = 8;
+    /** The parameter ZK's client names the desktop of an AU request with. */
+    private static final String DESKTOP_ID_PARAMETER = "dtid";
+    private static final String AU_CONTENT_TYPE = "text/plain;charset=UTF-8";
+    /** Set by the HTTP layer itself, from the body it sends. */
+    private static final java.util.Set<String> NOT_PASSED_ON = java.util.Set.of("content-type", "content-length",
+            "content-encoding", "transfer-encoding");
 
     /** What a render answers with: the page, or the page's listener listing ({@code ?listeners=json}). */
     private enum Output { PAGE, LISTENERS }
@@ -69,6 +77,7 @@ public abstract class AbstractRenderEngine implements RenderEngine {
 
     private final ScopedZkClassLoader zkLoader;
     private final ControllerPolicy controllerPolicy;
+    private final LiveDesktops liveDesktops = new LiveDesktops(LIVE_DESKTOP_LIMIT, this::endSession);
     /** {@code IsolationScope.set(boolean)} / {@code .clear()} on the hooks classes, reached by
      * reflection for the same reason the servlets above are: the hook classes are compiled
      * against ZK and live on the scoped ZK classloader, so the main sourceSet must not -- and
@@ -86,6 +95,8 @@ public abstract class AbstractRenderEngine implements RenderEngine {
     private final Method bindingCheck;
     /** The status ZK's renderer answers for a page it cannot find, and so the one a check answers too. */
     private static final int HTTP_NOT_FOUND = 404;
+    private static final int HTTP_OK = 200;
+    private static final int HTTP_SERVER_ERROR = 500;
     /** {@code CreationTrace.reset()} and {@code CreationTrace.failureLocation(Throwable)} on the hooks
      * classes (FR-31): which element a failed render was creating. A {@code Throwable} in, a
      * {@code String[]} out. */
@@ -250,6 +261,7 @@ public abstract class AbstractRenderEngine implements RenderEngine {
     private RenderResult renderOnce(RenderRequest request, boolean isolated) {
         String zulPath = request.zulPath();
         MockHttpServletRequestCore req = createRequest(zulPath, null, "GET");
+        RenderResult result = null;
         ClassLoader prev = Thread.currentThread().getContextClassLoader();
         Thread.currentThread().setContextClassLoader(zkLoader);
         try {
@@ -264,13 +276,16 @@ public abstract class AbstractRenderEngine implements RenderEngine {
             request.headers().forEach(req::setHeader);
             MockHttpServletResponseCore resp = createResponse();
             layoutServiceMethod.invoke(layoutServlet, req, resp);
-            return servedOutcome(request, req, resp);
+            result = servedOutcome(request, req, resp);
+            return result;
         } catch (InvocationTargetException e) {
             return RenderResult.failure(mapFailure(zulPath, e.getCause() != null ? e.getCause() : e));
         } catch (Exception e) {
             return RenderResult.failure(mapFailure(zulPath, e));
         } finally {
-            endSession(req);
+            if (!keptLive(request, req, isolated, result)) {
+                endSession(req);
+            }
             try {
                 isolationScopeClear.invoke(null);
                 // The trace holds the page's ComponentInfos, whose classes are the engine's ZK
@@ -341,6 +356,34 @@ public abstract class AbstractRenderEngine implements RenderEngine {
         } catch (ReflectiveOperationException e) {
             System.err.println("[zk-preview] failed to end the session of " + req.getServletPath() + ": "
                     + (e.getCause() != null ? e.getCause() : e));
+        }
+    }
+
+    /**
+     * Keeps the session of a page rendered with the controllers running, so the browser's server
+     * events reach its desktop (FR-34). Isolated renders, listings, redirects and failures end
+     * theirs as before: no Composer or ViewModel of theirs could answer an event.
+     */
+    private boolean keptLive(RenderRequest request, MockHttpServletRequestCore req, boolean isolated,
+            RenderResult result) {
+        if (isolated || result == null || !result.isSuccess() || request.output() != Output.PAGE) {
+            return false;
+        }
+        Optional<String> desktopId = desktopIdOf(req);
+        desktopId.ifPresent(id -> liveDesktops.keep(id, req));
+        return desktopId.isPresent();
+    }
+
+    private static Optional<String> desktopIdOf(MockHttpServletRequestCore req) {
+        Object desktop = req.getAttribute(DESKTOP_ATTRIBUTE);
+        if (desktop == null) {
+            return Optional.empty();
+        }
+        try {
+            return Optional.ofNullable((String) desktop.getClass().getMethod("getId").invoke(desktop));
+        } catch (ReflectiveOperationException e) {
+            System.err.println("[zk-preview] could not read the id of a rendered desktop: " + e);
+            return Optional.empty();
         }
     }
 
@@ -738,6 +781,75 @@ public abstract class AbstractRenderEngine implements RenderEngine {
         return (nl >= 0 ? text.substring(0, nl) : text).trim();
     }
 
+    /**
+     * {@code POST /zkau} (FR-34): a request for a live desktop is handed to ZK's own
+     * {@code DHtmlUpdateServlet} in that desktop's session, with the controllers running, and its
+     * answer returned as written; anything else gets the empty envelope of {@link #auStub()}.
+     * Requests for one desktop run one at a time, as ZK expects of one browser tab.
+     */
+    @Override
+    public ResourceResult au(byte[] body, String contentType, Map<String, String> headers) {
+        String[] desktopIds = MockHttpServletRequestCore.parseForm(new String(body, StandardCharsets.UTF_8))
+                .get(DESKTOP_ID_PARAMETER);
+        Optional<MockHttpServletRequestCore> render = desktopIds == null || desktopIds.length == 0
+                ? Optional.empty()
+                : liveDesktops.find(desktopIds[0]);
+        if (render.isEmpty()) {
+            return ResourceResult.of(HTTP_OK, AU_CONTENT_TYPE, auStub());
+        }
+        synchronized (render.get()) {
+            return serveAu(render.get(), body, contentType, headers);
+        }
+    }
+
+    private ResourceResult serveAu(MockHttpServletRequestCore render, byte[] body, String contentType,
+            Map<String, String> headers) {
+        MockHttpServletRequestCore req = createRequestInSession(render, "/zkau", null, "POST");
+        req.setBody(contentType, body);
+        // Not Accept-Encoding: the update servlet would gzip, and nothing carries the encoding.
+        headers.forEach((name, value) -> {
+            if (!"accept-encoding".equalsIgnoreCase(name)) {
+                req.setHeader(name, value);
+            }
+        });
+        ClassLoader prev = Thread.currentThread().getContextClassLoader();
+        Thread.currentThread().setContextClassLoader(zkLoader);
+        try {
+            isolationScopeSet.invoke(null, false);
+            MockHttpServletResponseCore resp = createResponse();
+            updateServiceMethod.invoke(updateServlet, req, resp);
+            String type = resp.getContentType() == null ? AU_CONTENT_TYPE : resp.getContentType();
+            return ResourceResult.of(resp.getStatus(), type, resp.getContentBytes()).withHeaders(passedOn(resp));
+        } catch (ReflectiveOperationException e) {
+            Throwable cause = e instanceof InvocationTargetException && e.getCause() != null ? e.getCause() : e;
+            System.err.println("[zk-preview] a server event failed: " + cause);
+            return ResourceResult.of(HTTP_SERVER_ERROR, "text/plain;charset=UTF-8",
+                    String.valueOf(cause).getBytes(StandardCharsets.UTF_8));
+        } finally {
+            try {
+                isolationScopeClear.invoke(null);
+            } catch (ReflectiveOperationException ignored) {
+                // As after a render: the next request on this thread sets the scope before reading it.
+            }
+            Thread.currentThread().setContextClassLoader(prev);
+        }
+    }
+
+    /**
+     * The headers ZK set on a server event's response. They matter: without {@code ZK-SID} the
+     * client never advances its request sequence, and ZK answers the next event with the cached
+     * response of the previous one, so a second click changes nothing.
+     */
+    private static Map<String, String> passedOn(MockHttpServletResponseCore resp) {
+        Map<String, String> headers = new java.util.LinkedHashMap<>();
+        for (String name : resp.getHeaderNames()) {
+            if (!NOT_PASSED_ON.contains(name)) {
+                headers.put(name, resp.getHeader(name));
+            }
+        }
+        return headers;
+    }
+
     @Override
     public byte[] auStub() {
         // Valid empty AU response envelope. The preview is a one-shot render with no
@@ -769,6 +881,7 @@ public abstract class AbstractRenderEngine implements RenderEngine {
         ClassLoader prev = Thread.currentThread().getContextClassLoader();
         Thread.currentThread().setContextClassLoader(zkLoader);
         try {
+            liveDesktops.endAll();
             updateServlet.getClass().getMethod("destroy").invoke(updateServlet);
             layoutServlet.getClass().getMethod("destroy").invoke(layoutServlet);
             sessionListener.getClass().getMethod("contextDestroyed", servletContextEventClass())
@@ -815,4 +928,8 @@ public abstract class AbstractRenderEngine implements RenderEngine {
 
     /** Builds a mock response of this namespace whose captured body the base reads back. */
     protected abstract MockHttpServletResponseCore createResponse();
+
+    /** Builds a mock request over the session of {@code sessionOf}, for a server event on its desktop. */
+    protected abstract MockHttpServletRequestCore createRequestInSession(MockHttpServletRequestCore sessionOf,
+            String servletPath, String pathInfo, String method);
 }

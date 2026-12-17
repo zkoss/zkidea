@@ -173,7 +173,7 @@ explanatory message with a "Report on GitHub" link (see FR-19).
   with the page's event listeners as JSON (for agents; schema and limits in
   `zk-preview-launcher/README.md`); `GET *.zul?bindings=json` → the page's binding problems, read
   from its page definition without a render (FR-33); `GET /zkau/web/*` → ZK-extendlet-processed JS/CSS
-  resources; `POST /zkau` → a benign stubbed AU response (`{"rid":0,"rs":[]}`); any other path →
+  resources; `POST /zkau` → a server event of a page whose controllers ran (FR-34), otherwise the empty AU envelope (`{"rid":0,"rs":[]}`); any other path →
   a regular file under the docroot, else a `404` whose fixed body lists these endpoints (a card
   for a document navigation, below).
   The command line is parsed strictly by `CommandLine`, one table of flags that also generates the
@@ -272,7 +272,8 @@ explanatory message with a "Report on GitHub" link (see FR-19).
   — `RedirectRecorder`, `AbstractRenderEngine`, `PreviewHttpServer`, `PreviewNavigation`, `ErrorPageRenderer`
 - **FR-18 (session per render)** Each `renderZul`/`resource` call gets a fresh `MockHttpSession`,
   so ZK desktops do not accumulate in one session for the JVM's life and separate preview tabs do
-  not share a session.
+  not share a session. A page rendered with its controllers running keeps its session afterwards
+  for server events (FR-34); every other render's session ends with the render.
 - **FR-31 (ZUL line of a runtime render failure, #155)** When a render fails while ZK is creating a
   component and the exception message names no position, the structured error names the ZUL file
   and line of the element being created:
@@ -357,6 +358,31 @@ explanatory message with a "Report on GitHub" link (see FR-19).
   classes or components outside those jars), and each version reported the same 16 problems in 4
   agent pages, all real, with no false positive.
   — `BindingCheck`, `BindExpressions`, `AbstractRenderEngine.checkBindings`, `PreviewHttpServer`
+- **FR-34 (server events with `--isolation off`)** A page rendered with its controllers running
+  keeps its session and desktop, and `POST /zkau` naming that desktop (`dtid`) is processed by ZK's
+  own `DHtmlUpdateServlet` in that session with the controllers running: a click or a change runs
+  the Composer's `@Listen` or the ViewModel's `@Command`, and ZK's response, with its headers, goes
+  back to the browser. The page carries `X-ZK-Preview-AU: live`. Everything else is unchanged:
+  an isolated render, a listing, a redirect, a failed render and a controller failure's isolated
+  retry end their session as before, and an event for a desktop that is not live gets the empty
+  envelope. Details:
+  - **`ZK-SID` must reach the browser.** The client sends a sequence id with each request and
+    advances it only when the response carries it back; without the header ZK answers the next
+    request as a resend of the previous one, so a second click changes nothing (measured: a
+    two-click `@Command` counter stayed at 1).
+  - **No `Accept-Encoding`** is passed to the update servlet: unlike the layout servlet it is not
+    given `compress=false`, and nothing would carry a gzip `Content-Encoding` back.
+  - **Capped at 8 live desktops** (`AbstractRenderEngine.LIVE_DESKTOP_LIMIT`); the oldest render's
+    session is ended past it, as a container ends an expired one (#142 timers included).
+  - **Settle signal for callers:** the `POST /zkau` response, then `!zAu.processing()`. Waiting for
+    `!zAu.processing()` alone ends before the client has sent the request (measured with
+    Playwright, 20 clicks: 20 stale reads alone, 0 with the response wait first).
+  - Not covered: a time budget for an event handler, server push, file upload.
+  Why: agents writing ZUL pages could see only the first paint, while most remaining defects of
+  their pages were in states after an interaction (a stale error message, counts that ignore a
+  filter). Measured on ZK 9.6.0.2, 10.1.0-jakarta and 11.0.0-Beta: a `@Listen` click and change and
+  a two-click `@Command` update the page; isolated renders and controller-failure fallbacks stay inert.
+  — `LiveDesktops`, `AbstractRenderEngine.au`, `PreviewHttpServer.handleAuPost`, `ServerEventsTest`
 - **Proposed endpoints.** Launcher features that are specified but not implemented yet
   (`?error=json`, `?wires=json`, `?tree=json`, the rest of `?bindings=json`) are kept in
   [zul_preview_proposals.md](zul_preview_proposals.md), not here, so this section lists only what the
@@ -782,9 +808,10 @@ IDs are stable — the user guide links to them. "**Shipped**" marks a v1 limita
 resolved and is kept here only so the ID does not get reused.
 
 ### 4.1 Fidelity
-- **L-1 First paint only.** No AU round-trip is driven; `POST /zkau` is stubbed. Interactions
-  needing a server round-trip (button `onClick` → Java handler, paging, sorting, tree expansion)
-  are not simulated. Client-side `w:` handlers *do* run — they are browser JavaScript.
+- **L-1 First paint only.** In the plugin's isolated mode no AU round-trip is driven; `POST /zkau`
+  gets an empty answer. Interactions needing a server round-trip (button `onClick` → Java handler,
+  paging, sorting, tree expansion) are not simulated. Client-side `w:` handlers *do* run — they
+  are browser JavaScript. The launcher's `--isolation off` lifts this for its own callers (FR-34).
 - **L-2 No user-class fidelity.** ViewModels / Composers / converters / validators are never
   instantiated (the `UiFactory` hook, FR-16 — not the classpath), so MVVM-bound values render as
   **dimmed placeholders** (the expression text) and `@command` is unwired. Intentional; it will
@@ -956,7 +983,7 @@ Open items left behind by shipped bug fixes — the defect itself is fixed, thes
   *before* reporting a port — so for a healthy server those lines still reach nobody. Forwarding all
   helper stderr needs a decision on level and filtering (ZK bootstraps through `java.util.logging`
   → stderr, which is why the tail is capped in the first place).
-- **Lower-value tail from review #1**, unfixed and unscheduled: `POST /zkau` never drains the request body; `RenderResult.failure` has no null check;
+- **Lower-value tail from review #1**, unfixed and unscheduled: `RenderResult.failure` has no null check;
   an already-open tab does not detect a mid-session helper-JVM crash (the next save just shows a
   browser error); `VariantDetector`'s fallback reintroduces ordering risk when no canonically-named
   `zk-*.jar` exists.
@@ -966,7 +993,8 @@ Open items left behind by shipped bug fixes — the defect itself is fixed, thes
 ## 6. Deliberate non-goals & won't-fix
 
 - **AU round-trips / interactivity (L-1) and real bound values (L-2)** — permanent for the IDE
-  pane; the launcher's opt-in `--isolation off` exists for command-line and agent callers. They keep the
+  pane; the launcher's opt-in `--isolation off` exists for command-line and agent callers, and
+  with it the launcher processes server events too (FR-34). They keep the
   maintenance surface small and the ViewModel/Composer story clean ("your application does not run
   in the IDE"). Placeholder rendering (FR-16) is the intended ceiling.
   Note the story is about *application lifecycle code*, not about bytecode in general: since FR-7
