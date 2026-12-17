@@ -158,6 +158,8 @@ final class CommandLine {
             + "                                   when the render fails; 404 when there is no such page.\n"
             + "  GET /<path>.zul?listeners=json   The page's event listeners as JSON, from the same render.\n"
             + "                                   Schema: zk-preview-launcher/README.md.\n"
+            + "  GET /<path>.zul?bindings=json    The page's binding problems as JSON, read without a render.\n"
+            + "                                   Schema: zk-preview-launcher/README.md.\n"
             + "  GET /zkau/web/*                  ZK's own JavaScript and CSS.\n"
             + "  POST /zkau                       A stub; the first paint sends no AU request.\n"
             + "  GET /<any other path>            A regular file under --webapp; otherwise 404.\n"

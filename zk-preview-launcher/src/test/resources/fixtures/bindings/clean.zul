@@ -1,0 +1,4 @@
+<window viewModel="@id('vm') @init('com.example.zkpreview.listeners.OrderViewModel')">
+  <label value="@load(vm.name)"/>
+  <button onClick="@command('save')"/>
+</window>

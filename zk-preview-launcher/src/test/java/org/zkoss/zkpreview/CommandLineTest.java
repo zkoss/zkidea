@@ -183,7 +183,7 @@ class CommandLineTest {
         assertFalse(usage.matches("(?s).*PREVIEW_PORT=\\d.*"),
                 "a digit after PREVIEW_PORT= would match the plugin's port pattern");
         for (String endpoint : new String[]{"GET /<path>.zul ", "GET /<path>.zul?listeners=json",
-                "GET /zkau/web/*", "POST /zkau"}) {
+                "GET /<path>.zul?bindings=json", "GET /zkau/web/*", "POST /zkau"}) {
             assertTrue(usage.contains(endpoint), () -> "--help omits " + endpoint + ":\n" + usage);
         }
         assertTrue(usage.contains("Exit codes"), usage);

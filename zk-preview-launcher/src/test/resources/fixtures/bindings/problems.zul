@@ -1,0 +1,29 @@
+<?taglib uri="http://www.zkoss.org/dsp/web/core" prefix="c"?>
+<window id="win" viewModel="@id('vm') @init('com.example.zkpreview.listeners.OrderViewModel')">
+  <label id="syntax" value="@load(vm.total +)"/>
+  <button id="escaped" onClick="@command(\'save\')"/>
+  <button id="badArgument" onClick="@command('save', n=vm.total +)"/>
+  <combobox id="commandOnProperty" selectedItem="@bind(vm.pick) @command('picked')"/>
+  <button id="loadOnEvent" onClick="@load(vm.handler)"/>
+  <label id="namedArgument" value="@load(vm.days += ' days')"/>
+  <label id="unknownFunction" value="@load(fn:nope(vm.total))"/>
+  <label id="skipped" if="${false}" value="@load(vm.hidden +)"/>
+  <listbox model="@load(vm.rows)">
+    <template name="model" var="row">
+      <listitem>
+        <listcell label="@load(row.name ?)"/>
+      </listitem>
+    </template>
+  </listbox>
+  <label value="@load(vm.name)"/>
+  <label value="@load(vm.format(vm.total, 2))"/>
+  <combobox onSelect="@command('pick', item=self.selectedItem.value)"/>
+  <label value="@load(c:cat(vm.total, 'x'))"/>
+  <button onClick="@command(vm.next)"/>
+  <label value="@load(vm.price) @converter('formatedNumber', format='#,##0.00')"/>
+  <label value="@load(empty vm.rows ? 'none' : vm.total gt 1)"/>
+  <checkbox checked="@bind(vm.flag)" onCheck="@global-command('flagged', on=self.checked)"/>
+  <textbox value="@save(vm.text, before='save') @validator(vm.textValidator)"/>
+  <label visible="@init(not vm.flag)"/>
+  <div children="@load(vm.rows)"><template name="children" var="r"><label value="@load(r)"/></template></div>
+</window>

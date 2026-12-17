@@ -151,6 +151,21 @@ learn a new test or verification lesson, add it to the matching section.
   trusting a new hook, and pair any `ThreadLocal` with a `remove()` in `renderOnce`'s `finally`, as
   `IsolationScope.clear` and `CreationTrace.reset` are.
 
+- **A probe that compares ZK versions must name its output by a value read at run time.**
+  `org.zkoss.zk.Version.UID` is a compile-time constant, so a probe compiled against 9.6.0.2 prints
+  `9.6.0.2` on every runtime, and 10.1.0 and 10.1.0-jakarta share the same UID anyway. In the #159
+  feasibility run, per-version files overwrote each other and a behaviour of one classpath (an
+  expression built on first evaluation, not at parse) was first reported as true of every version.
+  Read the UID by reflection, write one output directory per runtime, and record which servlet
+  flavour ran (the mock request's class name).
+- **Name the jar set, not only the ZK version, when a probe finds a difference.** The same #159
+  behaviour was then put down to ZK 11.0.0-Beta; it came from ZK EE's `BindEvaluatorXImplEx`, which
+  zkmax 9.6.0.2 and 10.1.0 carry too, and only the 11.0.0-Beta classpath (from `manual-test-zk11`)
+  had zkmax. Before attributing a result to a version, diff the classpaths' artifact lists.
+- **A classpath without zkbind must also drop zkmax and zkex.** On ZK 10.1.0 and 11.0.0-Beta their
+  config registers zkbind classes, so the launcher fails to start (`NoClassDefFoundError:
+  org/zkoss/bind/Validator`); a CE MVC project carries neither (`BindingCheckTest`).
+
 - **Order a test classpath like the plugin: ZK jars first, project directories last.** A launcher test
   that put the project directory first hid #143's regression: a project copy of zul's `lang.xml`
   replaces the stock language only when it loads later, and then it lost `msgzul` (`plus` in
