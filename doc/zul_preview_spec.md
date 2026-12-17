@@ -329,6 +329,55 @@ explanatory message with a "Report on GitHub" link (see FR-19).
   with controllers run; ZK 9.6.0.2, 10.1.0 and 11.0.0-Beta all report it without a position, and after every element exists
   (evaluation case C3).
   — `ElementLines`, `CreationTrace`, `PreviewUiFactory`, `AbstractRenderEngine`, `MockServletContextCore`
+- **FR-32 (component tree — *proposed, not implemented*)** `GET *.zul?tree=json` renders the page as
+  `?listeners=json` does (same mode, budget, isolated retry and failure body) and answers with the
+  component tree after the first render. Each node carries `uuid`, `id` (or `null`), `tag`, `file`,
+  `line`, `visible`, `sclass`, `zclass`, `mold`, `hflex`, `vflex` (each `null` when the component
+  has no such property) and `children`, in ZK's child order. The rules:
+  - `file`/`line` are the declaring element's, as in FR-31; components created by `forEach` share
+    their element's line; components from an `<include>` carry the included file; components
+    created from a `<template>` carry the line of the element inside the template;
+  - an element whose `if`/`unless` made ZK skip it is listed under its parent as
+    `{"tag":…,"file":…,"line":…,"created":false}`, so a missing component can be told from a
+    misspelled one;
+  - components created by Java code (a composer, a renderer's default output) have `line: null`;
+  - `visible` is the component's own flag; a node is also hidden when an ancestor is, which the
+    caller derives from the tree.
+  The tree reflects the mode the page was rendered in. In an isolated render no composer or binder
+  runs, so bound properties keep their declared defaults and model-driven children are absent; a
+  bound `visible` or a model's items show their real state only with controllers run
+  (`--isolation off`). Each node's binding annotations are FR-33's job, not repeated here.
+  Why: in the debug evaluation C4 and C5 asked which element a rendered `uuid` came from, why an
+  element is not shown (C5: a `visible` bound to a `false` field) and whether a list was drawn from
+  its template or by ZK's default renderer (C4); C6 and C7 asked for the ZUL line, which FR-31
+  covers. The DOM shows only `uuid`s, and `?listeners=json` lists only components with listeners.
+- **FR-33 (binding listing — *proposed, not implemented*)** `GET *.zul?bindings=json` renders the
+  page as `?listeners=json` does and lists, for every component with MVVM annotations, each binding:
+  the component (`uuid`, `id`, `tag`), the attribute or event, the annotation (`init`, `load`,
+  `bind`, `save`, `command`, `global-command`, `form`, `template`, …), its expression and its
+  `file`/`line` (ZK keeps a location on every annotation, `Annotation.getLocation()`). One warning,
+  in both modes:
+  - `templateNotFound`: a `model` or `children` binding, no renderer set on the component (e.g.
+    `itemRenderer`, `rowRenderer`), no `template` resolver annotation, and no template of the name
+    ZK looks up (`model` or `children`, with a `:group`-style subtype where ZK adds one) on the
+    component or an ancestor. ZK then draws each item with its default renderer (a listitem
+    labelled with the item's `toString()`, a `Label` per child) and reports nothing
+    (`BindListitemRenderer`, `BindChildRenderer`). The warning lists the template names that are
+    declared there, so a misspelled name stands next to the expected one.
+  A declared template that no binding uses is not a warning: ZK's MVC default renderers also read
+  the `model` template (`ListboxDataLoader`, `GridDataLoader`), for a model a composer sets, which
+  the listing cannot see.
+  With controllers run (`--isolation off`), each `init`/`load` binding also carries the `value` it
+  evaluated to in the first render, as captured by ZK's own binding debugger
+  (`org.zkoss.bind.DebuggerFactory`), so the ViewModel is never called again to read it. Values are
+  shortened to a fixed length and marked when cut. Isolated renders have no `value` fields: no
+  binder runs there, because the launcher replaces every composer, `BindComposer` included.
+  A binding that throws while evaluating fails the whole render, so this endpoint answers the
+  failure body without a line: ZK reports such a failure with no position, after every element
+  exists, which FR-31 does not cover.
+  Why: in the debug evaluation C3 (a misspelled `@load` path), C4 (a misspelled template name) and
+  C5 (a `visible` bound to a field that defaults to `false`) each needed a binding's runtime value
+  or its template match, which only a hand-written helper or an edited copy of the page could show.
 
 ### 2.6 Refresh
 - **FR-19** A `MergingUpdateQueue`-debounced (300 ms) `BulkFileListener` reloads the browser on VFS
