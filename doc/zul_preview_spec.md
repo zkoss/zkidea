@@ -5,8 +5,8 @@
 > [feature_overview.md §10](feature_overview.md).
 >
 > Derived from the source under `zkidea/src/main/java/org/zkoss/zkidea/preview/` and
-> `zk-preview-launcher/`. **Status: shipped in plugin 1.0.0.** Claims below were re-verified
-> against the source when this document was consolidated.
+> `zk-preview-launcher/`. **Status: shipped since plugin 1.0.0; describes plugin 2.0.0 plus master.**
+> Features that are specified but not built are in [zul_preview_proposals.md](zul_preview_proposals.md).
 
 ---
 
@@ -15,7 +15,8 @@
 Add a side-by-side preview to the `.zul` editor (Markdown-editor style): the left pane is the
 normal ZUL text editor, the right pane shows the **actual HTML that ZK's own engine produces for
 the page's first paint**, refreshed on save. The render runs in a separate helper JVM that drives
-the *project's own ZK jars* and never instantiates the project's ViewModels or Composers.
+the *project's own ZK jars* and, in the mode the plugin uses (isolation on, the default), never
+instantiates the project's ViewModels or Composers.
 
 **Guiding principle.** The preview exists to show how a page renders at the lowest cost to the
 user. Anything the helper JVM would load or run that does not serve that goal, or works against it,
@@ -48,8 +49,9 @@ explanatory message with a "Report on GitHub" link (see FR-19).
   present but the browser would not start · `INCOMPATIBLE`) and the card offers an **"Open preview
   in external browser"** link, so the preview server still works and only the *display* moves out of
   the IDE. There is no in-IDE non-JCEF renderer.
-  Missing JCEF must never cost more than the preview: no class outside `JcefPreviewBrowser` may name
-  a JCEF type, or the `.zul` editor itself fails to link (issue #66).
+  Missing JCEF must never cost more than the preview: no class the `.zul` editor links without JCEF
+  may name a JCEF type, or the editor itself fails to link (issue #66). Only `JcefPreviewBrowser`,
+  what it alone reaches (`PreviewContextMenu`), and the guarded probe `JcefAvailability` name one.
   A guard must sit in a class that links without the thing it checks for. A JCEF check in
   `ZulPreviewFileEditor`'s constructor never ran where JCEF was unreachable: the class's own bytecode
   names `org.cef` types, so the JVM failed verification at `new ZulPreviewFileEditor(...)`, and the
@@ -160,7 +162,7 @@ explanatory message with a "Report on GitHub" link (see FR-19).
   project (`ZulPreviewServerService.dispose()`) kills **every** spawned process — no orphan JVMs.
 - **FR-13 (bundling)** The launcher jar is bundled in the plugin **distribution** at
   `<plugin>/lib/zk-preview-launcher.jar` (`prepareSandbox`/`buildPlugin`) and located at runtime
-  via the plugin descriptor path. No build tool is invoked at runtime. Note the corollary: the
+  as a sibling of the plugin's own jar (`launcherJarNextTo`, from `PathManager.getJarForClass`). No build tool is invoked at runtime. Note the corollary: the
   plugin must be installed from `build/distributions/*.zip`, never `build/libs/*.jar` — see §6.
 
 ### 2.5 Rendering core (`zk-preview-launcher`, zero IntelliJ deps, CLI-runnable)
@@ -198,7 +200,8 @@ explanatory message with a "Report on GitHub" link (see FR-19).
   reflection over hand-written mock servlet objects. Misdetection fails loud
   (`IllegalStateException`), never silently. — `VariantDetector`, `RenderEngineFactory`
 - **FR-16 (isolation hooks)** `PreviewUiFactory` (registered via `zk.xml`
-  `<ui-factory-class>`): `newComposer(...)` always returns a no-op `PreviewComposer` (blocks both
+  `<ui-factory-class>`): while isolation is on (the default, and the only mode the plugin uses),
+  `newComposer(...)` returns a no-op `PreviewComposer` (blocks both
   `apply="user.X"` and the auto MVVM `BindComposer` path, since ZK resolves both through the same
   call); `getPageDefinition(...)` substitutes an empty page for leaked `@name(...)` annotation
   paths. `PlaceholderInjector` then renders each unresolvable binding as its **expression text in a
@@ -224,8 +227,9 @@ explanatory message with a "Report on GitHub" link (see FR-19).
   collapsed full stack trace, and a prefilled "Report on GitHub" link under which a one-line
   reminder names what the report carries and that the click only opens an editable draft
   (`ErrorPageRenderer.REPORT_HINT`, shown on both the prefilled and the clipboard path). `line`/`column` are
-  best-effort: present for BeanShell/zscript failures, structurally absent for bare hierarchy
-  `UiException`s. — `ErrorMapper`, `ErrorPageRenderer`
+  best-effort: from the message for BeanShell/zscript failures; otherwise the line (no column) of
+  the element ZK was creating (FR-31); absent when that element has no recorded position.
+  — `ErrorMapper`, `ErrorPageRenderer`
 - **FR-17a (navigation notices, #68)** A previewed page can send the pane somewhere the launcher
   does not serve: it routes only `.zul` pages, `/zkau/*` and the docroot's files. Each case gets a
   card in the error page's style (`ErrorPageRenderer`) instead of Chromium's own "page can't be found":
@@ -268,40 +272,6 @@ explanatory message with a "Report on GitHub" link (see FR-19).
 - **FR-18 (session per render)** Each `renderZul`/`resource` call gets a fresh `MockHttpSession`,
   so ZK desktops do not accumulate in one session for the JVM's life and separate preview tabs do
   not share a session.
-- **FR-29 (render outcome as JSON — *proposed, not implemented*)** `GET *.zul?error=json` renders the
-  page exactly as `GET *.zul` does (same mode, `--controller-timeout` budget and isolated retry) and
-  answers with the outcome instead of the markup: the body is `RenderResult.toJson()` unchanged
-  (`SUCCESS`, `REDIRECTED`, `NOT_SERVED` with its `httpStatus`, or `FAILURE` with the structured
-  error, the same body `?listeners=json` sends for a failed render), with status `200`, `200`, the
-  not-served status, and `500` respectively. The redirect target stays off the body, as
-  `toJson()` already decides, and travels on the `X-ZK-Preview-Redirect` header as for the page.
-  Any other `error=` value is `400`, like an unknown `listeners=` format. The
-  `X-ZK-Preview-Controllers` headers are set as on the page. Why: a caller without a browser, or one that only wants to know whether a
-  page renders, currently has to parse `ErrorPageRenderer`'s HTML by its CSS classes (zul-writer's
-  `preview-zul.py` does), a contract nobody promised. The branch structure is
-  `PreviewHttpServer.handleListenerListing`'s.
-- **FR-30 (`@Wire` listing — *proposed, not implemented*)** `GET *.zul?wires=json` renders the page
-  as `?listeners=json` does and lists, for every composer that extends ZK's `SelectorComposer` and is
-  applied on the page, each `@Wire` field and setter: its name, declared type, the selector, and the
-  components it matches (`idPath`, `treePath`, `tag`). The rules mirror ZK's
-  `Selectors.wireVariables`:
-  - a non-empty `@Wire` value is a selector, matched with ZK's own `Selectors.find` from the applied
-    component, as `ComposerListeners` already does for `@Listen` (S4);
-  - an empty value wires the fellow whose id is the field name (or the setter's property name);
-  - for a single-valued target, ZK injects the **first match that is an instance of the declared
-    type** and otherwise injects `null` without any error (`Selectors.injectComponent`). That silent
-    `null` is what the listing exists to expose.
-  Two warnings: `wireMatchesNothing` (the selector or fellow name matches no component) and
-  `wireTypeMismatch` (components match, none is an instance of the declared type, so the field ends
-  up `null`). A declared type from ZK or the JDK is loaded to decide; a project type is decided from
-  its class files' superclass chain; anything still unknown is reported as `undetermined`, never
-  guessed. Composer classes are read as class files, never loaded, as for listeners; this needs
-  `ClassFactsReader` to collect field facts (name, descriptor, annotations), which it does not today.
-  Out of scope for v1: arrays and collections (reported with their matches, no type warning),
-  `Selectors.wireComponents` called from a ViewModel, and `GenericForwardComposer`'s auto-wiring.
-  Why: a misspelled or mistyped `@Wire` field fails silently as a later `NullPointerException`. In
-  zul-writer's evaluation run R3, an agent found one only by re-reading its composer; neither the
-  validator nor a render reports it.
 - **FR-31 (ZUL line of a runtime render failure, #155)** When a render fails while ZK is creating a
   component and the exception message names no position, the structured error names the ZUL file
   and line of the element being created:
@@ -329,55 +299,10 @@ explanatory message with a "Report on GitHub" link (see FR-19).
   with controllers run; ZK 9.6.0.2, 10.1.0 and 11.0.0-Beta all report it without a position, and after every element exists
   (evaluation case C3).
   — `ElementLines`, `CreationTrace`, `PreviewUiFactory`, `AbstractRenderEngine`, `MockServletContextCore`
-- **FR-32 (component tree — *proposed, not implemented*)** `GET *.zul?tree=json` renders the page as
-  `?listeners=json` does (same mode, budget, isolated retry and failure body) and answers with the
-  component tree after the first render. Each node carries `uuid`, `id` (or `null`), `tag`, `file`,
-  `line`, `visible`, `sclass`, `zclass`, `mold`, `hflex`, `vflex` (each `null` when the component
-  has no such property) and `children`, in ZK's child order. The rules:
-  - `file`/`line` are the declaring element's, as in FR-31; components created by `forEach` share
-    their element's line; components from an `<include>` carry the included file; components
-    created from a `<template>` carry the line of the element inside the template;
-  - an element whose `if`/`unless` made ZK skip it is listed under its parent as
-    `{"tag":…,"file":…,"line":…,"created":false}`, so a missing component can be told from a
-    misspelled one;
-  - components created by Java code (a composer, a renderer's default output) have `line: null`;
-  - `visible` is the component's own flag; a node is also hidden when an ancestor is, which the
-    caller derives from the tree.
-  The tree reflects the mode the page was rendered in. In an isolated render no composer or binder
-  runs, so bound properties keep their declared defaults and model-driven children are absent; a
-  bound `visible` or a model's items show their real state only with controllers run
-  (`--isolation off`). Each node's binding annotations are FR-33's job, not repeated here.
-  Why: in the debug evaluation C4 and C5 asked which element a rendered `uuid` came from, why an
-  element is not shown (C5: a `visible` bound to a `false` field) and whether a list was drawn from
-  its template or by ZK's default renderer (C4); C6 and C7 asked for the ZUL line, which FR-31
-  covers. The DOM shows only `uuid`s, and `?listeners=json` lists only components with listeners.
-- **FR-33 (binding listing — *proposed, not implemented*)** `GET *.zul?bindings=json` renders the
-  page as `?listeners=json` does and lists, for every component with MVVM annotations, each binding:
-  the component (`uuid`, `id`, `tag`), the attribute or event, the annotation (`init`, `load`,
-  `bind`, `save`, `command`, `global-command`, `form`, `template`, …), its expression and its
-  `file`/`line` (ZK keeps a location on every annotation, `Annotation.getLocation()`). One warning,
-  in both modes:
-  - `templateNotFound`: a `model` or `children` binding, no renderer set on the component (e.g.
-    `itemRenderer`, `rowRenderer`), no `template` resolver annotation, and no template of the name
-    ZK looks up (`model` or `children`, with a `:group`-style subtype where ZK adds one) on the
-    component or an ancestor. ZK then draws each item with its default renderer (a listitem
-    labelled with the item's `toString()`, a `Label` per child) and reports nothing
-    (`BindListitemRenderer`, `BindChildRenderer`). The warning lists the template names that are
-    declared there, so a misspelled name stands next to the expected one.
-  A declared template that no binding uses is not a warning: ZK's MVC default renderers also read
-  the `model` template (`ListboxDataLoader`, `GridDataLoader`), for a model a composer sets, which
-  the listing cannot see.
-  With controllers run (`--isolation off`), each `init`/`load` binding also carries the `value` it
-  evaluated to in the first render, as captured by ZK's own binding debugger
-  (`org.zkoss.bind.DebuggerFactory`), so the ViewModel is never called again to read it. Values are
-  shortened to a fixed length and marked when cut. Isolated renders have no `value` fields: no
-  binder runs there, because the launcher replaces every composer, `BindComposer` included.
-  A binding that throws while evaluating fails the whole render, so this endpoint answers the
-  failure body without a line: ZK reports such a failure with no position, after every element
-  exists, which FR-31 does not cover.
-  Why: in the debug evaluation C3 (a misspelled `@load` path), C4 (a misspelled template name) and
-  C5 (a `visible` bound to a field that defaults to `false`) each needed a binding's runtime value
-  or its template match, which only a hand-written helper or an edited copy of the page could show.
+- **Proposed endpoints.** Launcher features that are specified but not implemented yet
+  (`?error=json`, `?wires=json`, `?tree=json`, `?bindings=json`) are kept in
+  [zul_preview_proposals.md](zul_preview_proposals.md), not here, so this section lists only what the
+  launcher does today.
 
 ### 2.6 Refresh
 - **FR-19** A `MergingUpdateQueue`-debounced (300 ms) `BulkFileListener` reloads the browser on VFS
@@ -423,7 +348,7 @@ explanatory message with a "Report on GitHub" link (see FR-19).
   launcher-side `Main.reportEnv` → `ErrorPageRenderer` for actual render failures:
 
   ```
-  Plugin:  ZKIdea 1.0.0
+  Plugin:  ZKIdea 2.0.0
   IDE:     IntelliJ IDEA 2024.3 (IU-243.1)
   OS:      Mac OS X 15.7.3
   JDK:     17.0.4.1
@@ -803,7 +728,8 @@ resolved and is kept here only so the ID does not get reused.
 - **L-2 No user-class fidelity.** ViewModels / Composers / converters / validators are never
   instantiated (the `UiFactory` hook, FR-16 — not the classpath), so MVVM-bound values render as
   **dimmed placeholders** (the expression text) and `@command` is unwired. Intentional; it will
-  not "improve" later. Unchanged by FR-7 handing over the compiled output: the hook returns a
+  not "improve" later. This is the plugin's mode: the standalone launcher can run controllers with
+  `--isolation off` (`zk-preview-launcher/README.md`), which the plugin does not use. Unchanged by FR-7 handing over the compiled output: the hook returns a
   no-op composer without ever resolving the class name. `?listeners=json` keeps this: it reads the
   Composer/ViewModel class files as bytes (ASM, relocated into the hooks jar) and never loads them.
 - **L-3 zscript.** Left enabled, and since FR-7 hands over the module's compiled output it can
@@ -863,7 +789,8 @@ resolved and is kept here only so the ID does not get reused.
   change takes effect once the next build or reopened tab prepares the pane again (L-8).
   Deliberately not fixed by hashing the output tree: a key that
   moved on every build would start a new launcher, with its JVM spawn and ZK bootstrap, after every
-  build, the build before each run included. The `metainfo/zk` configuration files are the exception:
+  build, the build before each run included. The `metainfo/zk` `zk.xml`, `config.xml` and
+  `lang-addon.xml` are the exception (`lang.xml` is not: an edit to it shows only in a new launcher):
   their content is in the server key (FR-11), and a change stops the old launcher (FR-25), so a
   rebuild that changes one also reloads the project's classes. So does a rebuild that moves an
   output root's own size or mtime (L-8).
@@ -908,11 +835,13 @@ resolved and is kept here only so the ID does not get reused.
   a one-line list change: `detectZkPresence` reports `NONE` only for a module whose **only** ZK jar
   is one of these, and the handoff classpath is unaffected either way — `filterLibraryJars` passes
   *all* library jars, which is why every affected row in §8 still renders.
-- **L-13 Error position.** `line`/`column` are `null` for component-hierarchy `UiException`s (e.g.
-  "Unsupported parent for X") — the exception genuinely carries no position. A ZK structural limit,
+- **L-13 Error position.** `line`/`column` are `null` when ZK reports no position and the failing
+  element has none recorded (FR-31), e.g. "Unsupported parent for X" on a `<row>` with no
+  attributes, or a binding that fails to evaluate with controllers run. A ZK structural limit,
   not a plugin bug.
-- **L-14 Cross-version verification.** The `runPluginVerifier` cross-version sweep has not been
-  run; compatibility rests on the platform target range and source-level review.
+- **L-14 Cross-version verification.** `runPluginVerifier` runs against IC-2023.3, IU-2025.3 and
+  IU-2026.2 (`zkidea/build.gradle`) as a release step. It does not model classloader visibility or
+  check that an extension's implementation class exists (FR-3).
 
 ---
 
@@ -923,7 +852,7 @@ Criticals and must-fixes are fixed and verified — the classloader lock, silent
 failures, the stuck-loading pane, mock-servlet path traversal, the docroot boundary clip, the
 placeholder-dimming merge, off-EDT process start, bounded stderr, session-per-render, the threaded
 HTTP server, encoded-length URL cap and the loopback authority check. What follows is what is
-**still open**, each re-verified against the source during this consolidation. IDs are the review's
+**still open**, re-checked against the source in December 2026. IDs are the review's
 (`R2-` prefixed from review #2) and appear in commit messages.
 
 ### Major
@@ -931,20 +860,20 @@ HTTP server, encoded-length URL cap and the loopback authority check. What follo
 |---|---|---|---|
 | **R2-MAJ1** | `withinBoundary` returns `true` when `boundaryRoots` is empty, so a **module-less** `.zul` re-opens the unbounded ancestor scan the boundary clip was added to prevent. | `DocrootResolver.withinBoundary` | A module-less file under any ancestor named `webapp` gets a far-away docroot → every `<include>`, CSS and image breaks on a layout the developer knows is correct; self-heals once the module imports, so it gets reported as "flaky". Fix: when there is no boundary, skip the scan and go straight to the classpath-web-root check and the parent fallback. |
 | **R2-MAJ2** | `getMimeType` always returns `null`. **Unconfirmed** — level is provisional. | `MockServletContextCore` | Benign *if* ZK always sets content types itself (`DHtmlUpdateServlet` does for the paths we drive). If ZK ever falls back to `ServletContext.getMimeType`, assets are served with no `Content-Type` and a strict browser refuses them → a deterministically unstyled preview. **Resolve the question before scheduling a fix.** |
-| **R2-MAJ3** | The external-link handler's `userGesture` clause lets non-gesture navigations load in-pane. | `ZulPreviewFileEditor.onBeforeBrowse` | A script-driven `location.href=`, `<meta refresh>` or HTTP redirect (all `userGesture == false`) replaces the render *inside the editor tab* — e.g. an `index.zul` bouncing to corporate SSO. There is no toolbar/back button, so recovery (save again, or reopen the tab) is undiscoverable. Loopback URLs already return `false` regardless of gesture, so the clause has no upside. |
+| **R2-MAJ3** | The external-link handler's `userGesture` clause lets non-gesture navigations load in-pane. | `JcefPreviewBrowser.installExternalLinkHandler` | A script-driven `location.href=`, `<meta refresh>` or HTTP redirect (all `userGesture == false`) replaces the render *inside the editor tab* — e.g. an `index.zul` bouncing to corporate SSO. There is no toolbar/back button, so recovery (save again, or reopen the tab) is undiscoverable. Loopback URLs already return `false` regardless of gesture, so the clause has no upside. |
 
 ### Minor
 | ID | Finding | Where |
 |---|---|---|
-| **R2-MIN1** | The debounced reload lambda checks `browser != null && previewUrl != null` but not the `disposed` flag (its sibling in `startPreview` does) → Ctrl+S then Ctrl+W can `loadURL` on a disposed browser, surfacing as a red "IDE Internal Error" badge naming ZKIdea. Cosmetic, but reads as instability. | `ZulPreviewFileEditor.installRefreshListener` |
+| **R2-MIN1** | The debounced reload lambda checks `browser != null && previewUrl != null` but not the `disposed` flag (its sibling in `startPreview` does) → Ctrl+S then Ctrl+W can `reload()` a disposed browser, surfacing as a red "IDE Internal Error" badge naming ZKIdea. Cosmetic, but reads as instability. | `ZulPreviewFileEditor.installRefreshListener` |
 | **R2-MIN2** | The `.zul` source is inlined in a ```` ``` ```` fence without escaping; a literal triple backtick in the source closes the fence early and swallows the environment block of the GitHub issue. | `PreviewIssueReporter` |
 | **R2-MIN3** | The content-root fallback returns the *first* matching boundary root, not the *nearest* (the javadoc says nearest). Bites only with nested content roots, e.g. a Maven aggregator whose child WAR sits inside the parent's root. | `DocrootResolver` |
 | **R2-MIN4** | Response-body capture hardcodes UTF-8 and ignores `characterEncoding`. Latent today (nothing in the preview path sets another charset); if it fires, the symptom is 亂碼 for legacy Big5/Shift_JIS apps — a real ZK constituency. | `MockHttpServletResponseCore` |
-| **R2-MIN5** | The classpath is joined with `File.pathSeparator`, so a jar path containing a literal `:` (legal on Unix) is mis-split. Effectively unreachable with Maven/Gradle cache paths; maximally confusing if it ever fires (`NoClassDefFoundError` for a jar visibly in the POM). Fix: one `--classpath-entry` per jar. | `ZulPreviewServerService.joinClasspath` |
+| **R2-MIN5** | The standalone launcher's inline `--classpath` is split on `File.pathSeparator`, so a jar path containing a literal `:` (legal on Unix) is mis-split. The plugin is not affected: it writes one path per line to a file passed with `--classpath-file` (#75). | `CommandLine` |
 | **R2-MIN6** | `resourceFile(null)` throws NPE instead of returning `null` as a container would → an NPE error page instead of a clean 404. | `MockServletContextCore` |
 | **R2-MIN7** | The docroot containment guard is purely lexical, so a **symlink** inside the docroot escapes it. Not a vulnerability: the only threat model is previewing an untrusted project, where `<zscript>` already grants code execution in the launcher JVM — reading one file through a symlink is a strict downgrade. Note the *fix* carries the user-facing risk: the preview docroot is the dev source tree, where symlinked asset folders legitimately occur, so a strict `toRealPath()` check must be scoped to the project's **content roots**, not the docroot, or it will 404 real assets. | `MockServletContextCore`, `PreviewHttpServer.readZulSource` |
 | **R2-MIN8** | `setDateHeader`/`addDateHeader` are silent no-ops, so `containsHeader`/`getHeader` report the value was never set. Latent — headers are not forwarded today (see M4). | `MockHttpServletResponseCore` |
-| **R2-MIN9** | `PreviewHttpServer.stop()` closes the HTTP server and executor but not the `RenderEngine`, and `close()` never fires `contextDestroyed` to match the constructor's `contextInitialized`. Harmless per-process; a leak for the "independently callable / embedded" use the factory advertises. | `PreviewHttpServer`, `AbstractRenderEngine` |
+| **R2-MIN9** | `PreviewHttpServer.stop()` closes the HTTP server and executor but not the `RenderEngine`, and `Main`'s shutdown hook calls only `stop()`. (`RenderEngine.close()` itself destroys both servlets and fires `contextDestroyed` since #142.) Harmless per-process; a leak for the "independently callable / embedded" use the factory advertises. | `PreviewHttpServer`, `Main` |
 | **R2-MIN10** | The javax mocks' class javadocs still say "Jakarta" (the dedup `sed` was lowercase-only). Contributor-facing only. | `javax/mock/*.java` (5 files) |
 | **M4** (review #1) | `send()` forwards only `Content-Type`; a conditional-GET header (`ETag`/`Last-Modified`) is silently dropped. A redirect's `Location` is no longer dropped: the engine reads it and the server answers with a `302` or a notice card (FR-17a, #68). | `PreviewHttpServer.send` |
 
@@ -955,11 +884,11 @@ Open items left behind by shipped bug fixes — the defect itself is fixed, thes
 
 | Finding | Where | Impact |
 |---|---|---|
-| **Single-jar installs fail with the JVM's error, not a diagnosis.** `resolveLauncherJar()` guards only `descriptor == null` (which essentially never happens) and then assumes `getPluginPath()` is a *directory* — its contract is "the plugin directory **or jar file**". For a jar-shaped install it builds a path *inside a file* (`…/zkidea-1.0.0.jar/lib/zk-preview-launcher.jar`) and hands it to `java -jar`, so the first component that notices is the JVM, several layers down: *"Unable to access jarfile …"*. The plugin held every fact needed to say "you installed the wrong artifact". Fix: validate `pluginPath` is a directory and that `lib/zk-preview-launcher.jar` exists, and throw a message naming the `.zip` — it already surfaces on the error card, since `resolveLauncherJar()` runs inside `startGuarded` and `rootMessage` walks to the root cause. | `ZulPreviewServerService.resolveLauncherJar` | The install mistake is easy to make (see §6) and the resulting message points nowhere near the cause. |
+| **Single-jar installs fail with the JVM's error, not a diagnosis.** `launcherJarNextTo` resolves `zk-preview-launcher.jar` next to the plugin's own jar without checking that it exists. For a single-jar install that is `plugins/zk-preview-launcher.jar`, which is handed to `java -jar`, so the first component that notices is the JVM, several layers down: *"Unable to access jarfile …"*. The plugin held every fact needed to say "you installed the wrong artifact". Fix: check that the resolved launcher jar exists, and throw a message naming the `.zip` — it already surfaces on the error card, since `resolveLauncherJar()` runs inside `startGuarded` and `rootMessage` walks to the root cause. | `ZulPreviewServerService.resolveLauncherJar` | The install mistake is easy to make (see §6) and the resulting message points nowhere near the cause. |
 | **`README.md` documents no way to install a locally built plugin** — it covers `runIde`, `publishPlugin` and Marketplace installs only. That gap is what produced the single-jar report above. Fix: a short "install a local build" step naming the `.zip` and warning that `build/libs/*.jar` is a build intermediate. | `README.md` | Documentation. |
 | **`@Tag("addons")` is not acted on by Gradle.** The tag is on `AddonRenderMatrixTest`, but no `addonTest` task exists and the default `test` task excludes nothing, so the matrix runs on every build. The render is cheap (bootstrap 240–390 ms, under 1 s per row); the cost is 11 `mvn dependency:build-classpath` invocations — ~15 s warm, minutes cold, with little sharing across five distinct ZK cores. | `zk-preview-launcher/build.gradle` | Default build is minutes slower than it needs to be, and offline/credential-less machines pay resolution timeouts to reach a skip. |
 | **`setAttribute(name, null)` stores a null instead of removing the entry**, deviating from the servlet spec. This is the same latent shape as the fixed zkcharts NPE (`MockServletContextCore` rejected a null value and killed the launcher before it bound a port). No add-on in §8 trips it. | `MockHttpSessionCore`, `MockHttpServletRequestCore` | Latent; cheap two-line fix behind a mock-boundary unit test. |
-| **A non-daemon `Timer-0` thread survives `RenderEngine.close()` on every ZK 10.x classpath.** Not an add-on effect — plain ZK 10.1.0-jakarta with no add-on leaves the same thread, ZK 9.6.x leaves none. Harmless in production: `Main` blocks on a latch and is killed by process destroy, and a startup failure leaves through `System.exit` (#139). Matters only for the "independently callable / embedded" use the factory advertises (cf. R2-MIN9). | ZK core, observed via `RenderEngineFactory` | None in the shipped path. |
+| **Only ZK EE evaluation jars leave a thread after `RenderEngine.close()`**: their licence-quota `Timer` and a shutdown hook. Since #142 a render ends its session and `close()` fires `contextDestroyed`, so other classpaths leave no engine thread (`EngineReleaseTest`, on 9.6.0.2, 10.1.0-jakarta and 11.0.0-Beta). Harmless in production: a startup failure leaves through `System.exit` (#139). | ZK EE evaluation jars | None in the shipped path. |
 
 ### Deferred by decision
 - **Helper stderr never reaches `idea.log`.** The launcher now logs `/zkau/web/*` failures to
@@ -967,9 +896,7 @@ Open items left behind by shipped bug fixes — the defect itself is fixed, thes
   *before* reporting a port — so for a healthy server those lines still reach nobody. Forwarding all
   helper stderr needs a decision on level and filtering (ZK bootstraps through `java.util.logging`
   → stderr, which is why the tail is capped in the first place).
-- **Lower-value tail from review #1**, unfixed and unscheduled: `Main.parseArgs` silently drops a
-  trailing dangling `--flag`; no launcher exit-code differentiation (the plugin string-matches
-  stderr); `POST /zkau` never drains the request body; `RenderResult.failure` has no null check;
+- **Lower-value tail from review #1**, unfixed and unscheduled: `POST /zkau` never drains the request body; `RenderResult.failure` has no null check;
   an already-open tab does not detect a mid-session helper-JVM crash (the next save just shows a
   browser error); `VariantDetector`'s fallback reintroduces ordering risk when no canonically-named
   `zk-*.jar` exists.
@@ -978,7 +905,8 @@ Open items left behind by shipped bug fixes — the defect itself is fixed, thes
 
 ## 6. Deliberate non-goals & won't-fix
 
-- **AU round-trips / interactivity (L-1) and real bound values (L-2)** — permanent. They keep the
+- **AU round-trips / interactivity (L-1) and real bound values (L-2)** — permanent for the IDE
+  pane; the launcher's opt-in `--isolation off` exists for command-line and agent callers. They keep the
   maintenance surface small and the ViewModel/Composer story clean ("your application does not run
   in the IDE"). Placeholder rendering (FR-16) is the intended ceiling.
   Note the story is about *application lifecycle code*, not about bytecode in general: since FR-7
@@ -990,9 +918,9 @@ Open items left behind by shipped bug fixes — the defect itself is fixed, thes
   ZK 9.6 initialised there, and a kept lang-addon `<zscript>` runs on a page whose own zscript runs
   (§2.9, residual risks). `<zscript>` always could execute arbitrary code (R2-MIN7); what
   changed is which classes it can reach.
-- **`ForbiddenLoadTracker` is a no-op in production** — by design. `Main` calls the 2-arg
-  `RenderEngineFactory.create` (tracker `null`); the real guarantee is the `UiFactory` no-op hook,
-  which returns a no-op composer without ever resolving the ViewModel/Composer class name. The
+- **`ForbiddenLoadTracker` is a no-op in production** — by design. `Main` calls
+  `RenderEngineFactory.create` with tracker `null`; the real guarantee is the `UiFactory` no-op hook,
+  which, while isolation is on, returns a no-op composer without ever resolving the ViewModel/Composer class name. The
   tracker is a **test-only lock** on that invariant, and the launcher's own AC-4(i) allowlist
   assertion is about the *launcher's* test classpath, not about what the plugin hands over.
   A production blocklist would change the isolation model for no additional guarantee.
