@@ -2,10 +2,13 @@ package org.zkoss.zkpreview.mockcore;
 
 import java.io.BufferedReader;
 import java.io.StringReader;
+import java.net.URLDecoder;
+import java.nio.charset.StandardCharsets;
 import java.security.Principal;
 import java.util.Collections;
 import java.util.Enumeration;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -18,15 +21,21 @@ import java.util.Map;
  *
  * <p>Covers the three request shapes the launcher dispatches: a ZUL page render ({@code servletPath}
  * = the zul path, {@code pathInfo} = null), and a {@code /zkau/web/*} resource fetch
- * ({@code servletPath} = {@code "/zkau"}, {@code pathInfo} = the remainder).
+ * ({@code servletPath} = {@code "/zkau"}, {@code pathInfo} = the remainder), and an AU request
+ * ({@code POST /zkau} with a form body, see {@link #setBody}).
  */
 public class MockHttpServletRequestCore {
+
+    private static final String FORM_CONTENT_TYPE = "application/x-www-form-urlencoded";
 
     private final String servletPath;
     private final String pathInfo;
     private final String method;
     private final Map<String, Object> attributes = new HashMap<>();
     private final Map<String, String> headers = new HashMap<>();
+    private final Map<String, String[]> parameters = new LinkedHashMap<>();
+    private byte[] body = new byte[0];
+    private String contentType;
 
     public MockHttpServletRequestCore(String servletPath, String pathInfo, String method) {
         this.servletPath = servletPath;
@@ -160,20 +169,62 @@ public class MockHttpServletRequestCore {
         attributes.remove(name);
     }
 
+    /**
+     * The request body. A form body ({@code application/x-www-form-urlencoded}, what ZK's client
+     * posts to {@code /zkau}) also becomes the request's parameters, as a container does.
+     */
+    public void setBody(String contentType, byte[] body) {
+        this.contentType = contentType;
+        this.body = body.clone();
+        parameters.clear();
+        if (contentType != null && contentType.toLowerCase(Locale.ROOT).startsWith(FORM_CONTENT_TYPE)) {
+            parameters.putAll(parseForm(new String(body, StandardCharsets.UTF_8)));
+        }
+    }
+
+    /** The parameters of a URL-encoded form, in order; a name given more than once keeps every value. */
+    public static Map<String, String[]> parseForm(String form) {
+        Map<String, String[]> parsed = new LinkedHashMap<>();
+        for (String pair : form.split("&")) {
+            if (pair.isEmpty()) {
+                continue;
+            }
+            int eq = pair.indexOf('=');
+            String name = decode(eq < 0 ? pair : pair.substring(0, eq));
+            String value = eq < 0 ? "" : decode(pair.substring(eq + 1));
+            String[] values = parsed.get(name);
+            String[] grown = values == null ? new String[1] : java.util.Arrays.copyOf(values, values.length + 1);
+            grown[grown.length - 1] = value;
+            parsed.put(name, grown);
+        }
+        return parsed;
+    }
+
+    private static String decode(String text) {
+        return URLDecoder.decode(text, StandardCharsets.UTF_8);
+    }
+
+    /** The body bytes, for the adapters' {@code getInputStream}. */
+    protected byte[] body() {
+        return body.clone();
+    }
+
     public String getParameter(String name) {
-        return null;
+        String[] values = parameters.get(name);
+        return values == null || values.length == 0 ? null : values[0];
     }
 
     public Map<String, String[]> getParameterMap() {
-        return Collections.emptyMap();
+        return Collections.unmodifiableMap(parameters);
     }
 
     public Enumeration<String> getParameterNames() {
-        return Collections.emptyEnumeration();
+        return Collections.enumeration(parameters.keySet());
     }
 
     public String[] getParameterValues(String name) {
-        return null;
+        String[] values = parameters.get(name);
+        return values == null ? null : values.clone();
     }
 
     public Locale getLocale() {
@@ -192,19 +243,19 @@ public class MockHttpServletRequestCore {
     }
 
     public int getContentLength() {
-        return -1;
+        return body.length == 0 ? -1 : body.length;
     }
 
     public long getContentLengthLong() {
-        return -1L;
+        return getContentLength();
     }
 
     public String getContentType() {
-        return null;
+        return contentType;
     }
 
     public BufferedReader getReader() {
-        return new BufferedReader(new StringReader(""));
+        return new BufferedReader(new StringReader(new String(body, StandardCharsets.UTF_8)));
     }
 
     public String getProtocol() {

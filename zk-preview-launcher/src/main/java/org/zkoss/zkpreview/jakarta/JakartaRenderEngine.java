@@ -95,6 +95,13 @@ public class JakartaRenderEngine extends AbstractRenderEngine {
     }
 
     @Override
+    protected MockHttpServletRequestCore createRequestInSession(MockHttpServletRequestCore sessionOf, String servletPath,
+            String pathInfo, String method) {
+        MockHttpSession session = (MockHttpSession) ((MockHttpServletRequest) sessionOf).getSession();
+        return new MockHttpServletRequest(session, servletPath, pathInfo, method);
+    }
+
+    @Override
     protected MockHttpServletResponseCore createResponse() {
         return new MockHttpServletResponse();
     }

@@ -1,0 +1,8 @@
+<window viewModel="@id('vm') @init('com.example.zkpreview.listeners.OrderViewModel')">
+  <button onClick="@command('save', value=vm.name)"/>
+  <textbox onChange="@command('changeStatus', value=self.value)"/>
+  <checkbox onCheck="@global-command('flagged', value=self.checked)"/>
+  <label value="@load(vm.name, value=vm.name)"/>
+  <button onClick="@command('save', it=vm.name)"/>
+  <textbox value="@save(vm.name, before={'save','apply'})"/>
+</window>

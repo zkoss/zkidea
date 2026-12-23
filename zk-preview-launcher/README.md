@@ -89,7 +89,7 @@ keeping only the tail of stderr, as the IntelliJ plugin does, still sees it.
 | `GET /<path>.zul?listeners=json` | `200 application/json` — the page's event listeners, from the same render (same mode, budget and retry); see [Listener listing](#listener-listing-listenersjson). On failure, `500 application/json` with the structured error `{"status":"FAILURE","error":{…}}`; a missing page is the same `404 text/plain` as above. Any other `listeners=` value is `400`. |
 | `GET /<path>.zul?bindings=json` | `200 application/json` — the page's binding problems, read from its page definition without a render; see [Binding check](#binding-check-bindingsjson). A page ZK cannot parse is `500 application/json` with the structured error; a missing page is the same `404 text/plain` as above. Any other `bindings=` value is `400`. |
 | `GET /zkau/web/*` | ZK's own JS/CSS, extendlet-processed. |
-| `POST /zkau` | A benign stub. The first paint never issues an AU round-trip. |
+| `POST /zkau` | A server event (a click, a change) of a page rendered with `--isolation off`: ZK processes it and the Composer's `@Listen` or the ViewModel's `@Command` runs, so the page updates as it would on a server. See [Server events](#server-events-isolation-off). Any other page gets an empty answer, `{"rid":0,"rs":[]}`, and nothing happens. |
 | `GET /<any other path>` | The regular file at that path under `--webapp`. Otherwise `404 text/plain` with a fixed body listing the endpoints above. The body is the same for a missing file, a directory and a path refused for leaving the docroot, and it never repeats the request or names the docroot. A browser's document navigation (`Sec-Fetch-Dest: document`) gets an HTML card naming the path instead. |
 
 **Where a failure is.** The error's `file` and `line` come from the exception message when it names
@@ -184,6 +184,27 @@ roots on `--classpath`. Client-side `w:` handlers also run.
 The full list is L-1…L-15 in [../doc/zul_preview_spec.md](../doc/zul_preview_spec.md) §4 — read it
 before reporting a rendering difference as a bug. L-15 is the one that bites a long-lived caller:
 classes are read once per helper JVM, so a rebuild is invisible until the process restarts.
+
+## Server events (`--isolation off`)
+
+With `--isolation off`, a page whose controllers ran keeps its ZK desktop, so the browser's
+`POST /zkau` reaches ZK and the page behaves as on a server: a click or a change runs the
+Composer's `@Listen` or the ViewModel's `@Command`, and the page is updated with ZK's own response.
+Such a page carries the response header `X-ZK-Preview-AU: live`. Without it the page's server
+events get an empty answer and change nothing: an isolated render (`--isolation on`, the default
+and the IntelliJ plugin's mode), and a page whose controllers failed and was rendered isolated
+instead.
+
+- **Waiting for an event to finish.** Wait for the `POST /zkau` response that the action causes,
+  then for `!zAu.processing()`. Waiting only for `!zAu.processing()` after the action is not
+  enough: the client sends the request slightly later, so the wait ends before the event is sent.
+  Measured with Playwright on a `@Command` button, 20 clicks each way: waiting only for
+  `!zAu.processing()` read the old value 20 times out of 20; waiting for the response first read
+  it 0 times. An action with no server-side listener sends no request, so do not wait for one there.
+- **Limits.** The 8 most recent live pages are kept; the session of an older one is ended, and its
+  events then get the empty answer. Events of one page are processed one at a time. A handler has no
+  time budget: `--controller-timeout` covers the render only. Server push and file upload are not
+  supported.
 
 ## Listener listing (`?listeners=json`)
 
@@ -291,6 +312,7 @@ check, as it fails a render.
 | `expressionSyntax` | An argument (`value` or a named one) of `@init`, `@load`, `@bind`, `@save`, `@ref`, `@command`, `@global-command`, `@converter`, `@validator` or `@template` that ZEL cannot build: a syntax error, or a function no declared taglib provides. | Throws once the element is created, or, with ZK EE's evaluator, once the binding is first evaluated. |
 | `missingValue` | `@init`, `@load`, `@bind`, `@save`, `@ref`, `@command` or `@global-command` without a `value`. ZK's annotation parser produces one from an `=` inside the expression (`@load(a += 'x')`), which it reads as a named argument. | Throws `loadExpr is null` (or the like) once the element is created. |
 | `misplacedAnnotation` | `@command`/`@global-command` on an attribute that is not an event (`selectedItem`, `value`), or `@init`/`@load`/`@bind`/`@save`/`@ref` on an event (`onClick`). An event is `on` followed by an upper-case letter, as the binder tests it. | Ignores it: the command never runs and nothing is reported. |
+| `multipleValues` | A binding annotation that holds two values for `value`: an unnamed argument beside a named one called `value`, as in `@command('save', value=item)`. ZK's annotation parser files both under `value`; `expression` lists them. Several unnamed arguments without `value=` are not reported: the parser keeps only the last one, so nothing of the others reaches the page definition. | Throws `only allow one string of @command` once the element is created. |
 
 - `file` is the requested page, `line` the line ZK's parser recorded for the annotation (the start
   tag's closing `>`), or `null`. `argument` and `expression` are `null` for `missingValue`, and
@@ -326,10 +348,13 @@ reachable: on it, a late full GC on Gradle's default 512m test heap still left 4
 
 ## Releasing
 
-The launcher version equals the IntelliJ plugin's version (`zkidea/build.gradle`): both release assets
-are attached to the plugin's own `v<version>` GitHub Release, not to a launcher-specific tag.
-External consumers pin an exact version and build the download URL out of the tag name, so the two
-numbers cannot drift — the workflow refuses to publish if they do.
+The launcher's assets are attached to the `v<version>` GitHub Release, where `<version>` is
+`version` in `zk-preview-launcher/build.gradle`. Usually that is also the IntelliJ plugin's version
+(`zkidea/build.gradle`) and the Release is the plugin's own. The launcher can also be released alone,
+ahead of the plugin, under its own tag (2.1.0 was); the plugin's next release then takes a later
+number, because that tag is used. External consumers pin an exact version and build the download URL
+out of the tag name, so the tag and the launcher's `version` cannot drift — the workflow refuses to
+publish if they do.
 
 What the number still means:
 

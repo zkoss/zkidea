@@ -77,6 +77,18 @@ public interface RenderEngine extends Closeable {
      *  without them nothing paints at all.) */
     byte[] auStub();
 
+    /**
+     * {@code POST /zkau}: a server event for a page this engine rendered with the controllers
+     * running is processed by ZK against that page's desktop (FR-34); any other gets {@link #auStub()}.
+     *
+     * @param body the request body ZK's client posted, a URL-encoded form naming the desktop as {@code dtid}
+     * @param contentType the request's {@code Content-Type}, or null
+     * @param headers the browser's request headers
+     */
+    default ResourceResult au(byte[] body, String contentType, Map<String, String> headers) {
+        return ResourceResult.of(200, "text/plain;charset=UTF-8", auStub());
+    }
+
     /** Why the project's {@code WEB-INF/zk.xml} was not fully applied, if it was not. */
     default Optional<String> configWarning() {
         return Optional.empty();

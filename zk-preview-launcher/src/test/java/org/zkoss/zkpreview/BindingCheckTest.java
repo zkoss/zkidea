@@ -29,6 +29,7 @@ class BindingCheckTest {
 
     private static final Path FIXTURES = Paths.get("src/test/resources/fixtures");
     private static final String PAGE = "/bindings/problems.zul";
+    private static final String VALUE_COLLISION_PAGE = "/bindings/value-collision.zul";
     private static final String FIXTURE_PACKAGE = "com.example.zkpreview.listeners.";
     /** {@code XelFunctions.CALLED_PROPERTY}; the class is not on this JVM's classpath. */
     private static final String XEL_CALLED_PROPERTY = "zkpreview.xelFunction.called";
@@ -127,6 +128,39 @@ class BindingCheckTest {
             assertEquals(List.of("4 expressionSyntax label value @load value=fx:whisper(vm.name)"),
                     summaries(answer), () -> "answer: " + answer);
             assertNull(System.getProperty(XEL_CALLED_PROPERTY), "the check called the project's function");
+        }
+    }
+
+    // ZK's annotation parser files an unnamed argument under "value", and a named argument called
+    // value under the same key, so @command('save', value=vm.name) carries two values. Each compiles
+    // on its own, but the binder accepts one and throws when the page loads. Lines 6-7 (another
+    // named argument, an array for a named argument) are valid and stay silent.
+    @ParameterizedTest(name = "an unnamed argument beside value= is reported [{0}]")
+    @MethodSource("versions")
+    void valueCollisionIsReported(Variants.Named version) throws Exception {
+        try (RenderEngine engine = engine(version, null, ControllerPolicy.fromProcessDefault())) {
+            JsonObject answer = check(engine, VALUE_COLLISION_PAGE);
+
+            assertEquals(List.of(
+                    "2 multipleValues button onClick @command value='save', vm.name",
+                    "3 multipleValues textbox onChange @command value='changeStatus', self.value",
+                    "4 multipleValues checkbox onCheck @global-command value='flagged', self.checked",
+                    "5 multipleValues label value @load value=vm.name, vm.name"),
+                    summaries(answer), () -> "answer: " + answer);
+            String message = problemAt(answer, 2).get("message").getAsString();
+            assertTrue(message.contains("only allow one string of @command"), () -> "the binder's own message: " + message);
+        }
+    }
+
+    @ParameterizedTest(name = "control: the binder rejects an unnamed argument beside value= at load [{0}]")
+    @MethodSource("versions")
+    void binderRejectsValueCollision(Variants.Named version) throws Exception {
+        try (RenderEngine engine = engine(version, null, ControllerPolicy.of(true, 60))) {
+            RenderResult r = engine.renderZul(VALUE_COLLISION_PAGE);
+
+            String failure = String.valueOf(r.getControllerFailure());
+            assertTrue(failure.contains("only allow one string of @"),
+                    () -> "render: controllers=" + r.getControllers() + " failure=" + r.getControllerFailure());
         }
     }
 

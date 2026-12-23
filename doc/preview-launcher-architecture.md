@@ -193,7 +193,7 @@ flowchart LR
     PS -->|"GET *.zul"| LS["ZK DHtmlLayoutServlet<br/>renders the page"]
     PS -->|"GET *.zul?listeners=json"| LS
     PS -->|"GET /zkau/*"| US["ZK DHtmlUpdateServlet<br/>serves /zkau/web/** resources"]
-    PS -->|"POST /zkau"| AU["benign AU stub<br/>first paint needs no round-trip"]
+    PS -->|"POST /zkau"| AU["server event of a live desktop (--isolation off, FR-34)<br/>else an empty AU answer"]
     PS -->|"GET or HEAD<br/>anything else"| SF["docroot file route<br/>serves src/main/webapp, confined to it"]
     PS -->|"any path no route claims"| X404["404 with a fixed<br/>list of the endpoints"]
     PS -.->|"the launcher fabricates"| CTX["MockServletContext<br/>MockHttpServletRequest / Response"]
