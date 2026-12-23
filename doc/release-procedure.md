@@ -8,6 +8,16 @@ launcher 的細節步驟在 [release-launcher-procedure.md](release-launcher-pro
 > `2.0.0-SNAPSHOT`，推 tag 時 launcher workflow 拒發（run 49490015624），而外掛已經上架，
 > 直到 Hawk 問起才發現。補救時只能把公開的 tag `v2.0.0` 強制移到補上版號的 commit。
 
+### 只發佈 launcher（不發佈外掛）
+
+Hawk 指定只發佈 launcher 時（2.1.0 是第一次），改走這條路，不做第 1 節的外掛版號與 change notes、第 3 節、第 5 節的 Marketplace 項目：
+
+- [ ] 只把 `zk-preview-launcher/build.gradle` 的 `version` 改成 `'<VER>'`；`zkidea/build.gradle` 不動
+- [ ] 經 PR 合併到 master 後，`withjdk.sh 17 ./gradlew :zk-preview-launcher:cleanTest :zk-preview-launcher:test`：0 failed、0 skipped
+- [ ] `git tag -a v<VER> -m "zk-preview-launcher <VER>"` → `git push origin v<VER>`
+- [ ] 第 4 節全部照做；Release 標題用 `gh release edit v<VER> --title "zk-preview-launcher <VER>"`
+- [ ] 之後外掛的下一版要跳過 `<VER>`（tag 已被用掉），例如 launcher 2.1.0 之後外掛發 2.2.0
+
 ---
 
 ## 1. 版號與 change notes（發佈前，commit 到 master）

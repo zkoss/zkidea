@@ -348,10 +348,13 @@ reachable: on it, a late full GC on Gradle's default 512m test heap still left 4
 
 ## Releasing
 
-The launcher version equals the IntelliJ plugin's version (`zkidea/build.gradle`): both release assets
-are attached to the plugin's own `v<version>` GitHub Release, not to a launcher-specific tag.
-External consumers pin an exact version and build the download URL out of the tag name, so the two
-numbers cannot drift — the workflow refuses to publish if they do.
+The launcher's assets are attached to the `v<version>` GitHub Release, where `<version>` is
+`version` in `zk-preview-launcher/build.gradle`. Usually that is also the IntelliJ plugin's version
+(`zkidea/build.gradle`) and the Release is the plugin's own. The launcher can also be released alone,
+ahead of the plugin, under its own tag (2.1.0 was); the plugin's next release then takes a later
+number, because that tag is used. External consumers pin an exact version and build the download URL
+out of the tag name, so the tag and the launcher's `version` cannot drift — the workflow refuses to
+publish if they do.
 
 What the number still means:
 
