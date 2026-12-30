@@ -5,6 +5,7 @@ import org.zkoss.zk.ui.Desktop;
 import org.zkoss.zk.ui.HtmlBasedComponent;
 import org.zkoss.zk.ui.Page;
 import org.zkoss.zk.ui.ShadowElement;
+import org.zkoss.zk.ui.ext.DynamicPropertied;
 import org.zkoss.zk.ui.metainfo.Annotation;
 import org.zkoss.zk.ui.sys.ComponentCtrl;
 import org.zkoss.zk.ui.util.UiLifeCycle;
@@ -33,6 +34,8 @@ import java.util.List;
  *       renders the component's own {@code <template name="model">} server-side and the
  *       per-cell text bindings above then fill each cell.</li>
  * </ul>
+ * Both kinds are recorded on the rendered element as {@link #MARKER_ATTRIBUTE}, so a consumer of
+ * the page can tell placeholder text from the page's own.
  *
  * <p>Registered via zk.xml {@code <listener>}. Gated by the same {@link IsolationScope} switch
  * as {@link PreviewUiFactory}, at all three of its entry points. With isolation off -- the
@@ -79,6 +82,12 @@ public class PlaceholderInjector implements UiLifeCycle {
      * {@link #afterComponentAttached} is overwritten (or dropped) before the page is serialized. */
     private static final String PLACEHOLDER_FLAG = "zkpreview.placeholder";
 
+    /**
+     * DOM attribute holding one {@code <property>=<binding expression>} line per placeholder of
+     * the component; a consumer contract, documented in README.md.
+     */
+    private static final String MARKER_ATTRIBUTE = "data-zkpreview-placeholder";
+
     @Override
     public void afterComponentAttached(Component comp, Page page) {
         if (!IsolationScope.isEnabled() || !(comp instanceof ComponentCtrl)) {
@@ -109,6 +118,7 @@ public class PlaceholderInjector implements UiLifeCycle {
                 // Dimming is applied post-composition (dimPlaceholders), not here: a style set at
                 // attach time does not survive to the serialized page. Just mark the component.
                 comp.setAttribute(PLACEHOLDER_FLAG, Boolean.TRUE);
+                mark(textBearer(comp, prop, expr), prop, expr);
             }
         }
     }
@@ -222,6 +232,49 @@ public class PlaceholderInjector implements UiLifeCycle {
     }
 
     /**
+     * Adds a {@link #MARKER_ATTRIBUTE} line to the component's element. A zhtml tag writes its
+     * dynamic properties as attributes and ignores client attributes; every other component's
+     * widget writes the client attributes.
+     */
+    private static void mark(Component comp, String prop, String expr) {
+        String line = prop + "=" + expr;
+        if (comp instanceof DynamicPropertied && !(comp instanceof HtmlBasedComponent)) {
+            DynamicPropertied tag = (DynamicPropertied) comp;
+            tag.setDynamicProperty(MARKER_ATTRIBUTE, append(tag.getDynamicProperty(MARKER_ATTRIBUTE), line));
+        } else {
+            comp.setClientAttribute(MARKER_ATTRIBUTE, append(comp.getClientAttribute(MARKER_ATTRIBUTE), line));
+        }
+    }
+
+    private static String append(Object existingLines, String line) {
+        return existingLines == null ? line : existingLines + "\n" + line;
+    }
+
+    /**
+     * The component whose element shows the placeholder. {@code setLabel} on a listitem or treeitem
+     * writes to a cell it creates, and a treeitem has no element of its own to carry the marker.
+     */
+    private static Component textBearer(Component comp, String prop, String expr) {
+        Component bearer = comp;
+        Component child = comp.getFirstChild();
+        while (child != null && expr.equals(readText(child, prop))) {
+            bearer = child;
+            child = child.getFirstChild();
+        }
+        return bearer;
+    }
+
+    /** The value of a String property, or null when the component has no such getter. */
+    private static Object readText(Component comp, String prop) {
+        String getter = "get" + Character.toUpperCase(prop.charAt(0)) + prop.substring(1);
+        try {
+            return comp.getClass().getMethod(getter).invoke(comp);
+        } catch (ReflectiveOperationException noSuchText) {
+            return null;
+        }
+    }
+
+    /**
      * Feeds a data component ({@code <grid|listbox|combobox|tree ... model="@load(...)">})
      * a synthetic model of N placeholder rows/nodes so ZK renders the component's own
      * {@code <template name="model">} server-side (or its default per-item rendering when
@@ -247,6 +300,7 @@ public class PlaceholderInjector implements UiLifeCycle {
             }
             setModel.invoke(comp, model);
             comp.setAttribute(SYNTH_MODEL_FLAG, Boolean.TRUE);
+            mark(comp, "model", expr);
         } catch (ReflectiveOperationException | RuntimeException ignore) {
             // best-effort only
         }

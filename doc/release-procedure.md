@@ -16,7 +16,7 @@ Hawk 指定只發佈 launcher 時（2.1.0 是第一次），改走這條路，�
 - [ ] 經 PR 合併到 master 後，`withjdk.sh 17 ./gradlew :zk-preview-launcher:cleanTest :zk-preview-launcher:test`：0 failed、0 skipped
 - [ ] `git tag -a v<VER> -m "zk-preview-launcher <VER>"` → `git push origin v<VER>`
 - [ ] 第 4 節全部照做；Release 標題用 `gh release edit v<VER> --title "zk-preview-launcher <VER>"`
-- [ ] 之後外掛的下一版要跳過 `<VER>`（tag 已被用掉），例如 launcher 2.1.0 之後外掛發 2.2.0
+- [ ] 之後外掛的下一版要跳過 `<VER>`（tag 已被用掉），例如 launcher 2.2.0 之後外掛發 2.3.0
 
 ---
 

@@ -213,7 +213,11 @@ explanatory message with a "Report on GitHub" link (see FR-19).
   anything else leaves `src` unset (nothing is included), because expression text there made ZK
   seek a page literally named `'~./page.zul'` and fall through to a `RequestDispatcher` the
   headless preview has none of (issue #69).
-  Property changes made by these hooks must run post-composition (`PreviewComposer.doAfterCompose`,
+  Each placeholder is also recorded on its element as `data-zkpreview-placeholder`
+  (`<property>=<expression>` lines), for tools that read the rendered DOM; the contract is in
+  `zk-preview-launcher/README.md`.
+  Property changes made by these hooks (a client attribute such as the marker excepted, since the page
+  assigns none of that name) must run post-composition (`PreviewComposer.doAfterCompose`,
   where `injectModels` also runs), not in a `UiLifeCycle.afterComponentAttached` callback. A style set at
   attach time does not reach the serialized page: ZK overwrites it when it assigns the component's own
   static `style` attribute, and otherwise drops it before first-paint serialization. The text

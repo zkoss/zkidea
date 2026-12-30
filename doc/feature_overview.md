@@ -363,7 +363,9 @@ classpath allowlist; it was abandoned because ZK's own transitive deps, e.g.
    their real geometry. A flag attribute prevents double-injection where nested composer
    subtrees overlap. A bound `src` (`<include src="@load(...)">`) is the one exception: ZK
    loads it as a path instead of showing it, so a constant literal is unquoted and included
-   for real and any other expression leaves `src` unset (issue #69).
+   for real and any other expression leaves `src` unset (issue #69). Every placeholder is
+   also marked with a `data-zkpreview-placeholder` attribute for tools that read the DOM
+   (contract in `zk-preview-launcher/README.md`).
 
 When rendering does fail (parse errors, missing zscript classes, invalid component
 hierarchies, ...), `ErrorMapper.map(zulPath, throwable)` turns the exception chain into

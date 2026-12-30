@@ -173,6 +173,35 @@ The isolated retry discards the rest of the stack; to see all of it, start the l
 `-Dzkpreview.isolation=false` instead, which has no retry, so a failing controller answers the 500
 error page with its stack trace.
 
+### Recognizing a placeholder (`data-zkpreview-placeholder`)
+
+Since 2.2.0, every placeholder carries a DOM attribute, so a tool that reads the
+rendered page can tell placeholder text from the page's own. It appears only in an isolated render:
+the default, and the isolated retry after a controller failed (`X-ZK-Preview-Controllers: skipped`
+or `failed`). A render whose controllers ran (`executed`) has none. It changes nothing visible.
+
+The value is one `<property>=<binding expression>` line per placeholder of that component. Several
+lines are separated by a newline, in no particular order; split a line at its first `=`.
+
+```html
+<span class="z-label" data-zkpreview-placeholder="value=vm.greeting" …>vm.greeting</span>
+<span class="z-combobox" data-zkpreview-placeholder="value=vm.choice" …><input value="vm.choice" …></span>
+<td class="z-listcell" data-zkpreview-placeholder="label=vm.item"><div …>vm.item</div></td>
+<div class="z-grid" data-zkpreview-placeholder="model=vm.rows" …>
+```
+
+- The attribute is on the component's **root element**, which may be an ancestor of the element
+  holding the text (the `<input>` of a combobox, the content `<div>` of a cell). For
+  `<listitem label>` and `<treeitem label>` it is on the cell that shows the label.
+- `model=` on a data component means its rows are synthetic. A bound cell in a template row carries
+  its own marker; a cell that prints the row itself (`${each}`, or no template) shows
+  `<expression>[<n>]` and is covered only by the data component's marker.
+- The property need not be visible text (`sclass=vm.style`), and a marked container also holds
+  static text (a window with `title=`, a grid with `model=`). To decide whether some text is a
+  placeholder, take the element's closest marked ancestor or itself, and check that the text
+  contains one of the marker's expressions.
+- A bound `src` is never a placeholder (below), so it is never marked.
+
 One binding is not placeholdered: a bound `src` (`<include>`, `<image>`, …) is a URI ZK *loads*
 rather than shows, so a constant literal is included for real and anything else leaves `src` unset —
 an included section can therefore be missing entirely rather than dimmed.
@@ -351,7 +380,7 @@ reachable: on it, a late full GC on Gradle's default 512m test heap still left 4
 The launcher's assets are attached to the `v<version>` GitHub Release, where `<version>` is
 `version` in `zk-preview-launcher/build.gradle`. Usually that is also the IntelliJ plugin's version
 (`zkidea/build.gradle`) and the Release is the plugin's own. The launcher can also be released alone,
-ahead of the plugin, under its own tag (2.1.0 was); the plugin's next release then takes a later
+ahead of the plugin, under its own tag (2.1.0 and 2.2.0 were); the plugin's next release then takes a later
 number, because that tag is used. External consumers pin an exact version and build the download URL
 out of the tag name, so the tag and the launcher's `version` cannot drift — the workflow refuses to
 publish if they do.

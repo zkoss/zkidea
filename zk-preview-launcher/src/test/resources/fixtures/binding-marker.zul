@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- One element per way a binding placeholder reaches the DOM; the ids are read by PlaceholderMarkerTest. -->
+<zk xmlns="http://www.zkoss.org/2005/zul" xmlns:h="xhtml">
+    <window sclass="mWindow" title="@load(vm.pageTitle)" border="normal"
+            viewModel="@id('vm') @init('org.zkoss.zkpreview.testcanary.CanaryViewModel')">
+        <label sclass="mLabel" value="@load(vm.greeting)"/>
+        <label sclass="mStatic" value="static text"/>
+        <label sclass="mQuoted" value="@load(vm.on ? 'yes' : &quot;a&lt;b&quot;)"/>
+        <textbox sclass="mTextbox" value="@bind(vm.name)" placeholder="@load(vm.hint)"/>
+        <combobox sclass="mCombobox" value="@bind(vm.choice)"/>
+        <bandbox sclass="mBandbox" value="@bind(vm.band)"/>
+        <button sclass="mButton" label="@load(vm.action)"/>
+        <checkbox sclass="mCheckbox" label="@load(vm.agree)"/>
+        <h:input class="mZhtml" value="@load(vm.markup)" title="@load(vm.tip)"/>
+        <image src="@load(vm.picture)" sclass="mImage"/>
+        <listbox sclass="mListbox">
+            <listhead><listheader sclass="mListheader" label="@load(vm.head)"/></listhead>
+            <listitem label="@load(vm.item)"/>
+        </listbox>
+        <tree sclass="mTree">
+            <treechildren><treeitem label="@load(vm.node)"/></treechildren>
+        </tree>
+        <grid sclass="mGrid" model="@load(vm.rows)">
+            <columns><column label="Name"/></columns>
+            <template name="model">
+                <row><label sclass="mCell" value="@load(each.name)"/></row>
+            </template>
+        </grid>
+        <listbox sclass="mPlainRows" model="@load(vm.plainRows)"/>
+        <selectbox sclass="mSelectbox" model="@load(vm.options)"/>
+    </window>
+</zk>

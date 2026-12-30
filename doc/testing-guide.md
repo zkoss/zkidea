@@ -171,6 +171,12 @@ learn a new test or verification lesson, add it to the matching section.
   replaces the stock language only when it loads later, and then it lost `msgzul` (`plus` in
   `ProjectZkXmlTest` appends the project directory, as `ZulPreviewServerService.launcherClasspath` does).
 
+- **Check a DOM attribute in a browser, on every kind of component.** The served HTML shows only that
+  the server sent an attribute to a widget. A treeitem's widget has no element, so an attribute set on
+  it disappears, and a zhtml tag ignores `setClientAttribute` altogether. `PlaceholderMarkerTest` reads
+  the live DOM, and skips only when no browser launches: `SyntaxCorpusBrowserSampleTest`'s catch-all
+  turns any browser-side exception into a skip.
+
 ## 3. Plugin fixture tests
 
 - **The persisted VFS can keep new fixture files invisible.** `.sandbox/system-test` keeps the VFS between
