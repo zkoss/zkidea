@@ -175,7 +175,7 @@ error page with its stack trace.
 
 ### Recognizing a placeholder (`data-zkpreview-placeholder`)
 
-Since the release after 2.1.0, every placeholder carries a DOM attribute, so a tool that reads the
+Since 2.2.0, every placeholder carries a DOM attribute, so a tool that reads the
 rendered page can tell placeholder text from the page's own. It appears only in an isolated render:
 the default, and the isolated retry after a controller failed (`X-ZK-Preview-Controllers: skipped`
 or `failed`). A render whose controllers ran (`executed`) has none. It changes nothing visible.
@@ -380,7 +380,7 @@ reachable: on it, a late full GC on Gradle's default 512m test heap still left 4
 The launcher's assets are attached to the `v<version>` GitHub Release, where `<version>` is
 `version` in `zk-preview-launcher/build.gradle`. Usually that is also the IntelliJ plugin's version
 (`zkidea/build.gradle`) and the Release is the plugin's own. The launcher can also be released alone,
-ahead of the plugin, under its own tag (2.1.0 was); the plugin's next release then takes a later
+ahead of the plugin, under its own tag (2.1.0 and 2.2.0 were); the plugin's next release then takes a later
 number, because that tag is used. External consumers pin an exact version and build the download URL
 out of the tag name, so the tag and the launcher's `version` cannot drift — the workflow refuses to
 publish if they do.
